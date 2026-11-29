@@ -973,7 +973,10 @@ class AdminController
         header('Location: ' . url('/admin/server/'.$serverId.'/edit')); exit;
     }
 
-    /** Geplante Battleround/Reset/Restart abbrechen (Timestamps löschen, kein Reset). */
+    /**
+     * Battleround-Zeitplan abbrechen (Start/Ende löschen, kein Reset).
+     * Ein geplanter Rundenstart (Tab „Allgemein“) bleibt bestehen.
+     */
     public function battleroundCancel(array $params): void
     {
         $this->auth->requireSuperAdmin();
@@ -981,42 +984,83 @@ class AdminController
         \DieEwigen\Core\Database::portal()->execute(
             "UPDATE servers
                 SET battleround_start_at = NULL,
-                    battleround_end_at = NULL,
-                    next_round_start_at = NULL
+                    battleround_end_at = NULL
               WHERE id = ?",
             [$serverId]
         );
-        $_SESSION['admin_success'] = 'Geplante Aktionen abgebrochen.';
-        header('Location: ' . url('/admin/server/'.$serverId.'/edit')); exit;
+        $_SESSION['admin_success'] = 'Battleround-Zeitplan abgebrochen.';
+        header('Location: ' . url('/admin/server/'.$serverId.'/edit#tab-battleround')); exit;
     }
 
-    /** Datum/Uhrzeit-Pläne setzen (Battleround-End, neue Runde, Auto-After-Hours). */
+    /** Battleround-Zeitplan setzen (Battleround-Ende + Auto-Reset, Auto-After-Hours). */
     public function battleroundSchedule(array $params): void
     {
         $this->auth->requireSuperAdmin();
         $serverId = (int)$params['id'];
+        $server   = $this->serverModel->byId($serverId);
+        if (!$server) { http_response_code(404); return; }
 
         $endAt   = self::parseDateTime($_POST['battleround_end_at'] ?? '');
-        $nextAt  = self::parseDateTime($_POST['next_round_start_at'] ?? '');
         $hours   = (int)($_POST['auto_battleround_hours_after_end'] ?? 0);
         $hours   = $hours > 0 ? $hours : null;
+        $nextAt  = $server['next_round_start_at'] ?? null;
 
-        // Neue Runde muss min. 1h nach Battleround-Ende liegen
+        // Geplante neue Runde muss min. 1h nach Battleround-Ende liegen
         if ($endAt && $nextAt && strtotime($nextAt) < strtotime($endAt) + 3600) {
-            $_SESSION['admin_error'] = 'Start der neuen Runde muss mindestens eine Stunde nach dem Battleround-Ende liegen.';
-            header('Location: ' . url('/admin/server/'.$serverId.'/edit')); exit;
+            $_SESSION['admin_error'] = 'Battleround-Ende muss mindestens eine Stunde vor dem geplanten Start der neuen Runde liegen ('
+                . date('d.m.Y H:i', strtotime($nextAt)) . ' – Tab „Allgemein“).';
+            header('Location: ' . url('/admin/server/'.$serverId.'/edit#tab-battleround')); exit;
         }
 
         \DieEwigen\Core\Database::portal()->execute(
             "UPDATE servers
                 SET battleround_end_at = ?,
-                    next_round_start_at = ?,
                     auto_battleround_hours_after_end = ?
               WHERE id = ?",
-            [$endAt, $nextAt, $hours, $serverId]
+            [$endAt, $hours, $serverId]
         );
-        $_SESSION['admin_success'] = 'Zeitplan gespeichert.';
-        header('Location: ' . url('/admin/server/'.$serverId.'/edit')); exit;
+        $_SESSION['admin_success'] = 'Battleround-Zeitplan gespeichert.';
+        header('Location: ' . url('/admin/server/'.$serverId.'/edit#tab-battleround')); exit;
+    }
+
+    /** Start der neuen Runde planen (oder Plan entfernen). Der Cron startet sie zum Zeitpunkt. */
+    public function roundSchedule(array $params): void
+    {
+        $this->auth->requireSuperAdmin();
+        $serverId = (int)$params['id'];
+        $server   = $this->serverModel->byId($serverId);
+        if (!$server) { http_response_code(404); return; }
+        $back = url('/admin/server/'.$serverId.'/edit#tab-general');
+
+        if (isset($_POST['clear'])) {
+            \DieEwigen\Core\Database::portal()->execute(
+                "UPDATE servers SET next_round_start_at = NULL WHERE id = ?", [$serverId]
+            );
+            $_SESSION['admin_success'] = 'Geplanter Rundenstart entfernt.';
+            header('Location: ' . $back); exit;
+        }
+
+        $nextAt = self::parseDateTime($_POST['next_round_start_at'] ?? '');
+        if (!$nextAt) {
+            $_SESSION['admin_error'] = 'Bitte Datum und Uhrzeit für den Rundenstart angeben.';
+            header('Location: ' . $back); exit;
+        }
+        if (strtotime($nextAt) <= time()) {
+            $_SESSION['admin_error'] = 'Der Rundenstart muss in der Zukunft liegen – für sofort „Neue Runde jetzt starten“ verwenden.';
+            header('Location: ' . $back); exit;
+        }
+        $endAt = $server['battleround_end_at'] ?? null;
+        if ($endAt && strtotime($nextAt) < strtotime($endAt) + 3600) {
+            $_SESSION['admin_error'] = 'Der Rundenstart muss mindestens eine Stunde nach dem geplanten Battleround-Ende ('
+                . date('d.m.Y H:i', strtotime($endAt)) . ') liegen.';
+            header('Location: ' . $back); exit;
+        }
+
+        \DieEwigen\Core\Database::portal()->execute(
+            "UPDATE servers SET next_round_start_at = ? WHERE id = ?", [$nextAt, $serverId]
+        );
+        $_SESSION['admin_success'] = 'Rundenstart geplant für ' . date('d.m.Y H:i', strtotime($nextAt)) . '.';
+        header('Location: ' . $back); exit;
     }
 
     /** Rundenreset jetzt durchführen — Slug-Confirm Pflicht. */
@@ -1030,16 +1074,16 @@ class AdminController
         $confirm = trim($_POST['confirm_slug'] ?? '');
         if ($confirm !== $server['slug']) {
             $_SESSION['admin_error'] = 'Bestätigung fehlerhaft — Server-Slug exakt eintippen.';
-            header('Location: ' . url('/admin/server/'.$serverId.'/edit')); exit;
+            header('Location: ' . url('/admin/server/'.$serverId.'/edit#tab-general')); exit;
         }
 
         try {
             (new \DieEwigen\Core\RoundManager())->endRoundAndReset($serverId);
-            $_SESSION['admin_success'] = 'Rundenreset durchgeführt.';
+            $_SESSION['admin_success'] = 'Rundenreset durchgeführt — alle Spieler in Sektor 1 zurückgesetzt.';
         } catch (\Throwable $e) {
             $_SESSION['admin_error'] = 'Rundenreset fehlgeschlagen: '.$e->getMessage();
         }
-        header('Location: ' . url('/admin/server/'.$serverId.'/edit')); exit;
+        header('Location: ' . url('/admin/server/'.$serverId.'/edit#tab-general')); exit;
     }
 
     /** Neue Runde direkt starten (Ticks an, kein automatischer Zeitplan). */
@@ -1049,11 +1093,11 @@ class AdminController
         $serverId = (int)$params['id'];
         try {
             (new \DieEwigen\Core\RoundManager())->startNewRound($serverId);
-            $_SESSION['admin_success'] = 'Neue Runde gestartet — Ticks laufen.';
+            $_SESSION['admin_success'] = 'Neue Runde gestartet — alle Spieler in Sektor 1, Ticks laufen.';
         } catch (\Throwable $e) {
             $_SESSION['admin_error'] = 'Start fehlgeschlagen: '.$e->getMessage();
         }
-        header('Location: ' . url('/admin/server/'.$serverId.'/edit')); exit;
+        header('Location: ' . url('/admin/server/'.$serverId.'/edit#tab-general')); exit;
     }
 
     /** datetime-local Input → MySQL DATETIME oder NULL. */

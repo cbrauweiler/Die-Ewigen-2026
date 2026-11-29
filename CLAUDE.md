@@ -280,3 +280,10 @@ Backups zur Referenz: `install/Backup-PortalDB_*.sql`, `install/Backup-ServerDB_
 - **Migrationen** `src/Core/Migrator.php`: Pflicht-Kopfzeile `-- @target: portal|server`; Stand pro DB in `schema_migrations`. Fehlt die Tabelle → Baseline (alle vorhandenen gelten als eingespielt). Neue Server markieren in `Server::provisionDatabase()` alle Server-Migrationen. **Schema-Änderungen immer in Migration UND `*_schema.sql`.**
 - **`portal_settings`** (Key/Value, `Core/Settings`) wird per Code angelegt (`Settings::ensureTable`).
 - `.htaccess` ohne festes `RewriteBase` (Basis per `%{ENV:DE_BASE}` ermittelt).
+
+## Rundensteuerung (Stand: 29.11.2026)
+- Admin → Server bearbeiten → Tab **Allgemein → Rundensteuerung**: Rundenstart planen (`servers.next_round_start_at`, Route `round/schedule`), sofort starten (`round/start`), Rundenreset (`round/reset`, Slug-Bestätigung). Battleround-Tab enthält nur noch Battleround-Start + BR-Zeitplan (Ende/Auto-Reset, Auto-After-Hours).
+- Die Rundensteuerung ist ein zweiter `data-tab-pane="general"`-Block HINTER dem Speichern-Formular (keine verschachtelten Forms).
+- `RoundManager::moveAllPlayersToStartSector()`: alle Spieler (inkl. NPCs) → Sektor 1, Systemnummern 1..N nach players.id, player_count neu, relocation_pending=0, leere Platzhalter-Systeme gelöscht. Wird von `endRoundAndReset()` UND `startNewRound()` (manuell + Cron) aufgerufen.
+- `endRoundAndReset()` legt resources (start_* aus server_config), collectors und intel_agents pro Spieler neu an.
+- Geplanter Rundenstart muss ≥ 1 h nach `battleround_end_at` liegen (Validierung in beide Richtungen).

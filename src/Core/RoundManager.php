@@ -19,7 +19,11 @@ namespace DieEwigen\Core;
  *   * löst Allianzen vollständig auf (members + diplomacy + requests + alliances),
  *   * setzt Sektoren auf Default zurück (Name leer, Kommandanten weg, Punkte 0),
  *   * setzt Spieler-Stats zurück (Punkte 0, Rang Omega, vacation/deletion-Flags
- *     gelöscht, hyperfunk_banned_until weg) und gibt Startressourcen.
+ *     gelöscht, hyperfunk_banned_until weg) und gibt Startressourcen,
+ *   * verschiebt alle Spieler zurück in Sektor 1 (Startsektor).
+ *
+ * Neue Runde starten (sofort oder geplant über next_round_start_at):
+ *   * verschiebt ebenfalls alle Spieler in Sektor 1 und schaltet die Ticks an.
  */
 class RoundManager
 {
@@ -212,10 +216,34 @@ class RoundManager
                     commander_att_xp = 0, commander_def_xp = 0"
         );
 
+        // Alle Spieler zurück in den Startsektor (Sektor 1)
+        $this->moveAllPlayersToStartSector($db);
+
         // Heimatflotte (slot 0) für jeden Spieler leer neu anlegen — sonst gibt es
         // keine Default-Flotte mehr, die das Military-UI als 'home' erwartet.
+        // Startressourcen wie beim Beitritt (server_config → server_defaults)
+        $cfg = require ROOT . '/config/server_defaults.php';
+        foreach ($this->portal->fetchAll(
+            "SELECT config_key, config_value FROM server_config WHERE server_id = ?", [$serverId]
+        ) as $r) {
+            $cfg[$r['config_key']] = $r['config_value'];
+        }
+        $start = [
+            'multiplex' => (float)($cfg['start_multiplex'] ?? 1000),
+            'dyharra'   => (float)($cfg['start_dyharra']   ?? 0),
+            'iradium'   => (float)($cfg['start_iradium']   ?? 0),
+            'eternium'  => (float)($cfg['start_eternium']  ?? 0),
+            'tronic'    => (float)($cfg['start_tronic']    ?? 0),
+        ];
+
         $players = $db->fetchAll("SELECT id FROM players");
         foreach ($players as $p) {
+            $db->insert('resources', ['player_id' => $p['id']] + $start);
+            $db->insert('collectors', ['player_id' => $p['id'], 'quantity' => 0]);
+            try {
+                $db->insert('intel_agents', ['player_id' => $p['id'], 'quantity' => 0]);
+            } catch (\Throwable) { /* Tabelle ggf. nicht vorhanden */ }
+
             for ($slot = 0; $slot <= 3; $slot++) {
                 $db->insert('fleets', [
                     'player_id'   => $p['id'],
@@ -243,11 +271,18 @@ class RoundManager
     // ─── Neue Runde starten ──────────────────────────────────────────────────
 
     /**
-     * Setzt `ticks_enabled = 1` und räumt `next_round_start_at` weg.
-     * Voraussetzung: vorher wurde endRoundAndReset() aufgerufen.
+     * Setzt alle Spieler in Sektor 1 zurück, schaltet `ticks_enabled = 1` und
+     * räumt `next_round_start_at` weg. Wird manuell oder per Zeitplan (Cron) ausgelöst.
+     * Üblicherweise wurde vorher endRoundAndReset() aufgerufen.
      */
     public function startNewRound(int $serverId): void
     {
+        $server = $this->portal->fetchOne("SELECT * FROM servers WHERE id = ?", [$serverId]);
+        if (!$server) {
+            throw new \RuntimeException("Server {$serverId} nicht gefunden.");
+        }
+        $this->moveAllPlayersToStartSector(Database::server($server['slug']));
+
         $this->portal->execute(
             "UPDATE servers
                 SET ticks_enabled = 1,
@@ -256,6 +291,57 @@ class RoundManager
               WHERE id = ?",
             [$serverId]
         );
+    }
+
+    // ─── Startsektor ─────────────────────────────────────────────────────────
+
+    /**
+     * Alle Spieler (inkl. NPCs) in Sektor 1 verschieben und dort fortlaufend
+     * nummerieren (Reihenfolge = Beitrittsreihenfolge). Sektor-Zähler werden
+     * neu gesetzt, offene Umzugs-Markierungen entfernt. Leere Platzhalter-
+     * Systeme werden gelöscht (npc.php legt sie bei Bedarf neu an).
+     *
+     * @return int Anzahl verschobener Spieler
+     */
+    public function moveAllPlayersToStartSector(Database $db): int
+    {
+        $startId = (int)($db->fetchValue("SELECT id FROM sectors WHERE number = 1") ?? 0);
+        if ($startId === 0) {
+            throw new \RuntimeException('Startsektor (Sektor 1) nicht gefunden.');
+        }
+
+        $db->execute("DELETE FROM systems WHERE player_id IS NULL");
+
+        $players = $db->fetchAll(
+            "SELECT p.id, sys.id AS system_id
+               FROM players p
+               LEFT JOIN systems sys ON sys.player_id = p.id
+              ORDER BY p.id ASC"
+        );
+
+        $num = 0;
+        foreach ($players as $p) {
+            $num++;
+            if ($p['system_id'] !== null) {
+                $db->execute(
+                    "UPDATE systems SET sector_id = ?, system_number = ? WHERE id = ?",
+                    [$startId, $num, $p['system_id']]
+                );
+            } else {
+                $db->insert('systems', [
+                    'sector_id'     => $startId,
+                    'system_number' => $num,
+                    'player_id'     => $p['id'],
+                    'joined_at'     => date('Y-m-d H:i:s'),
+                ]);
+            }
+        }
+
+        $db->execute("UPDATE players SET sector_id = ?, relocation_pending = 0", [$startId]);
+        $db->execute("UPDATE sectors SET player_count = 0 WHERE id <> ?", [$startId]);
+        $db->execute("UPDATE sectors SET player_count = ? WHERE id = ?", [$num, $startId]);
+
+        return $num;
     }
 
     // ─── Helpers ─────────────────────────────────────────────────────────────

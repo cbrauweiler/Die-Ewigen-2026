@@ -141,6 +141,7 @@ $router->post('/admin/server/{id}/battleround/cancel',   [AdminController::class
 $router->post('/admin/server/{id}/battleround/schedule', [AdminController::class, 'battleroundSchedule']);
 $router->post('/admin/server/{id}/round/reset',          [AdminController::class, 'roundResetNow']);
 $router->post('/admin/server/{id}/round/start',          [AdminController::class, 'roundStartNow']);
+$router->post('/admin/server/{id}/round/schedule',       [AdminController::class, 'roundSchedule']);
 $router->get ('/admin/players',                [AdminController::class, 'playerLanding']);
 $router->get ('/admin/sectors',                                  [AdminController::class, 'sectorLanding']);
 $router->get ('/admin/server/{id}/sectors',                      [AdminController::class, 'serverSectors']);

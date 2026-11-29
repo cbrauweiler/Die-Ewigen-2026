@@ -613,12 +613,102 @@ $fmt        = fn(?string $dt) => $dt ? date('d.m.Y H:i', strtotime($dt)) : '—'
     </form>
 
     <!-- ═══════════════════════════════════════════════════════════════════════
+         TAB: ALLGEMEIN – Rundensteuerung (eigene Forms, außerhalb des Save-Forms;
+         zweiter Bereich mit data-tab-pane="general", wird mit dem Tab eingeblendet)
+         ═══════════════════════════════════════════════════════════════════════ -->
+    <div class="tab-pane active" data-tab-pane="general">
+
+    <div class="card" style="margin-top:1.5rem; border-color:#1f5a3a;">
+        <div class="card-title">Rundensteuerung</div>
+
+        <!-- Status -->
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:0.75rem; margin-bottom:1.25rem; padding:0.75rem; background:var(--bg-mid); border-radius:var(--radius); font-size:0.8rem;">
+            <div>
+                <div style="font-size:0.68rem; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.06em;">Status</div>
+                <div style="font-weight:600; color:<?= $ticksOn ? 'var(--neon-green)' : 'var(--text-dim)' ?>;">
+                    <?= $brActive ? '⚔ Battleround aktiv' : ($ticksOn ? 'Runde läuft (Ticks an)' : 'Ticks gestoppt') ?>
+                </div>
+            </div>
+            <div>
+                <div style="font-size:0.68rem; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.06em;">Geplanter Rundenstart</div>
+                <div style="font-weight:600;"><?= $fmt($nrStartAt) ?></div>
+            </div>
+            <div>
+                <div style="font-size:0.68rem; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.06em;">Battleround-Ende + Auto-Reset</div>
+                <div><?= $fmt($brEndAt) ?></div>
+            </div>
+        </div>
+
+        <!-- Neue Runde starten: geplant oder sofort -->
+        <div style="margin-bottom:1.5rem;">
+            <h3 style="font-size:0.9rem; color:var(--neon-green); margin:0 0 0.6rem;">Neue Runde starten</h3>
+            <p style="font-size:0.78rem; color:var(--text-muted); margin-bottom:0.75rem;">
+                Setzt <strong>alle Spieler zurück in Sektor 1</strong> (Startsektor) und aktiviert die Ticks (KT/WT/NPC).
+                Üblicherweise vorher einen Rundenreset durchführen. Ein geplanter Start wird vom Cron zur angegebenen Zeit ausgelöst
+                und muss mindestens 1 h nach einem geplanten Battleround-Ende liegen.
+            </p>
+
+            <form method="POST" action="<?= url('/admin/server/'.$server['id'].'/round/schedule') ?>" style="margin-bottom:0.9rem;">
+                <div style="display:flex; gap:0.5rem; align-items:flex-end; flex-wrap:wrap;">
+                    <div class="form-group" style="margin-bottom:0;">
+                        <label>Start planen</label>
+                        <input type="datetime-local" name="next_round_start_at" value="<?= $toLocal($nrStartAt) ?>">
+                    </div>
+                    <button type="submit" class="btn btn-outline">Rundenstart planen</button>
+                    <?php if ($nrStartAt): ?>
+                    <button type="submit" name="clear" value="1" class="btn btn-ghost" formnovalidate
+                            onclick="return confirm('Geplanten Rundenstart entfernen?');">Plan entfernen</button>
+                    <?php endif; ?>
+                </div>
+            </form>
+
+            <form method="POST" action="<?= url('/admin/server/'.$server['id'].'/round/start') ?>"
+                  onsubmit="return confirm('Neue Runde jetzt starten? Alle Spieler werden in Sektor 1 versetzt und die Ticks laufen sofort.');">
+                <button type="submit" class="btn btn-outline" <?= $ticksOn && !$brActive ? 'disabled' : '' ?>>
+                    ▶ Neue Runde jetzt starten
+                </button>
+                <?php if ($ticksOn && !$brActive): ?>
+                <span style="font-size:0.75rem; color:var(--text-muted); margin-left:0.5rem;">Ticks laufen bereits</span>
+                <?php endif; ?>
+            </form>
+        </div>
+
+        <!-- Rundenreset NOW (gefährlich) -->
+        <div style="padding-top:1rem; border-top:1px solid #7a1f1f;">
+            <h3 style="font-size:0.9rem; color:#f87171; margin:0 0 0.6rem;">⚠ Rundenreset jetzt durchführen</h3>
+            <p style="font-size:0.78rem; color:var(--text-muted); margin-bottom:0.75rem;">
+                Löscht <strong>alle</strong> Gebäude, Forschungen, Schiffe, Sonden, Agenten, Kollektoren, Allianzen,
+                Hyperfunk- und Systemnachrichten, Sektordaten, Bauaufträge und Flotten.
+                Spieler-Accounts bleiben erhalten, werden auf Startwerte zurückgesetzt (Punkte 0, Rang Omega, Startressourcen)
+                und <strong>zurück in Sektor 1</strong> versetzt.
+                Setzt <code>ticks_enabled = 0</code> – danach die neue Runde sofort oder geplant starten.
+            </p>
+            <p style="font-size:0.78rem; color:#f87171; margin-bottom:0.75rem;">
+                Zur Bestätigung den Server-Slug <code style="color:#f87171;"><?= htmlspecialchars($server['slug']) ?></code> exakt eintippen:
+            </p>
+            <form method="POST" action="<?= url('/admin/server/'.$server['id'].'/round/reset') ?>"
+                  onsubmit="return confirm('LETZTE WARNUNG — Rundenreset ist UNWIDERRUFLICH. Wirklich ausführen?');">
+                <div style="display:flex; gap:0.5rem; align-items:flex-start; max-width:520px;">
+                    <input type="text" name="confirm_slug"
+                           placeholder="Server-Slug eintippen…" autocomplete="off"
+                           style="flex:1; border-color:#7a1f1f;">
+                    <button type="submit" class="btn btn-outline" style="border-color:#7a1f1f; color:#f87171;">
+                        Rundenreset ausführen
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    </div><!-- /tab general – Rundensteuerung -->
+
+    <!-- ═══════════════════════════════════════════════════════════════════════
          TAB: BATTLEROUND (eigene Forms, außerhalb des Save-Forms)
          ═══════════════════════════════════════════════════════════════════════ -->
     <div class="tab-pane" data-tab-pane="battleround">
 
     <div class="card" style="margin-top:0; border-color:#7a5a10;">
-        <div class="card-title" style="color:var(--gold);">⚔ Battleround &amp; Rundenreset</div>
+        <div class="card-title" style="color:var(--gold);">⚔ Battleround</div>
 
         <!-- Status -->
         <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:0.75rem; margin-bottom:1.25rem; padding:0.75rem; background:var(--bg-mid); border-radius:var(--radius); font-size:0.8rem;">
@@ -685,7 +775,7 @@ $fmt        = fn(?string $dt) => $dt ? date('d.m.Y H:i', strtotime($dt)) : '—'
             <h3 style="font-size:0.9rem; color:var(--accent); margin:0 0 0.6rem;">Zeitplan</h3>
             <p style="font-size:0.78rem; color:var(--text-muted); margin-bottom:0.75rem;">
                 Cron prüft jede Minute: bei Erreichen von <em>Battleround-Ende</em> wird automatisch ein Rundenreset durchgeführt.
-                Bei <em>Neue Runde startet</em> werden die Ticks wieder aktiviert (muss min. 1 h nach dem Reset liegen).
+                Den Start der neuen Runde planst du im Tab <em>Allgemein → Rundensteuerung</em> (min. 1 h nach dem Battleround-Ende).
                 Auto-After-Hours startet eine Battleround N Stunden nachdem ein Spieler die normale Runde gewonnen hat.
             </p>
             <form method="POST" action="<?= url('/admin/server/'.$server['id'].'/battleround/schedule') ?>">
@@ -693,11 +783,6 @@ $fmt        = fn(?string $dt) => $dt ? date('d.m.Y H:i', strtotime($dt)) : '—'
                     <div class="form-group">
                         <label>Battleround-Ende (Auto-Reset)</label>
                         <input type="datetime-local" name="battleround_end_at" value="<?= $toLocal($brEndAt) ?>">
-                    </div>
-                    <div class="form-group">
-                        <label>Neue Runde startet</label>
-                        <input type="datetime-local" name="next_round_start_at" value="<?= $toLocal($nrStartAt) ?>">
-                        <span class="form-hint">Min. 1 h nach Battleround-Ende.</span>
                     </div>
                     <div class="form-group">
                         <label>Auto-Battleround N Stunden nach Rundenende</label>
@@ -708,51 +793,8 @@ $fmt        = fn(?string $dt) => $dt ? date('d.m.Y H:i', strtotime($dt)) : '—'
                     <button type="submit" class="btn btn-outline">Zeitplan speichern</button>
                     <button type="submit" formaction="<?= url('/admin/server/'.$server['id'].'/battleround/cancel') ?>"
                             class="btn btn-ghost"
-                            onclick="return confirm('Alle geplanten Aktionen abbrechen?');">
-                        Geplante Aktionen abbrechen
-                    </button>
-                </div>
-            </form>
-        </div>
-
-        <!-- Neue Runde sofort starten -->
-        <div style="margin-bottom:1.5rem; padding-top:1rem; border-top:1px solid var(--border);">
-            <h3 style="font-size:0.9rem; color:var(--neon-green); margin:0 0 0.6rem;">Neue Runde sofort starten</h3>
-            <p style="font-size:0.78rem; color:var(--text-muted); margin-bottom:0.75rem;">
-                Aktiviert die Ticks (KT/WT/NPC). Voraussetzung: vorher Rundenreset durchgeführt.
-                Setzt geplante Aktionen nicht zurück.
-            </p>
-            <form method="POST" action="<?= url('/admin/server/'.$server['id'].'/round/start') ?>"
-                  onsubmit="return confirm('Ticks sofort starten?');">
-                <button type="submit" class="btn btn-outline" <?= $ticksOn && !$brActive ? 'disabled' : '' ?>>
-                    ▶ Neue Runde starten (Ticks an)
-                </button>
-                <?php if ($ticksOn && !$brActive): ?>
-                <span style="font-size:0.75rem; color:var(--text-muted); margin-left:0.5rem;">Ticks laufen bereits</span>
-                <?php endif; ?>
-            </form>
-        </div>
-
-        <!-- Rundenreset NOW (gefährlich) -->
-        <div style="padding-top:1rem; border-top:1px solid #7a1f1f;">
-            <h3 style="font-size:0.9rem; color:#f87171; margin:0 0 0.6rem;">⚠ Rundenreset jetzt durchführen</h3>
-            <p style="font-size:0.78rem; color:var(--text-muted); margin-bottom:0.75rem;">
-                Löscht <strong>alle</strong> Gebäude, Forschungen, Schiffe, Sonden, Agenten, Kollektoren, Allianzen,
-                Hyperfunk- und Systemnachrichten, Sektordaten, Bauaufträge und Flotten.
-                Spieler-Accounts bleiben erhalten und werden auf Startwerte zurückgesetzt (Punkte 0, Rang Omega).
-                Setzt <code>ticks_enabled = 0</code> (manuell oder per Zeitplan wieder aktivieren).
-            </p>
-            <p style="font-size:0.78rem; color:#f87171; margin-bottom:0.75rem;">
-                Zur Bestätigung den Server-Slug <code style="color:#f87171;"><?= htmlspecialchars($server['slug']) ?></code> exakt eintippen:
-            </p>
-            <form method="POST" action="<?= url('/admin/server/'.$server['id'].'/round/reset') ?>"
-                  onsubmit="return confirm('LETZTE WARNUNG — Rundenreset ist UNWIDERRUFLICH. Wirklich ausführen?');">
-                <div style="display:flex; gap:0.5rem; align-items:flex-start; max-width:520px;">
-                    <input type="text" name="confirm_slug"
-                           placeholder="Server-Slug eintippen…" autocomplete="off"
-                           style="flex:1; border-color:#7a1f1f;">
-                    <button type="submit" class="btn btn-outline" style="border-color:#7a1f1f; color:#f87171;">
-                        Rundenreset ausführen
+                            onclick="return confirm('Battleround-Zeitplan (Start/Ende) abbrechen?');">
+                        Battleround-Zeitplan abbrechen
                     </button>
                 </div>
             </form>

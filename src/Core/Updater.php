@@ -72,6 +72,22 @@ class Updater
         return Settings::get('update_repo_url') ?: self::defaultRepoUrl();
     }
 
+    /**
+     * Web-Adresse des Repos (für den Footer-Link) – folgt der eingestellten
+     * Update-Quelle, Forks verlinken also automatisch ihr eigenes Repo.
+     * @return array{url:string, label:string}|null
+     */
+    public static function repoLink(): ?array
+    {
+        foreach ([self::repoUrl(), self::defaultRepoUrl()] as $candidate) {
+            try {
+                $r = self::parseRepoUrl($candidate, self::provider());
+                return ['url' => $r['web'], 'label' => $r['type'] === 'github' ? 'GitHub' : 'Quellcode'];
+            } catch (\Throwable) {}
+        }
+        return null;
+    }
+
     public static function provider(): string
     {
         $p = Settings::get('update_provider', 'auto');
