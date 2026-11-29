@@ -2,13 +2,18 @@
 /**
  * DIE EWIGEN – Web-Installer
  *
- * Einmalige Grundeinrichtung über den Browser:
- *   1. DB-Verbindung testen (mit Werten aus config/portal.php oder Override im Formular)
- *   2. Portal-DB anlegen + portal_schema.sql + techtree_seed.sql einspielen
- *   3. Ersten Super-Admin-Account anlegen
+ * Erstinstallation über den Browser:
+ *   1. Voraussetzungen prüfen (PHP-Version, Erweiterungen, Schreibrechte)
+ *   2. Datenbank-Verbindung + Portal-URL (wird automatisch erkannt)
+ *   3. Portal-DB anlegen/befüllen (portal_schema.sql, techtree_seed.sql)
+ *   4. Ersten Super-Admin anlegen
+ *   5. config/portal.local.php schreiben, Installer per config/install.lock sperren
  *
- * Sicherheitsmechanismus: sobald in der Portal-DB ein Super-Admin existiert,
- * weigert sich dieser Installer auszuführen. Datei nach Abschluss löschen!
+ * Alternativ „Bestehende Installation übernehmen“: Datenbank existiert schon
+ * (z.B. Umzug auf neuen Server) → nur Konfiguration schreiben.
+ *
+ * Sicherheit: Sobald config/install.lock existiert, verweigert der Installer
+ * jede Ausführung. Für eine Neuinstallation die Lock-Datei manuell löschen.
  *
  * Aufruf: https://<host>/<base_path>/install/web_install.php
  */
@@ -19,253 +24,278 @@ define('ROOT', dirname(__DIR__));
 ini_set('display_errors', '1');
 error_reporting(E_ALL);
 
-$cfgPath = ROOT . '/config/portal.php';
-$cfg     = file_exists($cfgPath) ? require $cfgPath : null;
+const MIN_PHP   = '8.1.0';
+$lockFile       = ROOT . '/config/install.lock';
+$localCfgFile   = ROOT . '/config/portal.local.php';
+
+require_once ROOT . '/src/Core/Database.php';
+require_once ROOT . '/src/Core/Migrator.php';
+require_once ROOT . '/src/Core/Settings.php';
+
+use DieEwigen\Core\Database;
+use DieEwigen\Core\Migrator;
+use DieEwigen\Core\Settings;
+
+function h(?string $s): string { return htmlspecialchars((string) $s, ENT_QUOTES, 'UTF-8'); }
+
+// ─── Basis-Pfad & URL automatisch erkennen ──────────────────────────────────
+$scriptDir = str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'] ?? '/install/web_install.php'));
+$basePath  = rtrim(str_replace('\\', '/', dirname($scriptDir)), '/');
+$isHttps   = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+          || strtolower($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https';
+$detectedUrl = ($isHttps ? 'https' : 'http') . '://' . ($_SERVER['HTTP_HOST'] ?? 'localhost') . $basePath;
+
+// ─── Gesperrt? ──────────────────────────────────────────────────────────────
+$locked = is_file($lockFile);
 
 // ─── Hilfsfunktionen ────────────────────────────────────────────────────────
-// Self-contained: dieser Installer bringt seinen eigenen SQL-Splitter mit,
-// um nicht von src/Core/Database.php auf dem Zielsystem abhängig zu sein
-// (alte Versionen ohne splitSql, OPcache, …).
 
-function h(string $s): string { return htmlspecialchars($s, ENT_QUOTES, 'UTF-8'); }
-
-/**
- * SQL-Skript in einzelne Statements zerlegen. Berücksichtigt String-Literale
- * und Kommentare (Linienkommentare und Blockkommentare); Semikola darin
- * werden nicht als Trennzeichen behandelt.
- */
-function installerSplitSql(string $sql): array
+function tryConnect(array $db, ?string $dbName = null): PDO
 {
-    $stmts = []; $buf = ''; $len = strlen($sql); $i = 0; $mode = 0;
-    while ($i < $len) {
-        $c    = $sql[$i];
-        $next = $i + 1 < $len ? $sql[$i + 1] : '';
-        switch ($mode) {
-            case 0:
-                if ($c === "'") { $mode = 1; $buf .= $c; $i++; break; }
-                if ($c === '"') { $mode = 2; $buf .= $c; $i++; break; }
-                if ($c === '`') { $mode = 3; $buf .= $c; $i++; break; }
-                if ($c === '-' && $next === '-') { $mode = 4; $buf .= '--'; $i += 2; break; }
-                if ($c === '#')                  { $mode = 4; $buf .= '#';  $i++;    break; }
-                if ($c === '/' && $next === '*') { $mode = 5; $buf .= '/*'; $i += 2; break; }
-                if ($c === ';') { $t = trim($buf); if ($t !== '') $stmts[] = $t; $buf = ''; $i++; break; }
-                $buf .= $c; $i++; break;
-            case 1:
-                if ($c === '\\' && $next !== '') { $buf .= $c . $next; $i += 2; break; }
-                if ($c === "'" && $next === "'") { $buf .= "''"; $i += 2; break; }
-                if ($c === "'") { $mode = 0; }
-                $buf .= $c; $i++; break;
-            case 2:
-                if ($c === '\\' && $next !== '') { $buf .= $c . $next; $i += 2; break; }
-                if ($c === '"' && $next === '"') { $buf .= '""'; $i += 2; break; }
-                if ($c === '"') { $mode = 0; }
-                $buf .= $c; $i++; break;
-            case 3:
-                if ($c === '`') { $mode = 0; }
-                $buf .= $c; $i++; break;
-            case 4:
-                if ($c === "\n") { $mode = 0; }
-                $buf .= $c; $i++; break;
-            case 5:
-                if ($c === '*' && $next === '/') { $mode = 0; $buf .= '*/'; $i += 2; break; }
-                $buf .= $c; $i++; break;
-        }
-    }
-    $tail = trim($buf);
-    if ($tail !== '') $stmts[] = $tail;
-    return $stmts;
-}
-
-function tryConnect(string $host, int $port, string $user, string $pass, string $charset, ?string $dbName = null): \PDO
-{
-    $dsn = "mysql:host={$host};port={$port};charset={$charset}";
+    $dsn = "mysql:host={$db['host']};port={$db['port']};charset=utf8mb4";
     if ($dbName !== null) $dsn .= ";dbname={$dbName}";
-    return new \PDO($dsn, $user, $pass, [
-        \PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION,
-    ]);
+    return new PDO($dsn, $db['user'], $db['pass'], [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
 }
 
-function alreadyInstalled(\PDO $pdo, string $dbName): bool
+function hasSuperAdmin(PDO $pdo): bool
 {
     try {
-        $pdo->exec("USE `{$dbName}`");
-        $stmt = $pdo->query("SELECT COUNT(*) FROM accounts a
-                             JOIN admin_roles r ON r.account_id = a.id
-                             WHERE r.role = 'super_admin'");
-        return (int)$stmt->fetchColumn() > 0;
-    } catch (\Throwable $e) {
+        return (int) $pdo->query("SELECT COUNT(*) FROM admin_roles WHERE role = 'super_admin'")->fetchColumn() > 0;
+    } catch (Throwable) {
         return false;
     }
 }
 
-function runSqlFile(\PDO $pdo, string $path): int
+function runSqlFile(PDO $pdo, string $path): int
 {
     $sql = file_get_contents($path);
-    if ($sql === false) throw new \RuntimeException("Datei nicht lesbar: {$path}");
-    $stmts = installerSplitSql($sql);
-    foreach ($stmts as $stmt) {
-        $pdo->exec($stmt);
-    }
+    if ($sql === false) throw new RuntimeException("Datei nicht lesbar: {$path}");
+    $stmts = Database::splitSql($sql);
+    foreach ($stmts as $stmt) $pdo->exec($stmt);
     return count($stmts);
 }
 
-// ─── Eingabeparameter ───────────────────────────────────────────────────────
-$step    = $_POST['step'] ?? 'form';
-$errors  = [];
-$success = [];
+function buildLocalConfig(array $db, array $app, bool $https): string
+{
+    $cfg = [
+        'db'  => [
+            'host' => $db['host'],
+            'port' => (int) $db['port'],
+            'name' => $db['name'],
+            'user' => $db['user'],
+            'pass' => $db['pass'],
+        ],
+        'app' => [
+            'url'       => $app['url'],
+            'base_path' => $app['base_path'],
+            'debug'     => $app['debug'],
+        ],
+        'session' => [
+            'secure' => $https,
+        ],
+    ];
+    return "<?php\n"
+        . "/**\n"
+        . " * DIE EWIGEN – Lokale Konfiguration (NICHT im Repo, siehe .gitignore)\n"
+        . " * Erzeugt vom Web-Installer am " . date('d.m.Y H:i') . ".\n"
+        . " * Überschreibt die Defaults aus config/portal.php.\n"
+        . " */\n\n"
+        . 'return ' . var_export($cfg, true) . ";\n";
+}
 
-// Defaults aus config oder leer
-$defaults = [
-    'db_host'    => $cfg['db']['host']    ?? 'localhost',
-    'db_port'    => (string)($cfg['db']['port'] ?? 3306),
-    'db_name'    => $cfg['db']['name']    ?? 'die-ewigen',
-    'db_user'    => $cfg['db']['user']    ?? 'root',
-    'db_pass'    => $cfg['db']['pass']    ?? '',
-    'db_charset' => $cfg['db']['charset'] ?? 'utf8mb4',
+// ─── Voraussetzungen ────────────────────────────────────────────────────────
+$checks = [
+    ['PHP ≥ ' . MIN_PHP . ' (aktuell ' . PHP_VERSION . ')', version_compare(PHP_VERSION, MIN_PHP, '>='), true],
+    ['PDO MySQL (pdo_mysql)',               extension_loaded('pdo_mysql'), true],
+    ['mbstring',                            extension_loaded('mbstring'),  false],
+    ['config/ beschreibbar',                is_writable(ROOT . '/config'), false],
+    ['zip (für Web-Updates)',               class_exists('ZipArchive'),    false],
+    ['curl oder allow_url_fopen (Updates)', function_exists('curl_init') || (bool) ini_get('allow_url_fopen'), false],
+    ['Hauptverzeichnis beschreibbar (Updates, storage/)', is_writable(ROOT), false],
+];
+$blocking = array_filter($checks, fn($c) => $c[2] && !$c[1]);
+
+// ─── CSRF (Session nur für den Installer) ───────────────────────────────────
+session_name('DE_INSTALLER');
+session_start();
+$_SESSION['inst_token'] ??= bin2hex(random_bytes(16));
+
+// ─── Formularwerte ──────────────────────────────────────────────────────────
+$current = is_file(ROOT . '/config/portal.php') ? require ROOT . '/config/portal.php' : [];
+
+$input = [
+    'db_host'    => (string) ($current['db']['host'] ?? 'localhost'),
+    'db_port'    => (string) ($current['db']['port'] ?? 3306),
+    'db_name'    => (string) ($current['db']['name'] ?? 'die-ewigen'),
+    'db_user'    => (string) ($current['db']['user'] ?? ''),
+    'db_pass'    => '',   // nie vorbefüllen (stünde sonst im Seitenquelltext)
+    'app_url'    => is_file($localCfgFile) && !empty($current['app']['url']) ? (string) $current['app']['url'] : $detectedUrl,
+    'base_path'  => is_file($localCfgFile) ? (string) ($current['app']['base_path'] ?? '') : $basePath,
     'admin_user' => '',
     'admin_mail' => '',
 ];
-
-$input = $defaults;
-foreach ($defaults as $k => $_) {
-    if (isset($_POST[$k])) $input[$k] = (string)$_POST[$k];
+foreach (array_keys($input) as $k) {
+    if (isset($_POST[$k])) $input[$k] = trim((string) $_POST[$k]);
 }
+if (isset($_POST['db_pass'])) $input['db_pass'] = (string) $_POST['db_pass'];   // Passwort nicht trimmen
+$existingPass = (string) ($current['db']['pass'] ?? '');
+$adopt  = !empty($_POST['adopt']);
+$debug  = !empty($_POST['debug']);
+
+$errors  = [];
+$log     = [];
+$step    = 'form';
+$manualConfig = null;   // Inhalt, falls config/ nicht beschreibbar
 
 // ─── Installation ausführen ─────────────────────────────────────────────────
-if ($step === 'install') {
-    // Validierung
-    if (strlen($input['admin_user']) < 3 || strlen($input['admin_user']) > 32) {
-        $errors[] = 'Admin-Benutzername muss 3–32 Zeichen lang sein.';
+if (!$locked && ($_POST['step'] ?? '') === 'install') {
+
+    if (!hash_equals($_SESSION['inst_token'], (string) ($_POST['token'] ?? ''))) {
+        $errors[] = 'Sitzung abgelaufen – bitte das Formular erneut absenden.';
     }
-    if (!filter_var($input['admin_mail'], FILTER_VALIDATE_EMAIL)) {
-        $errors[] = 'Admin-E-Mail ist ungültig.';
+    if ($blocking) {
+        $errors[] = 'Bitte zuerst die fehlenden Voraussetzungen beheben.';
     }
-    $minLen = $cfg['password']['min_length'] ?? 8;
-    if (strlen((string)($_POST['admin_pass'] ?? '')) < $minLen) {
-        $errors[] = "Admin-Passwort muss mindestens {$minLen} Zeichen lang sein.";
+    if (!preg_match('/^[A-Za-z0-9_\-]{1,64}$/', $input['db_name'])) {
+        $errors[] = 'Datenbankname: nur Buchstaben, Zahlen, _ und - (max. 64 Zeichen).';
     }
-    if (((string)($_POST['admin_pass'] ?? '')) !== ((string)($_POST['admin_pass2'] ?? ''))) {
-        $errors[] = 'Passwörter stimmen nicht überein.';
+    if (!filter_var($input['db_port'], FILTER_VALIDATE_INT)) {
+        $errors[] = 'Port ist ungültig.';
+    }
+    if ($input['db_user'] === '') {
+        $errors[] = 'Datenbank-Benutzer fehlt.';
+    }
+    if (!preg_match('#^https?://#i', $input['app_url'])) {
+        $errors[] = 'Portal-URL muss mit http:// oder https:// beginnen.';
+    }
+    $input['app_url']   = rtrim($input['app_url'], '/');
+    $input['base_path'] = $input['base_path'] === '' ? '' : '/' . trim($input['base_path'], '/');
+
+    if (!$adopt) {
+        if (strlen($input['admin_user']) < 3 || strlen($input['admin_user']) > 32) {
+            $errors[] = 'Admin-Benutzername muss 3–32 Zeichen lang sein.';
+        }
+        if (!filter_var($input['admin_mail'], FILTER_VALIDATE_EMAIL)) {
+            $errors[] = 'Admin-E-Mail ist ungültig.';
+        }
+        $minLen = (int) ($current['password']['min_length'] ?? 8);
+        if (strlen((string) ($_POST['admin_pass'] ?? '')) < $minLen) {
+            $errors[] = "Admin-Passwort muss mindestens {$minLen} Zeichen lang sein.";
+        }
+        if ((string) ($_POST['admin_pass'] ?? '') !== (string) ($_POST['admin_pass2'] ?? '')) {
+            $errors[] = 'Passwörter stimmen nicht überein.';
+        }
     }
 
+    $db = [
+        'host' => $input['db_host'],
+        'port' => (int) $input['db_port'],
+        'name' => $input['db_name'],
+        'user' => $input['db_user'],
+        // leeres Feld = vorhandenes Passwort aus der Konfiguration
+        'pass' => $input['db_pass'] !== '' ? $input['db_pass'] : $existingPass,
+    ];
+
+    $pdo = null;
     if (!$errors) {
+        // 1. Mit bestehender DB verbinden (üblich bei Hostern: DB vorab angelegt,
+        //    User hat kein CREATE DATABASE), sonst anlegen
         try {
-            $dbName = $input['db_name'];
-            $pdo    = null;
-
-            // 1. Bestehende DB direkt ansprechen (üblicher Fall: Hosting-Admin
-            //    hat die DB bereits angelegt, der DB-User hat nur Rechte auf
-            //    diese eine Datenbank, kein CREATE DATABASE).
-            try {
-                $pdo = tryConnect(
-                    $input['db_host'],
-                    (int)$input['db_port'],
-                    $input['db_user'],
-                    $input['db_pass'],
-                    $input['db_charset'],
-                    $dbName
-                );
-                $success[] = "Datenbank '{$dbName}' verbunden (existiert bereits).";
-            } catch (\Throwable $e) {
-                $msg = $e->getMessage();
-                // 2. DB existiert nicht → ohne DB-Namen connecten und CREATE versuchen
-                if (stripos($msg, 'unknown database') !== false || stripos($msg, '1049') !== false) {
-                    try {
-                        $admin = tryConnect(
-                            $input['db_host'],
-                            (int)$input['db_port'],
-                            $input['db_user'],
-                            $input['db_pass'],
-                            $input['db_charset']
-                        );
-                        $admin->exec("CREATE DATABASE `{$dbName}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
-                        $pdo = tryConnect(
-                            $input['db_host'],
-                            (int)$input['db_port'],
-                            $input['db_user'],
-                            $input['db_pass'],
-                            $input['db_charset'],
-                            $dbName
-                        );
-                        $success[] = "Datenbank '{$dbName}' angelegt.";
-                    } catch (\Throwable $e2) {
-                        $errors[] = "Datenbank '{$dbName}' existiert nicht und kann mit dem angegebenen DB-User nicht angelegt werden. "
-                                  . "Bitte die Datenbank vorher manuell anlegen (z.B. via phpMyAdmin / Hosting-Panel) – "
-                                  . "Charset 'utf8mb4', Collation 'utf8mb4_unicode_ci' – und danach das Formular erneut absenden.";
-                        $errors[] = 'Server-Meldung: ' . $e2->getMessage();
-                    }
-                } else {
-                    // Anderer Connection-Fehler (Auth, Port, …)
-                    $errors[] = 'Verbindung fehlgeschlagen: ' . $msg;
+            $pdo   = tryConnect($db, $db['name']);
+            $log[] = "Datenbank „{$db['name']}“ verbunden.";
+        } catch (Throwable $e) {
+            $msg = $e->getMessage();
+            if (stripos($msg, 'unknown database') !== false || str_contains($msg, '1049')) {
+                try {
+                    tryConnect($db)->exec("CREATE DATABASE `{$db['name']}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+                    $pdo   = tryConnect($db, $db['name']);
+                    $log[] = "Datenbank „{$db['name']}“ angelegt.";
+                } catch (Throwable $e2) {
+                    $errors[] = "Datenbank „{$db['name']}“ existiert nicht und kann mit diesem Benutzer nicht angelegt werden. "
+                              . 'Bitte leer anlegen (utf8mb4 / utf8mb4_unicode_ci) und erneut absenden. '
+                              . 'Server-Meldung: ' . $e2->getMessage();
                 }
+            } else {
+                $errors[] = 'Verbindung fehlgeschlagen: ' . $msg;
             }
+        }
+    }
 
-            // Schon installiert? → abbrechen
-            if ($pdo !== null && !$errors) {
-                if (alreadyInstalled($pdo, $dbName)) {
-                    $errors[] = 'Die Portal-DB ist bereits installiert (mindestens ein Super-Admin existiert). Aus Sicherheitsgründen wurde nichts geändert. Bitte diese Datei löschen.';
+    if (!$errors && $pdo) {
+        $installed = hasSuperAdmin($pdo);
+        if ($installed && !$adopt) {
+            $errors[] = 'In dieser Datenbank ist Die Ewigen bereits installiert (Super-Admin vorhanden). '
+                      . 'Um sie weiterzuverwenden, „Bestehende Installation übernehmen“ anhaken.';
+        } elseif (!$installed && $adopt) {
+            $errors[] = 'In dieser Datenbank wurde keine bestehende Installation gefunden – Option „übernehmen“ abwählen.';
+        }
+    }
+
+    if (!$errors && $pdo) {
+        try {
+            if (!$adopt) {
+                // 2. Schema + Seed
+                $log[] = 'Portal-Schema eingespielt (' . runSqlFile($pdo, ROOT . '/install/portal_schema.sql') . ' Statements).';
+                $seed  = ROOT . '/install/techtree_seed.sql';
+                if (is_file($seed)) {
+                    $log[] = 'Techtree eingespielt (' . runSqlFile($pdo, $seed) . ' Statements).';
                 }
-            }
+                Settings::ensureTable($pdo);
 
-            if (!$errors && $pdo !== null) {
-                $pdo->exec("USE `{$dbName}`");
+                // Schema ist aktuell → vorhandene Portal-Migrationen gelten als eingespielt
+                Migrator::markAllApplied($pdo, Migrator::TARGET_PORTAL);
+                $log[] = 'Migrationsstand gesetzt (' . count(Migrator::filesFor(Migrator::TARGET_PORTAL)) . ' Portal-Migrationen).';
 
-                // 2. Schema einspielen
-                $schemaCount = runSqlFile($pdo, ROOT . '/install/portal_schema.sql');
-                $success[]   = "Schema eingespielt ({$schemaCount} Statements).";
-
-                // 3. Techtree-Items seeden
-                $seedPath = ROOT . '/install/techtree_seed.sql';
-                if (file_exists($seedPath)) {
-                    $seedCount = runSqlFile($pdo, $seedPath);
-                    $success[] = "Techtree-Items eingespielt ({$seedCount} Statements).";
-                } else {
-                    $success[] = '⚠ techtree_seed.sql nicht gefunden – Techtree muss manuell befüllt werden.';
-                }
-
-                // 4. Super-Admin anlegen
+                // 3. Super-Admin
                 $hash = password_hash(
-                    (string)$_POST['admin_pass'],
-                    $cfg['password']['algorithm'] ?? PASSWORD_BCRYPT,
-                    ['cost' => $cfg['password']['cost'] ?? 12]
+                    (string) $_POST['admin_pass'],
+                    $current['password']['algorithm'] ?? PASSWORD_BCRYPT,
+                    ['cost' => $current['password']['cost'] ?? 12]
                 );
-                $stmt = $pdo->prepare(
-                    "INSERT INTO accounts (username, email, password_hash, created_at)
-                     VALUES (?, ?, ?, NOW())"
-                );
-                $stmt->execute([$input['admin_user'], strtolower($input['admin_mail']), $hash]);
-                $accountId = (int)$pdo->lastInsertId();
-
-                $pdo->prepare(
-                    "INSERT INTO admin_roles (account_id, role, granted_at)
-                     VALUES (?, 'super_admin', NOW())"
-                )->execute([$accountId]);
-                $success[] = "Super-Admin '{$input['admin_user']}' erstellt (ID {$accountId}).";
-
-                // 5. Hinweis: Config aktualisieren falls Override-Werte abweichen
-                $configChanged = (
-                    $input['db_host']    !== ($cfg['db']['host']    ?? '') ||
-                    (int)$input['db_port'] !== (int)($cfg['db']['port'] ?? 0) ||
-                    $input['db_name']    !== ($cfg['db']['name']    ?? '') ||
-                    $input['db_user']    !== ($cfg['db']['user']    ?? '') ||
-                    $input['db_pass']    !== ($cfg['db']['pass']    ?? '')
-                );
-
-                $step = 'done';
+                $pdo->prepare("INSERT INTO accounts (username, email, password_hash, created_at) VALUES (?, ?, ?, NOW())")
+                    ->execute([$input['admin_user'], strtolower($input['admin_mail']), $hash]);
+                $accountId = (int) $pdo->lastInsertId();
+                $pdo->prepare("INSERT INTO admin_roles (account_id, role, granted_at) VALUES (?, 'super_admin', NOW())")
+                    ->execute([$accountId]);
+                $log[] = "Super-Admin „{$input['admin_user']}“ angelegt.";
+            } else {
+                Settings::ensureTable($pdo);
+                $log[] = 'Bestehende Installation übernommen. Ausstehende Migrationen bitte unter Admin → System & Updates prüfen.';
             }
-        } catch (\Throwable $e) {
+
+            // 4. Konfiguration schreiben
+            $content = buildLocalConfig(
+                $db,
+                ['url' => $input['app_url'], 'base_path' => $input['base_path'], 'debug' => $debug],
+                str_starts_with(strtolower($input['app_url']), 'https://')
+            );
+            if (@file_put_contents($localCfgFile, $content) !== false) {
+                @chmod($localCfgFile, 0640);
+                $log[] = 'config/portal.local.php geschrieben.';
+                // 5. Sperren
+                if (@file_put_contents($lockFile, 'Installiert am ' . date('c') . "\n") !== false) {
+                    $log[] = 'Installer gesperrt (config/install.lock).';
+                } else {
+                    $errors[] = 'config/install.lock konnte nicht geschrieben werden – bitte manuell anlegen, sonst bleibt der Installer erreichbar!';
+                }
+            } else {
+                $manualConfig = $content;
+            }
+            $step = 'done';
+        } catch (Throwable $e) {
             $errors[] = 'Fehler: ' . $e->getMessage();
         }
     }
 }
 
-// ─── HTML-Ausgabe ───────────────────────────────────────────────────────────
+// ─── HTML ───────────────────────────────────────────────────────────────────
 ?><!DOCTYPE html>
 <html lang="de">
 <head>
     <meta charset="utf-8">
-    <title>Die Ewigen – Web-Installer</title>
+    <title>Die Ewigen – Installation</title>
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex">
     <style>
         :root {
             --bg-dark: #0a0e1a; --bg-mid: #131a2e; --border: #1e2d50;
@@ -273,176 +303,200 @@ if ($step === 'install') {
             --accent: #4a9eff; --gold: #f0b429; --green: #2ecc71; --red: #ff5252;
         }
         * { box-sizing: border-box; }
-        body {
-            margin: 0; padding: 2rem 1rem; font-family: system-ui, sans-serif;
-            background: var(--bg-dark); color: var(--text); line-height: 1.5;
-        }
-        .container {
-            max-width: 720px; margin: 0 auto;
-        }
+        body { margin: 0; padding: 2rem 1rem; font-family: system-ui, sans-serif;
+               background: var(--bg-dark); color: var(--text); line-height: 1.5; }
+        .container { max-width: 760px; margin: 0 auto; }
         h1 { color: var(--accent); margin: 0 0 0.5rem; font-size: 1.6rem; }
-        h2 { color: var(--gold); font-size: 1.05rem; margin: 1.5rem 0 0.5rem; }
+        h2 { color: var(--gold); font-size: 1.05rem; margin: 0 0 0.75rem; }
         p  { color: var(--text-dim); }
-        .card {
-            background: var(--bg-mid); border: 1px solid var(--border);
-            border-radius: 6px; padding: 1.25rem 1.5rem; margin: 1rem 0;
-        }
+        .card { background: var(--bg-mid); border: 1px solid var(--border);
+                border-radius: 6px; padding: 1.25rem 1.5rem; margin: 1rem 0; }
         .field { margin-bottom: 0.875rem; }
-        label  {
-            display: block; font-size: 0.78rem; color: var(--text-dim);
-            text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 0.25rem;
-        }
-        input[type="text"], input[type="email"], input[type="password"], input[type="number"] {
-            width: 100%; padding: 0.5rem 0.75rem; font-size: 0.92rem;
-            background: var(--bg-dark); border: 1px solid var(--border);
-            border-radius: 4px; color: var(--text); font-family: inherit;
-        }
+        label { display: block; font-size: 0.78rem; color: var(--text-dim);
+                text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 0.25rem; }
+        .hint { font-size: 0.8rem; color: var(--text-muted); margin-top: 0.25rem; }
+        input[type="text"], input[type="email"], input[type="password"], input[type="number"], input[type="url"] {
+            width: 100%; padding: 0.5rem 0.75rem; font-size: 0.92rem; background: var(--bg-dark);
+            border: 1px solid var(--border); border-radius: 4px; color: var(--text); font-family: inherit; }
         input:focus { outline: none; border-color: var(--accent); }
-        .row-2 {
-            display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem;
-        }
-        button[type="submit"] {
-            background: var(--accent); color: #000; border: none;
-            padding: 0.65rem 1.25rem; font-size: 0.95rem; font-weight: 600;
-            border-radius: 4px; cursor: pointer;
-        }
-        button[type="submit"]:hover { background: #6db4ff; }
-        .alert {
-            padding: 0.75rem 1rem; border-radius: 4px; margin: 0.5rem 0;
-            font-size: 0.9rem;
-        }
+        .check { display: flex; gap: 0.5rem; align-items: flex-start; text-transform: none;
+                 letter-spacing: 0; font-size: 0.9rem; color: var(--text); }
+        .check input { margin-top: 0.3rem; }
+        .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
+        button { background: var(--accent); color: #000; border: none; padding: 0.65rem 1.25rem;
+                 font-size: 0.95rem; font-weight: 600; border-radius: 4px; cursor: pointer; }
+        button:hover { background: #6db4ff; }
+        button:disabled { background: var(--border); color: var(--text-muted); cursor: not-allowed; }
+        .alert { padding: 0.75rem 1rem; border-radius: 4px; margin: 0.5rem 0; font-size: 0.9rem; }
         .alert-error   { background: rgba(255,82,82,0.12); border: 1px solid var(--red);   color: var(--red); }
         .alert-success { background: rgba(46,204,113,0.12); border: 1px solid var(--green); color: var(--green); }
         .alert-info    { background: rgba(74,158,255,0.12); border: 1px solid var(--accent); color: var(--accent); }
-        code {
-            background: var(--bg-dark); padding: 0.1rem 0.4rem; border-radius: 3px;
-            font-size: 0.85rem;
-        }
-        ul { padding-left: 1.5rem; }
+        code, pre { background: var(--bg-dark); padding: 0.1rem 0.4rem; border-radius: 3px; font-size: 0.85rem; }
+        pre { padding: 0.75rem; overflow: auto; border: 1px solid var(--border); }
+        table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+        td { padding: 0.3rem 0; border-bottom: 1px solid var(--border); }
+        td:last-child { text-align: right; white-space: nowrap; }
+        .ok { color: var(--green); } .bad { color: var(--red); } .warn { color: var(--gold); }
+        a { color: var(--accent); }
     </style>
 </head>
 <body>
 <div class="container">
 
-    <h1>⚙ Die Ewigen – Web-Installer</h1>
+    <h1>⚙ Die Ewigen – Installation</h1>
 
-    <?php if (!$cfg): ?>
-        <div class="alert alert-error">
-            <strong>config/portal.php nicht gefunden.</strong>
-            Bitte zuerst die Datei <code>config/portal.php</code> aus der Vorlage anlegen
-            und Datenbank-Zugangsdaten eintragen, dann diese Seite neu laden.
-        </div>
-        </div></body></html>
-        <?php exit; ?>
-    <?php endif; ?>
+<?php if ($locked && $step !== 'done'): ?>
 
-    <?php foreach ($errors as $err): ?>
-        <div class="alert alert-error"><?= h($err) ?></div>
-    <?php endforeach; ?>
+    <div class="alert alert-info">
+        <strong>Die Installation ist bereits abgeschlossen.</strong>
+        Der Installer ist gesperrt (<code>config/install.lock</code>).
+    </div>
+    <p>Zum Portal: <a href="<?= h($basePath . '/portal') ?>"><?= h($basePath . '/portal') ?></a></p>
+    <p class="hint">Für eine Neuinstallation <code>config/install.lock</code> auf dem Server löschen.</p>
 
-    <?php if ($step === 'done'): ?>
-        <div class="alert alert-success">
-            <strong>✓ Installation erfolgreich abgeschlossen.</strong>
-        </div>
-        <ul>
-            <?php foreach ($success as $msg): ?>
-            <li><?= h($msg) ?></li>
-            <?php endforeach; ?>
+<?php elseif ($step === 'done'): ?>
+
+    <?php foreach ($errors as $err): ?><div class="alert alert-error"><?= h($err) ?></div><?php endforeach; ?>
+
+    <div class="alert alert-success"><strong>✓ Installation abgeschlossen.</strong></div>
+    <div class="card">
+        <ul style="margin:0; padding-left:1.25rem;">
+            <?php foreach ($log as $l): ?><li><?= h($l) ?></li><?php endforeach; ?>
         </ul>
+    </div>
 
-        <?php if (!empty($configChanged)): ?>
-        <div class="alert alert-info">
-            Die im Formular eingetragenen DB-Zugangsdaten weichen von <code>config/portal.php</code> ab.
-            Bitte trage die korrekten Werte (vor allem <code>name</code>, <code>user</code>, <code>pass</code>)
-            dort ein, damit das Portal die DB findet.
+    <?php if ($manualConfig !== null): ?>
+        <div class="alert alert-error">
+            <strong>config/ ist nicht beschreibbar.</strong> Bitte diese Datei als
+            <code>config/portal.local.php</code> anlegen und zusätzlich eine leere Datei
+            <code>config/install.lock</code>, damit der Installer gesperrt ist:
         </div>
-        <?php endif; ?>
-
-        <h2>Wichtig: Installer löschen</h2>
-        <p>
-            Aus Sicherheitsgründen sollte diese Datei jetzt vom Server entfernt werden:
-            <br><code>install/web_install.php</code>
-        </p>
-        <p>
-            Anschließend: Browser auf <code><?= h(rtrim((string)($cfg['app']['base_path'] ?? ''), '/') . '/portal') ?></code>
-            zeigen und mit dem soeben angelegten Account einloggen.
-        </p>
-
-    <?php else: ?>
-
-        <p>
-            Dieses Formular spielt Schema + Techtree in die Portal-Datenbank ein und
-            erstellt einen ersten Super-Admin. Default-Werte stammen aus
-            <code>config/portal.php</code> und können hier überschrieben werden.
-        </p>
-        <p style="font-size:0.88rem; color:var(--text-muted);">
-            <strong>Hinweis:</strong> Wenn der angegebene DB-User <em>kein</em>
-            <code>CREATE DATABASE</code>-Recht hat, lege die leere Datenbank vorher
-            manuell an (Charset <code>utf8mb4</code>, Collation <code>utf8mb4_unicode_ci</code>)
-            – der Installer verbindet sich dann nur und befüllt sie.
-        </p>
-
-        <form method="post">
-            <input type="hidden" name="step" value="install">
-
-            <div class="card">
-                <h2 style="margin-top:0;">Datenbank-Verbindung</h2>
-                <div class="row-2">
-                    <div class="field">
-                        <label>Host</label>
-                        <input type="text" name="db_host" value="<?= h($input['db_host']) ?>" required>
-                    </div>
-                    <div class="field">
-                        <label>Port</label>
-                        <input type="number" name="db_port" value="<?= h($input['db_port']) ?>" required>
-                    </div>
-                </div>
-                <div class="field">
-                    <label>Datenbankname</label>
-                    <input type="text" name="db_name" value="<?= h($input['db_name']) ?>" required>
-                </div>
-                <div class="row-2">
-                    <div class="field">
-                        <label>Benutzer</label>
-                        <input type="text" name="db_user" value="<?= h($input['db_user']) ?>" required>
-                    </div>
-                    <div class="field">
-                        <label>Passwort</label>
-                        <input type="password" name="db_pass" value="<?= h($input['db_pass']) ?>">
-                    </div>
-                </div>
-                <div class="field">
-                    <label>Charset</label>
-                    <input type="text" name="db_charset" value="<?= h($input['db_charset']) ?>" required>
-                </div>
-            </div>
-
-            <div class="card">
-                <h2 style="margin-top:0;">Erster Super-Admin</h2>
-                <div class="field">
-                    <label>Benutzername</label>
-                    <input type="text" name="admin_user" value="<?= h($input['admin_user']) ?>" required minlength="3" maxlength="32">
-                </div>
-                <div class="field">
-                    <label>E-Mail</label>
-                    <input type="email" name="admin_mail" value="<?= h($input['admin_mail']) ?>" required>
-                </div>
-                <div class="row-2">
-                    <div class="field">
-                        <label>Passwort</label>
-                        <input type="password" name="admin_pass" required minlength="<?= (int)($cfg['password']['min_length'] ?? 8) ?>">
-                    </div>
-                    <div class="field">
-                        <label>Passwort wiederholen</label>
-                        <input type="password" name="admin_pass2" required>
-                    </div>
-                </div>
-            </div>
-
-            <button type="submit">Installation starten</button>
-        </form>
-
+        <pre><?= h($manualConfig) ?></pre>
     <?php endif; ?>
+
+    <div class="card">
+        <h2>Nächste Schritte</h2>
+        <ol style="margin:0; padding-left:1.25rem; color:var(--text-dim);">
+            <li>Im Portal anmelden: <a href="<?= h($input['base_path'] . '/auth/login') ?>"><?= h($input['app_url'] . '/auth/login') ?></a></li>
+            <li>Unter <em>Server-Admin → + Neuer Server</em> den ersten Spielserver anlegen.</li>
+            <li>Cronjob einrichten (jede Minute):<br>
+                <code>* * * * * php <?= h(str_replace('\\', '/', ROOT)) ?>/cron/cron.php</code></li>
+            <li>Updates: <em>Server-Admin → System &amp; Updates</em>.</li>
+        </ol>
+    </div>
+
+<?php else: ?>
+
+    <p>Richtet Datenbank, Konfiguration und den ersten Super-Admin ein.</p>
+
+    <?php foreach ($errors as $err): ?><div class="alert alert-error"><?= h($err) ?></div><?php endforeach; ?>
+
+    <div class="card">
+        <h2>1. Voraussetzungen</h2>
+        <table>
+            <?php foreach ($checks as [$label, $ok, $required]): ?>
+            <tr>
+                <td><?= h($label) ?><?= $required ? '' : ' <span class="hint">(empfohlen)</span>' ?></td>
+                <td class="<?= $ok ? 'ok' : ($required ? 'bad' : 'warn') ?>"><?= $ok ? '✓ OK' : ($required ? '✗ fehlt' : '⚠ fehlt') ?></td>
+            </tr>
+            <?php endforeach; ?>
+        </table>
+        <?php if (!is_writable(ROOT . '/config')): ?>
+            <p class="hint">Ohne Schreibrecht auf <code>config/</code> zeigt der Installer die Konfiguration am Ende zum manuellen Anlegen an.</p>
+        <?php endif; ?>
+    </div>
+
+    <form method="post" autocomplete="off">
+        <input type="hidden" name="step" value="install">
+        <input type="hidden" name="token" value="<?= h($_SESSION['inst_token']) ?>">
+
+        <div class="card">
+            <h2>2. Datenbank</h2>
+            <div class="row-2">
+                <div class="field">
+                    <label>Host</label>
+                    <input type="text" name="db_host" value="<?= h($input['db_host']) ?>" required>
+                </div>
+                <div class="field">
+                    <label>Port</label>
+                    <input type="number" name="db_port" value="<?= h($input['db_port']) ?>" required>
+                </div>
+            </div>
+            <div class="field">
+                <label>Datenbankname (Portal-DB)</label>
+                <input type="text" name="db_name" value="<?= h($input['db_name']) ?>" required>
+                <div class="hint">Jeder Spielserver bekommt später eine eigene DB mit denselben Zugangsdaten –
+                    der Benutzer braucht daher idealerweise CREATE-Rechte für weitere Datenbanken.</div>
+            </div>
+            <div class="row-2">
+                <div class="field">
+                    <label>Benutzer</label>
+                    <input type="text" name="db_user" value="<?= h($input['db_user']) ?>" required>
+                </div>
+                <div class="field">
+                    <label>Passwort</label>
+                    <input type="password" name="db_pass" autocomplete="new-password"
+                           placeholder="<?= $existingPass !== '' ? 'leer = vorhandenes Passwort' : '' ?>">
+                </div>
+            </div>
+            <label class="check">
+                <input type="checkbox" name="adopt" value="1" <?= $adopt ? 'checked' : '' ?> onchange="toggleAdmin(this.checked)">
+                <span>Bestehende Installation übernehmen – die Datenbank enthält bereits Die Ewigen
+                    (z.B. Umzug). Es wird nur die Konfiguration geschrieben, kein Schema und kein Admin.</span>
+            </label>
+        </div>
+
+        <div class="card">
+            <h2>3. Portal</h2>
+            <div class="field">
+                <label>Portal-URL</label>
+                <input type="url" name="app_url" value="<?= h($input['app_url']) ?>" required>
+                <div class="hint">Automatisch erkannt: <code><?= h($detectedUrl) ?></code> – ohne abschließenden Slash.</div>
+            </div>
+            <div class="field">
+                <label>Basis-Pfad (Unterordner)</label>
+                <input type="text" name="base_path" value="<?= h($input['base_path']) ?>" placeholder="leer = Domain-Wurzel">
+                <div class="hint">Automatisch erkannt: <code><?= h($basePath === '' ? '(leer)' : $basePath) ?></code></div>
+            </div>
+            <label class="check">
+                <input type="checkbox" name="debug" value="1" <?= $debug ? 'checked' : '' ?>>
+                <span>Debug-Modus (Fehlermeldungen anzeigen) – nur für Entwicklungsumgebungen</span>
+            </label>
+        </div>
+
+        <div class="card" id="admin-card" style="<?= $adopt ? 'display:none;' : '' ?>">
+            <h2>4. Erster Super-Admin</h2>
+            <div class="field">
+                <label>Benutzername</label>
+                <input type="text" name="admin_user" value="<?= h($input['admin_user']) ?>" minlength="3" maxlength="32">
+            </div>
+            <div class="field">
+                <label>E-Mail</label>
+                <input type="email" name="admin_mail" value="<?= h($input['admin_mail']) ?>">
+            </div>
+            <div class="row-2">
+                <div class="field">
+                    <label>Passwort</label>
+                    <input type="password" name="admin_pass" autocomplete="new-password"
+                           minlength="<?= (int) ($current['password']['min_length'] ?? 8) ?>">
+                </div>
+                <div class="field">
+                    <label>Passwort wiederholen</label>
+                    <input type="password" name="admin_pass2" autocomplete="new-password">
+                </div>
+            </div>
+        </div>
+
+        <button type="submit" <?= $blocking ? 'disabled' : '' ?>>Installation starten</button>
+    </form>
+
+    <script>
+        function toggleAdmin(adopt) {
+            document.getElementById('admin-card').style.display = adopt ? 'none' : '';
+        }
+    </script>
+
+<?php endif; ?>
 
 </div>
 </body>

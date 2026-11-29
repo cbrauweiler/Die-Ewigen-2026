@@ -269,3 +269,14 @@ Backups zur Referenz: `install/Backup-PortalDB_*.sql`, `install/Backup-ServerDB_
 - Handel-Seite
 - NPC-Aggression (aktiv angreifen) nicht implementiert
 - Commander-XP Mechanik (Spalten in DB noch nicht angelegt)
+
+---
+
+## Konfiguration, Installer & Updates (Stand: 29.11.2026)
+- **`config/portal.php`** ist versioniert und enthält KEINE Zugangsdaten. Overrides: `config/portal.local.php` (gitignored, vom Installer erzeugt) → dann Env-Vars `DE_*`. Ergebnis gecacht in `$GLOBALS['__DE_PORTAL_CFG']`.
+- **Installer** `install/web_install.php`: schreibt `portal.local.php`, sperrt sich per `config/install.lock`. `index.php` leitet ohne `portal.local.php` (und ohne `DE_DB_USER`) zum Installer.
+- **Version**: Datei `VERSION` (semver). Releases = Git-Tags `vX.Y.Z`, Workflow `.github/workflows/release.yml` baut ZIP via `git archive` (export-ignore in `.gitattributes`).
+- **Updater** `src/Core/Updater.php` + `SystemController` (`/admin/system`, nur Super-Admin, CSRF via `Core/Csrf`): GitHub/Gitea-Releases, Repo-URL in `portal_settings.update_repo_url` (Default aus Config). Geschützte Pfade: `portal.local.php`, `install.lock`, `storage/`, Logs, `install/Backup-*`. Backups in `storage/backups/`, Wartungsmodus = `storage/maintenance.flag` (index.php → 503, cron.php überspringt Ticks). Bei `.git`-Checkout gesperrt.
+- **Migrationen** `src/Core/Migrator.php`: Pflicht-Kopfzeile `-- @target: portal|server`; Stand pro DB in `schema_migrations`. Fehlt die Tabelle → Baseline (alle vorhandenen gelten als eingespielt). Neue Server markieren in `Server::provisionDatabase()` alle Server-Migrationen. **Schema-Änderungen immer in Migration UND `*_schema.sql`.**
+- **`portal_settings`** (Key/Value, `Core/Settings`) wird per Code angelegt (`Settings::ensureTable`).
+- `.htaccess` ohne festes `RewriteBase` (Basis per `%{ENV:DE_BASE}` ermittelt).

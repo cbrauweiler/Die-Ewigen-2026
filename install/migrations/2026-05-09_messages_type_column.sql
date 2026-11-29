@@ -1,3 +1,4 @@
+-- @target: server
 -- =============================================================================
 -- Migration: messages.type-Spalte ergänzen.
 --

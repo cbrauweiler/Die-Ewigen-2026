@@ -274,6 +274,9 @@ class Server
             $pdo->exec($stmt);
         }
 
+        // Schema ist aktuell → alle vorhandenen Server-Migrationen als eingespielt markieren
+        \DieEwigen\Core\Migrator::markAllApplied($pdo, \DieEwigen\Core\Migrator::TARGET_SERVER);
+
         // Zurück zur Portal-DB wechseln
         $portalCfg = require ROOT . '/config/portal.php';
         $pdo->exec("USE `{$portalCfg['db']['name']}`");

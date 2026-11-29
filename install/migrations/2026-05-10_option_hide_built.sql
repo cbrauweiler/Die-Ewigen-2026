@@ -1,3 +1,4 @@
+-- @target: server
 -- =============================================================================
 -- Migration: Spieleroption "gebaute Einträge ausblenden"
 --

@@ -8,6 +8,16 @@ declare(strict_types=1);
 
 define('ROOT', __DIR__);
 
+// ─── Noch nicht installiert? → Web-Installer ──────────────────────────────────
+// Konfiguriert ist die Instanz über config/portal.local.php ODER Umgebungs-
+// variablen (DE_DB_USER, z.B. Docker). base_path ist hier noch unbekannt,
+// daher aus dem Script-Pfad ableiten.
+if (!is_file(ROOT . '/config/portal.local.php') && getenv('DE_DB_USER') === false) {
+    $base = rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'] ?? '/')), '/');
+    header('Location: ' . $base . '/install/web_install.php');
+    exit;
+}
+
 // Timezone & Error-Handling
 $cfg = require ROOT . '/config/portal.php';
 
@@ -45,6 +55,33 @@ spl_autoload_register(function (string $class): void {
 });
 
 // -----------------------------------------------------------------------------
+// Wartungsmodus (während Updates): nur Login und System-Seite erreichbar
+// -----------------------------------------------------------------------------
+if (is_file(ROOT . '/storage/maintenance.flag')) {
+    $reqPath  = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
+    $basePath = rtrim($cfg['app']['base_path'] ?? '', '/');
+    if ($basePath !== '' && str_starts_with($reqPath, $basePath)) {
+        $reqPath = substr($reqPath, strlen($basePath));
+    }
+    $reqPath = '/' . trim($reqPath, '/');
+    if (!str_starts_with($reqPath, '/auth/') && !str_starts_with($reqPath, '/admin/system')) {
+        http_response_code(503);
+        header('Retry-After: 300');
+        header('Content-Type: text/html; charset=utf-8');
+        $css = htmlspecialchars(url('/assets/css/main.css'));
+        echo '<!DOCTYPE html><html lang="de"><head><meta charset="UTF-8">'
+           . '<meta name="viewport" content="width=device-width, initial-scale=1.0">'
+           . '<title>Wartung – Die Ewigen</title><link rel="stylesheet" href="' . $css . '"></head><body>'
+           . '<div class="container" style="max-width:560px; padding-top:15vh; text-align:center;">'
+           . '<h1 class="page-title">Wartungsarbeiten</h1>'
+           . '<p class="page-subtitle">Die Ewigen wird gerade aktualisiert. Bitte versuche es in wenigen Minuten erneut.</p>'
+           . '<p class="text-xs text-muted"><a href="' . htmlspecialchars(url('/auth/login')) . '">Admin-Login</a></p>'
+           . '</div></body></html>';
+        exit;
+    }
+}
+
+// -----------------------------------------------------------------------------
 // Session (frühzeitig starten damit Auth sie nutzen kann)
 // -----------------------------------------------------------------------------
 use DieEwigen\Core\Router;
@@ -65,6 +102,7 @@ use DieEwigen\Controllers\AdminTechtreeCatController;
 use DieEwigen\Controllers\AdminSupportController;
 use DieEwigen\Controllers\AllianceController;
 use DieEwigen\Controllers\PoliticsController;
+use DieEwigen\Controllers\SystemController;
 
 // -----------------------------------------------------------------------------
 // Routen
@@ -115,6 +153,15 @@ $router->get ('/admin/announcements',          [AdminController::class, 'announc
 $router->get ('/admin/announcements/{id}/edit',[AdminController::class, 'announcements']);
 $router->post('/admin/announcements/save',     [AdminController::class, 'announcementSave']);
 $router->post('/admin/announcements/{id}/delete', [AdminController::class, 'announcementDelete']);
+
+// System & Updates (Super-Admin)
+$router->get ('/admin/system',             [SystemController::class, 'index']);
+$router->post('/admin/system/settings',    [SystemController::class, 'saveSettings']);
+$router->post('/admin/system/check',       [SystemController::class, 'check']);
+$router->post('/admin/system/update',      [SystemController::class, 'update']);
+$router->post('/admin/system/finalize',    [SystemController::class, 'finalize']);
+$router->post('/admin/system/maintenance', [SystemController::class, 'maintenance']);
+$router->post('/admin/system/restore',     [SystemController::class, 'restore']);
 
 
 // Game – Beitritt

@@ -10,8 +10,20 @@
 
 define('ROOT', dirname(__DIR__));
 require_once ROOT . '/src/Core/Database.php';
+require_once ROOT . '/src/Core/Migrator.php';
+require_once ROOT . '/src/Core/Settings.php';
 
 use DieEwigen\Core\Database;
+use DieEwigen\Core\Migrator;
+use DieEwigen\Core\Settings;
+
+if (is_file(ROOT . '/config/install.lock')) {
+    die("✗ Bereits installiert (config/install.lock vorhanden). Für eine Neuinstallation die Datei löschen.\n");
+}
+if (!is_file(ROOT . '/config/portal.local.php') && getenv('DE_DB_USER') === false) {
+    die("✗ Keine Konfiguration gefunden. config/portal.local.example.php nach config/portal.local.php kopieren\n"
+      . "  und anpassen (oder DE_DB_*-Umgebungsvariablen setzen) – alternativ den Web-Installer nutzen.\n");
+}
 
 echo "\n";
 echo "╔══════════════════════════════════════╗\n";
@@ -79,6 +91,10 @@ if (file_exists($seedPath)) {
     echo "⚠ techtree_seed.sql nicht gefunden – Techtree muss manuell befüllt werden.\n";
 }
 
+Settings::ensureTable($pdo);
+Migrator::markAllApplied($pdo, Migrator::TARGET_PORTAL);
+echo "✓ Migrationsstand gesetzt\n";
+
 // ─── Super-Admin erstellen ────────────────────────────────────────────────────
 echo "\n── Super-Admin Account ─────────────────\n";
 
@@ -107,11 +123,13 @@ $pdo->prepare("INSERT INTO admin_roles (account_id, role, granted_at) VALUES (?,
 
 echo "\n✓ Super-Admin '$username' erstellt (ID: $accountId)\n";
 
+file_put_contents(ROOT . '/config/install.lock', 'Installiert am ' . date('c') . " (CLI)\n");
+echo "✓ Installer gesperrt (config/install.lock)\n";
+
 echo "\n╔══════════════════════════════════════╗\n";
 echo "║       Installation abgeschlossen!    ║\n";
 echo "╚══════════════════════════════════════╝\n\n";
 echo "Nächste Schritte:\n";
-echo "  1. config/portal.php anpassen (DB-Zugangsdaten, URL)\n";
-echo "  2. Webserver DocumentRoot auf /public/ zeigen lassen\n";
-echo "  3. Im Browser öffnen und anmelden\n";
-echo "  4. Ersten Server im Admin-Panel anlegen\n\n";
+echo "  1. Im Browser öffnen und anmelden\n";
+echo "  2. Ersten Server im Admin-Panel anlegen\n";
+echo "  3. Cronjob: * * * * * php " . ROOT . "/cron/cron.php\n\n";

@@ -1,0 +1,47 @@
+# Release bauen, sobald ein Versions-Tag gepusht wird:
+#   1. VERSION-Datei anpassen (z.B. 1.1.0) und committen
+#   2. git tag v1.1.0 && git push origin v1.1.0
+# Der Workflow prüft, dass Tag und VERSION übereinstimmen, baut per
+# `git archive` ein ZIP (respektiert export-ignore aus .gitattributes)
+# und veröffentlicht es als Release-Asset. Der Web-Updater lädt dieses ZIP.
+
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tag gegen VERSION prüfen
+        run: |
+          TAG="${GITHUB_REF_NAME#v}"
+          FILE="$(tr -d '[:space:]' < VERSION)"
+          if [ "$TAG" != "$FILE" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME passt nicht zu VERSION ($FILE)"
+            exit 1
+          fi
+
+      - name: PHP-Syntax prüfen
+        run: |
+          find . -name '*.php' -not -path './.git/*' -print0 | xargs -0 -n1 php -l > /dev/null
+
+      - name: Release-ZIP bauen
+        run: |
+          git archive --format=zip --prefix=die-ewigen/ -o "die-ewigen-${GITHUB_REF_NAME}.zip" "$GITHUB_REF_NAME"
+
+      - name: Release veröffentlichen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" "die-ewigen-${GITHUB_REF_NAME}.zip" \
+            --title "Die Ewigen ${GITHUB_REF_NAME#v}" \
+            --generate-notes \
+            --verify-tag

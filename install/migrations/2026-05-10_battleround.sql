@@ -1,3 +1,4 @@
+-- @target: portal
 -- =============================================================================
 -- Migration: Battleround + Rundenreset pro Server
 --

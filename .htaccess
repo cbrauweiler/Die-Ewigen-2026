@@ -12,17 +12,20 @@ Options -Indexes
 <IfModule mod_rewrite.c>
     RewriteEngine On
 
-    # Unterordner-Betrieb: Pfad anpassen je nach Umgebung
-    # Lokal in Unterordner -> RewriteBase /Projekte/Die-Ewigen/
-    # Im DocRoot (Produktion) -> RewriteBase /
-    RewriteBase /Projekte/Die-Ewigen/
+    # Unterordner-Betrieb: Basis-Pfad wird automatisch ermittelt (kein
+    # RewriteBase nötig) – funktioniert im DocRoot wie in /Projekte/Die-Ewigen/.
+    # BASE = URL-Pfad des Verzeichnisses, in dem diese .htaccess liegt.
+    RewriteCond %{REQUEST_URI}::$0 ^(/.+)/(.*)::\2$
+    RewriteRule .* - [E=DE_BASE:%1]
 
     # Web-Installer ausdrücklich erlauben (vor allen Sperren!)
-    # Nach erfolgreichem Setup unbedingt install/web_install.php löschen.
+    # Nach der Installation sperrt er sich selbst (config/install.lock).
     RewriteRule ^install/web_install\.php$ - [L]
 
     # Sensitive Verzeichnisse sperren
-    RewriteRule ^(src|config|install|cron)(/|$) - [F,L]
+    RewriteRule ^(src|config|install|cron|storage|temp|logs)(/|$) - [F,L]
+    RewriteRule ^(VERSION|CLAUDE\.md|README\.md)$ - [F,L]
+    RewriteRule (^|/)\.git(/|$) - [F,L]
 
     # Sensible Dateitypen sperren
     RewriteRule \.(sql|env|log|sh|md|json)$ - [F,L]
@@ -37,7 +40,7 @@ Options -Indexes
     RewriteRule ^ - [L]
 
     # Alles andere -> index.php
-    RewriteRule ^ index.php [L]
+    RewriteRule ^ %{ENV:DE_BASE}/index.php [L]
 </IfModule>
 
 # ─── Sicherheits-Header ───────────────────────────────────────────────────────

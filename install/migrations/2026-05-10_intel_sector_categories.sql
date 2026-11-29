@@ -1,3 +1,4 @@
+-- @target: portal
 -- =============================================================================
 -- Migration: Neue Top-Level-Kategorien 'intel' und 'sector_buildings'
 --

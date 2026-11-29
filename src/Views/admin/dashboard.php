@@ -13,6 +13,10 @@ require ROOT . '/src/Views/partials/header.php';
         <div style="display:flex; gap:0.75rem;">
             <a href="<?= url('/admin/admins') ?>" class="btn btn-outline btn-sm">Admins verwalten</a>
             <a href="<?= url('/admin/announcements') ?>" class="btn btn-outline btn-sm">Kristallpalast</a>
+            <?php $sysUpdate = \DieEwigen\Core\Updater::cachedAvailableVersion(); ?>
+            <a href="<?= url('/admin/system') ?>" class="btn btn-outline btn-sm">
+                System &amp; Updates<?php if ($sysUpdate): ?> <span class="badge badge-maint"><?= htmlspecialchars($sysUpdate) ?> verfügbar</span><?php endif; ?>
+            </a>
             <a href="<?= url('/admin/server/create') ?>" class="btn btn-primary">+ Neuer Server</a>
         </div>
     </div>

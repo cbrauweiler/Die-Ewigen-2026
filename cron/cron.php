@@ -14,6 +14,12 @@ date_default_timezone_set($portalCfg['app']['timezone'] ?? 'Europe/Berlin');
 
 $minute = (int)date('i');
 
+// Wartungsmodus (Update läuft) → keine Ticks
+if (is_file(ROOT . '/storage/maintenance.flag')) {
+    echo '[CRON] Wartungsmodus aktiv – Ticks übersprungen (' . date('H:i') . ")\n";
+    exit(0);
+}
+
 // Lock
 $lockFile = ROOT . '/cron/cron.lock';
 $lockFp   = fopen($lockFile, 'w');

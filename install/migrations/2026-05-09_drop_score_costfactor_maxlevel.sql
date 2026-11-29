@@ -1,3 +1,4 @@
+-- @target: portal
 -- =============================================================================
 -- Migration: Punkte werden ab sofort dynamisch aus den Baukosten berechnet.
 -- Formel: (M·1 + D·2 + I·3 + E·4) / 10  (siehe \DieEwigen\Models\Techtree::calcScore)
