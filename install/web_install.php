@@ -123,6 +123,29 @@ $_SESSION['inst_token'] ??= bin2hex(random_bytes(16));
 // ─── Formularwerte ──────────────────────────────────────────────────────────
 $current = is_file(ROOT . '/config/portal.php') ? require ROOT . '/config/portal.php' : [];
 
+// ─── Selbstsperre für bereits laufende Instanzen ────────────────────────────
+// Ist die Instanz schon konfiguriert (portal.local.php oder DE_DB_USER) und
+// enthält die konfigurierte DB einen Super-Admin, gilt sie als installiert –
+// auch wenn install.lock fehlt (z.B. Deployment per Git statt per Installer).
+// Sonst könnte jeder per „übernehmen“ die Konfiguration überschreiben.
+if (!$locked && (is_file($localCfgFile) || getenv('DE_DB_USER') !== false) && !empty($current['db']['user'])) {
+    try {
+        $probe = tryConnect([
+            'host' => $current['db']['host'],
+            'port' => (int) $current['db']['port'],
+            'user' => $current['db']['user'],
+            'pass' => $current['db']['pass'],
+        ], (string) $current['db']['name']);
+        if (hasSuperAdmin($probe)) {
+            $locked = true;
+            @file_put_contents($lockFile, 'Automatisch gesperrt am ' . date('c') . " (Instanz bereits installiert)\n");
+        }
+    } catch (Throwable) {
+        // DB (noch) nicht erreichbar → Installer bleibt nutzbar
+    }
+    $probe = null;
+}
+
 $input = [
     'db_host'    => (string) ($current['db']['host'] ?? 'localhost'),
     'db_port'    => (string) ($current['db']['port'] ?? 3306),
