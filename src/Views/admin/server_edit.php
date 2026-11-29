@@ -678,7 +678,7 @@ $fmt        = fn(?string $dt) => $dt ? date('d.m.Y H:i', strtotime($dt)) : '—'
             <h3 style="font-size:0.9rem; color:#f87171; margin:0 0 0.6rem;">⚠ Rundenreset jetzt durchführen</h3>
             <p style="font-size:0.78rem; color:var(--text-muted); margin-bottom:0.75rem;">
                 Löscht <strong>alle</strong> Gebäude, Forschungen, Schiffe, Sonden, Agenten, Kollektoren, Allianzen,
-                Hyperfunk- und Systemnachrichten, Sektordaten, Bauaufträge und Flotten.
+                Hyperfunk- und Systemnachrichten, Sektordaten (inkl. Sektorartefakte), Bauaufträge, Flotten und den Tick-Zähler (neue Runde beginnt bei WT 0).
                 Spieler-Accounts bleiben erhalten, werden auf Startwerte zurückgesetzt (Punkte 0, Rang Omega, Startressourcen)
                 und <strong>zurück in Sektor 1</strong> versetzt.
                 Setzt <code>ticks_enabled = 0</code> – danach die neue Runde sofort oder geplant starten.

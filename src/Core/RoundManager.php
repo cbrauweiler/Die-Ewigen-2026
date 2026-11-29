@@ -16,8 +16,10 @@ namespace DieEwigen\Core;
  *   * leert alle spielerbezogenen Inventartabellen (Gebäude, Forschung, Schiffe,
  *     Verteidigung, Sonden, Agenten, Kollektoren, Bau-Queues, Flotten),
  *   * löscht Hyperfunk + Systemnachrichten endgültig (kein Soft-Delete),
+ *   * leert tick_log → WT-/KT-Zähler und Rundenalter beginnen bei 0,
  *   * löst Allianzen vollständig auf (members + diplomacy + requests + alliances),
- *   * setzt Sektoren auf Default zurück (Name leer, Kommandanten weg, Punkte 0),
+ *   * setzt Sektoren auf Default zurück (Name leer, Kommandanten weg, Punkte 0,
+ *     Sektorartefakte entfernt – sie spawnen in der neuen Runde neu),
  *   * setzt Spieler-Stats zurück (Punkte 0, Rang Omega, vacation/deletion-Flags
  *     gelöscht, hyperfunk_banned_until weg) und gibt Startressourcen,
  *   * verschiebt alle Spieler zurück in Sektor 1 (Startsektor).
@@ -189,7 +191,8 @@ class RoundManager
             'sector_ships', 'sector_probes', 'sector_probe_reports', 'sector_votes',
             'sector_resources', 'sector_fleets',
             'trade_offers', 'trade_ship_deliveries', 'trade_log',
-            'erhabener',
+            'erhabener', 'sector_artifacts',
+            'tick_log',   // Rundenalter (WT-Zähler) beginnt wieder bei 0 – Siegmodus 'ticks', Artefakte, Tronic-Skalierung
         ];
         foreach ($tables as $t) {
             try { $db->execute("DELETE FROM `{$t}`"); } catch (\Throwable $e) { /* Tabelle ggf. nicht vorhanden */ }
