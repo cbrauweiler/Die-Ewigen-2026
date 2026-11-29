@@ -21,7 +21,7 @@
 ### Portal-DB
 - `accounts` – Benutzerkonten
 - `servers` – Server-Instanzen (slug, name, base_url, status, ticks_enabled)
-- `server_members` – Zuordnung Account↔Server (+ `next_player_name`, `next_race` für nächste Runde)
+- `server_members` – Zuordnung Account↔Server (+ `next_player_name`, `next_race` für nächste Runde – `RoundManager::applyNextRoundSettings()` übernimmt sie beim Rundenreset bzw. beim Start einer frischen Runde ohne WT und leert sie danach; belegte Namen werden übersprungen)
 - `server_config` – Key-Value Config pro Server
 - `techtree_items` – Schiffe, Gebäude, Forschung, Verteidigung (stats, race_stats, race_names JSON; kein max_level-Konzept)
 - `announcements` – Admin-Ankündigungen (server_id NULL = global, `is_pinned`)

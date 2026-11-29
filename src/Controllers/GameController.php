@@ -754,8 +754,34 @@ class GameController
             $nextRace = trim($_POST['next_race'] ?? '');
             $validRaces = ['eternal','ishtar','ktharr','ztahara'];
             if (!in_array($nextRace, $validRaces)) $nextRace = $this->player['race'];
-            if (strlen($nextName) < 2 || strlen($nextName) > 32) $nextName = $this->player['player_name'];
+            if ($nextName === '') $nextName = $this->player['player_name'];
             $portalDb = \DieEwigen\Core\Database::portal();
+            $len = mb_strlen($nextName);
+            if ($len < 2 || $len > 32) {
+                $_SESSION['game_error'] = 'Spielername für die nächste Runde: 2–32 Zeichen.';
+                header('Location: ' . url('/game/' . $this->slug . '/options'));
+                exit;
+            }
+            // Name darf weder aktuell noch für die nächste Runde von jemand anderem belegt sein
+            if (mb_strtolower($nextName) !== mb_strtolower($this->player['player_name'])) {
+                $takenNow = (int)$db->fetchValue(
+                    "SELECT COUNT(*) FROM players WHERE LOWER(player_name) = LOWER(?) AND id <> ?",
+                    [$nextName, $this->player['id']]
+                );
+                $takenNext = 0;
+                try {
+                    $takenNext = (int)$portalDb->fetchValue(
+                        "SELECT COUNT(*) FROM server_members
+                          WHERE server_id = ? AND account_id <> ? AND LOWER(next_player_name) = LOWER(?)",
+                        [$this->server['id'], $this->auth->accountId(), $nextName]
+                    );
+                } catch (\Throwable) {}
+                if ($takenNow || $takenNext) {
+                    $_SESSION['game_error'] = 'Dieser Spielername ist bereits vergeben. Bitte wähle einen anderen.';
+                    header('Location: ' . url('/game/' . $this->slug . '/options'));
+                    exit;
+                }
+            }
             try {
                 $portalDb->execute(
                     "UPDATE server_members SET next_player_name=?, next_race=?

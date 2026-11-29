@@ -219,6 +219,9 @@ class RoundManager
                     commander_att_xp = 0, commander_def_xp = 0"
         );
 
+        // Für die nächste Runde gewählte Spielernamen/Rassen übernehmen
+        $this->applyNextRoundSettings($serverId, $db);
+
         // Alle Spieler zurück in den Startsektor (Sektor 1)
         $this->moveAllPlayersToStartSector($db);
 
@@ -284,7 +287,18 @@ class RoundManager
         if (!$server) {
             throw new \RuntimeException("Server {$serverId} nicht gefunden.");
         }
-        $this->moveAllPlayersToStartSector(Database::server($server['slug']));
+        $db = Database::server($server['slug']);
+
+        // Namens-/Rassenwahl, die nach dem Reset (Pause bis Rundenstart) gespeichert
+        // wurde, noch übernehmen – aber nur, solange die Runde frisch ist (kein WT
+        // gelaufen), sonst passten Gebäude/Forschung nicht mehr zur Rasse.
+        $fresh = false;
+        try { $fresh = (int)$db->fetchValue("SELECT COUNT(*) FROM tick_log") === 0; } catch (\Throwable) {}
+        if ($fresh) {
+            $this->applyNextRoundSettings($serverId, $db);
+        }
+
+        $this->moveAllPlayersToStartSector($db);
 
         $this->portal->execute(
             "UPDATE servers
@@ -294,6 +308,80 @@ class RoundManager
               WHERE id = ?",
             [$serverId]
         );
+    }
+
+    // ─── Einstellungen für die nächste Runde ─────────────────────────────────
+
+    /**
+     * Übernimmt die in den Optionen gewählten Werte für die nächste Runde
+     * (`server_members.next_player_name` / `next_race`, Portal-DB) in die
+     * `players`-Zeilen und leert sie danach. Ein Name, der schon von einem
+     * anderen Spieler belegt ist (case-insensitive, nach allen Umbenennungen),
+     * wird übersprungen – der Spieler behält dann seinen alten Namen.
+     *
+     * @return int Anzahl geänderter Spieler
+     */
+    public function applyNextRoundSettings(int $serverId, Database $db): int
+    {
+        try {
+            $wishes = $this->portal->fetchAll(
+                "SELECT account_id, next_player_name, next_race
+                   FROM server_members
+                  WHERE server_id = ?
+                    AND (next_player_name IS NOT NULL OR next_race IS NOT NULL)",
+                [$serverId]
+            );
+        } catch (\Throwable) {
+            return 0;   // Spalten fehlen (alte Portal-DB)
+        }
+        if (!$wishes) return 0;
+
+        $races   = require ROOT . '/config/races.php';
+        $players = [];   // account_id => ['id', 'player_name', 'race']
+        foreach ($db->fetchAll("SELECT id, account_id, player_name, race FROM players") as $p) {
+            $players[(int)$p['account_id']] = $p;
+        }
+        // Belegte Namen (lowercase) => player_id
+        $taken = [];
+        foreach ($players as $p) {
+            $taken[mb_strtolower($p['player_name'])] = (int)$p['id'];
+        }
+
+        $changed = 0;
+        foreach ($wishes as $w) {
+            $p = $players[(int)$w['account_id']] ?? null;
+            if (!$p) continue;
+            $set = [];
+
+            $race = (string)($w['next_race'] ?? '');
+            if ($race !== '' && isset($races[$race]) && $race !== $p['race']) {
+                $set['race'] = $race;
+            }
+
+            $name = trim((string)($w['next_player_name'] ?? ''));
+            $len  = mb_strlen($name);
+            if ($name !== '' && $name !== $p['player_name'] && $len >= 2 && $len <= 32) {
+                $key   = mb_strtolower($name);
+                $owner = $taken[$key] ?? null;
+                if ($owner === null || $owner === (int)$p['id']) {
+                    unset($taken[mb_strtolower($p['player_name'])]);
+                    $taken[$key] = (int)$p['id'];
+                    $set['player_name'] = $name;
+                }
+            }
+
+            if ($set) {
+                $cols = implode(', ', array_map(fn($c) => "`{$c}` = ?", array_keys($set)));
+                $db->execute("UPDATE players SET {$cols} WHERE id = ?", [...array_values($set), $p['id']]);
+                $changed++;
+            }
+        }
+
+        $this->portal->execute(
+            "UPDATE server_members SET next_player_name = NULL, next_race = NULL WHERE server_id = ?",
+            [$serverId]
+        );
+        return $changed;
     }
 
     // ─── Startsektor ─────────────────────────────────────────────────────────

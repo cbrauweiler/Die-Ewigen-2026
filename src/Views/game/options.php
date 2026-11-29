@@ -116,7 +116,7 @@ $deletionFinalAt   = $deletionAt ? strtotime($deletionAt) + 7 * 86400 : null;   
             <input type="text" name="next_player_name"
                    value="<?= htmlspecialchars($nextRound['next_player_name'] ?? $player['player_name'] ?? '') ?>"
                    maxlength="32" placeholder="Spielername…">
-            <span class="form-hint">Dein Name in der nächsten Runde.</span>
+            <span class="form-hint">Dein Name in der nächsten Runde – wird beim Rundenreset übernommen.</span>
         </div>
 
         <div class="form-group">
