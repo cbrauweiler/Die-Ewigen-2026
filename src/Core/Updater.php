@@ -11,6 +11,7 @@ use ZipArchive;
  * Quellen: GitHub (github.com) und Gitea/Forgejo (alle anderen Hosts, API /api/v1).
  * Die Repo-URL ist im Admin-Panel änderbar (Setting `update_repo_url`), Default
  * kommt aus config/portal.php → update.repo_url. Forks tragen ihr eigenes Repo ein.
+ * Abfrage und Download laufen anonym – das Repo muss öffentlich sein.
  *
  * Ablauf eines Updates (SystemController):
  *   1. preflight()           – Voraussetzungen (Schreibrechte, ZipArchive, kein Git-Checkout)
@@ -77,20 +78,6 @@ class Updater
         return in_array($p, ['auto', 'github', 'gitea'], true) ? $p : 'auto';
     }
 
-    /** Token aus Config/Env hat Vorrang vor dem im Admin-Panel gespeicherten */
-    public static function token(): string
-    {
-        $cfg = require ROOT . '/config/portal.php';
-        $t   = (string) ($cfg['update']['token'] ?? '');
-        return $t !== '' ? $t : (string) Settings::get('update_token', '');
-    }
-
-    public static function tokenFromConfig(): bool
-    {
-        $cfg = require ROOT . '/config/portal.php';
-        return (string) ($cfg['update']['token'] ?? '') !== '';
-    }
-
     // -------------------------------------------------------------------------
     // Repo-URL auswerten
     // -------------------------------------------------------------------------
@@ -154,21 +141,20 @@ class Updater
      * @return array{tag:string, version:string, name:string, notes:string, published_at:?string,
      *               html_url:string, download_url:string, download_accept:string, asset:?string}
      */
-    public static function fetchLatest(?string $repoUrl = null, ?string $provider = null, ?string $token = null): array
+    public static function fetchLatest(?string $repoUrl = null, ?string $provider = null): array
     {
-        $repo  = self::parseRepoUrl($repoUrl ?? self::repoUrl(), $provider ?? self::provider());
-        $token ??= self::token();
+        $repo = self::parseRepoUrl($repoUrl ?? self::repoUrl(), $provider ?? self::provider());
 
-        [$status, $body] = self::http($repo['api'] . '/releases/latest', 'application/json', $repo['type'], $token);
+        [$status, $body] = self::http($repo['api'] . '/releases/latest', 'application/json', $repo['type']);
 
         if ($status === 404) {
             throw new RuntimeException(
                 'Kein veröffentlichtes Release gefunden (HTTP 404). Entweder hat das Repository noch kein Release, '
-                . 'oder es ist privat und es fehlt ein Zugriffstoken.'
+                . 'oder es ist (noch) privat – der Updater benötigt ein öffentliches Repository.'
             );
         }
         if ($status === 401 || $status === 403) {
-            throw new RuntimeException("Zugriff verweigert (HTTP {$status}) – Token ungültig, ohne Leserechte oder API-Ratelimit erreicht.");
+            throw new RuntimeException("Zugriff verweigert (HTTP {$status}) – vermutlich API-Ratelimit erreicht, später erneut prüfen.");
         }
         if ($status !== 200) {
             throw new RuntimeException("Unerwartete Antwort der Release-API (HTTP {$status}).");
@@ -191,13 +177,8 @@ class Updater
         }
 
         if ($asset) {
-            if ($repo['type'] === 'github' && $token !== '' && !empty($asset['url'])) {
-                $dl = (string) $asset['url'];               // API-URL, funktioniert auch bei privaten Repos
-                $accept = 'application/octet-stream';
-            } else {
-                $dl = (string) $asset['browser_download_url'];
-                $accept = 'application/octet-stream';
-            }
+            $dl     = (string) $asset['browser_download_url'];
+            $accept = 'application/octet-stream';
         } else {
             $dl = $repo['type'] === 'github'
                 ? $repo['api'] . '/zipball/' . rawurlencode($tag)
@@ -328,7 +309,7 @@ class Updater
         $safe   = preg_replace('/[^A-Za-z0-9._-]/', '_', $release['tag']);
         $target = self::storageDir('updates') . "/release-{$safe}.zip";
 
-        [$status] = self::http($release['download_url'], $release['download_accept'], $repo['type'], self::token(), $target);
+        [$status] = self::http($release['download_url'], $release['download_accept'], $repo['type'], $target);
         if ($status !== 200) {
             @unlink($target);
             throw new RuntimeException("Download fehlgeschlagen (HTTP {$status}).");
@@ -587,7 +568,7 @@ class Updater
      * HTTP-GET. Mit $sinkFile wird der Body in die Datei geschrieben.
      * @return array{0:int, 1:string} [Status, Body]
      */
-    private static function http(string $url, string $accept, string $type, string $token, ?string $sinkFile = null): array
+    private static function http(string $url, string $accept, string $type, ?string $sinkFile = null): array
     {
         $headers = [
             'Accept: ' . $accept,
@@ -596,16 +577,13 @@ class Updater
         if ($type === 'github') {
             $headers[] = 'X-GitHub-Api-Version: 2022-11-28';
         }
-        if ($token !== '') {
-            $headers[] = 'Authorization: ' . ($type === 'github' ? 'Bearer ' : 'token ') . $token;
-        }
 
         if (function_exists('curl_init')) {
             $ch = curl_init($url);
             $fh = null;
             $opts = [
                 CURLOPT_HTTPHEADER     => $headers,
-                CURLOPT_FOLLOWLOCATION => true,      // Authorization wird bei Host-Wechsel nicht weitergereicht
+                CURLOPT_FOLLOWLOCATION => true,
                 CURLOPT_MAXREDIRS      => 5,
                 CURLOPT_CONNECTTIMEOUT => 10,
                 CURLOPT_TIMEOUT        => $sinkFile ? 300 : 20,

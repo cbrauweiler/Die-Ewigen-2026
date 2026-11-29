@@ -65,8 +65,6 @@ class SystemController
         $repoUrl        = Updater::repoUrl();
         $defaultRepoUrl = Updater::defaultRepoUrl();
         $provider       = Updater::provider();
-        $hasToken       = Updater::token() !== '';
-        $tokenFromCfg   = Updater::tokenFromConfig();
 
         $repoInfo = null;
         try {
@@ -127,12 +125,6 @@ class SystemController
             Settings::set('update_repo_url', $url);
         }
         Settings::set('update_provider', $provider);
-
-        if (!empty($_POST['token_clear'])) {
-            Settings::delete('update_token');
-        } elseif (trim((string) ($_POST['token'] ?? '')) !== '') {
-            Settings::set('update_token', trim((string) $_POST['token']));
-        }
 
         Settings::delete('update_cache');
         $this->flash('success', 'Update-Einstellungen gespeichert.');

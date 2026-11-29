@@ -128,7 +128,8 @@ $pendingCount = array_sum(array_map('count', $pending));
         <div class="card-title">Update-Quelle</div>
         <p class="form-hint" style="margin-bottom:1rem;">
             Geprüft wird das neueste veröffentlichte Release (keine Pre-Releases) des Repositorys.
-            Wer das Projekt forkt, trägt hier sein eigenes Repository ein. Unterstützt: GitHub und Gitea/Forgejo.
+            Wer das Projekt forkt, trägt hier sein eigenes Repository ein. Unterstützt: GitHub und Gitea/Forgejo
+            – das Repository muss öffentlich sein.
         </p>
         <form method="POST" action="<?= url('/admin/system/settings') ?>">
             <?= Csrf::field() ?>
@@ -150,24 +151,6 @@ $pendingCount = array_sum(array_map('count', $pending));
                         <option value="github" <?= $provider === 'github' ? 'selected' : '' ?>>GitHub / GitHub Enterprise</option>
                         <option value="gitea"  <?= $provider === 'gitea'  ? 'selected' : '' ?>>Gitea / Forgejo</option>
                     </select>
-                </div>
-                <div class="form-group">
-                    <label for="token">Zugriffstoken (nur für private Repos)</label>
-                    <?php if ($tokenFromCfg): ?>
-                        <input type="password" id="token" disabled placeholder="aus config/portal.local.php bzw. DE_UPDATE_TOKEN">
-                        <div class="form-hint">Token ist in der Server-Konfiguration hinterlegt und hat Vorrang.</div>
-                    <?php else: ?>
-                        <input type="password" id="token" name="token" autocomplete="new-password"
-                               placeholder="<?= $hasToken ? '•••••••• (gespeichert – leer lassen zum Behalten)' : 'leer = öffentliches Repo' ?>">
-                        <div class="form-hint">
-                            GitHub: Fine-grained Token mit „Contents: Read-only“. Gitea: Token mit Repository-Leserecht.
-                            <?php if ($hasToken): ?>
-                                <label class="form-check" style="display:inline-flex; margin-left:0.5rem;">
-                                    <input type="checkbox" name="token_clear" value="1"> Token entfernen
-                                </label>
-                            <?php endif; ?>
-                        </div>
-                    <?php endif; ?>
                 </div>
             </div>
             <div style="display:flex; gap:0.5rem;">

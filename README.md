@@ -36,8 +36,7 @@ Unter **Server-Admin → System & Updates** (nur Super-Admin):
 Git-Checkouts aktualisiert man per `git pull` (der Web-Updater ist dort gesperrt).
 
 **Forks:** Repository-URL im Admin-Panel auf das eigene Repo ändern – unterstützt werden
-GitHub und Gitea/Forgejo. Für private Repos ein Lese-Token hinterlegen (Admin-Panel oder
-`'update' => ['token' => '…']` in `config/portal.local.php` bzw. `DE_UPDATE_TOKEN`).
+GitHub und Gitea/Forgejo. Releases werden anonym abgefragt, das Repository muss also öffentlich sein.
 
 ## Release erstellen
 

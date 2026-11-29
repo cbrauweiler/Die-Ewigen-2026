@@ -24,6 +24,4 @@ return [
     'session' => [
         'secure' => true,                       // bei HTTPS
     ],
-    // Optional: Zugriffstoken für Update-Prüfung bei privaten Repos
-    // 'update' => ['token' => 'ghp_…'],
 ];

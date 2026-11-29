@@ -10,7 +10,7 @@
  * Unterstützte Umgebungsvariablen:
  *   DE_DB_HOST, DE_DB_PORT, DE_DB_NAME, DE_DB_USER, DE_DB_PASS,
  *   DE_APP_URL, DE_APP_BASE_PATH, DE_APP_DEBUG, DE_SESSION_SECURE,
- *   DE_UPDATE_REPO_URL, DE_UPDATE_TOKEN
+ *   DE_UPDATE_REPO_URL
  *
  * Das Ergebnis wird pro Request gecacht – die Datei wird an vielen Stellen
  * per `require` geladen (url(), Database, Auth, Crons).
@@ -80,11 +80,10 @@ return $GLOBALS['__DE_PORTAL_CFG'] = (static function (): array {
         // ---------------------------------------------------------------------
         // Updates (Admin → System & Updates)
         // repo_url ist nur der Default – im Admin-Panel änderbar (z.B. für Forks).
-        // token: optional, nötig für private Repos. Besser in portal.local.php.
+        // Das Repo muss öffentlich sein (Releases werden anonym abgefragt).
         // ---------------------------------------------------------------------
         'update' => [
             'repo_url' => 'https://github.com/cbrauweiler/Die-Ewigen-2026',
-            'token'    => '',
         ],
     ];
 
@@ -110,7 +109,6 @@ return $GLOBALS['__DE_PORTAL_CFG'] = (static function (): array {
         'DE_APP_DEBUG'       => ['app', 'debug', 'bool'],
         'DE_SESSION_SECURE'  => ['session', 'secure', 'bool'],
         'DE_UPDATE_REPO_URL' => ['update', 'repo_url', 'string'],
-        'DE_UPDATE_TOKEN'    => ['update', 'token', 'string'],
     ];
     foreach ($envMap as $var => [$section, $key, $type]) {
         $val = getenv($var);
