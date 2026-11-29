@@ -1,0 +1,582 @@
+<?php
+$pageTitle = 'Server anlegen';
+require ROOT . '/src/Views/partials/header.php';
+
+$d = fn(string $key, mixed $fallback = '') =>
+    htmlspecialchars((string)($_POST['cfg_'.$key] ?? $defaults[$key] ?? $fallback));
+?>
+
+<div class="container">
+
+    <div style="margin-bottom:2rem;">
+        <a href="<?= url('/admin') ?>" class="btn btn-ghost btn-sm" style="margin-bottom:1rem;">← Zurück</a>
+        <h1 class="page-title">Neuen Server anlegen</h1>
+    </div>
+
+    <?php if (!empty($error)): ?>
+        <div class="alert alert-error"><?= htmlspecialchars($error) ?></div>
+    <?php endif; ?>
+
+    <form method="POST" action="<?= url('/admin/server/create') ?>">
+
+        <!-- Basis -->
+        <div class="card" style="margin-bottom:1.25rem;">
+            <div class="card-title">Server-Informationen</div>
+            <div class="form-grid">
+                <div class="form-group">
+                    <label for="name">Servername</label>
+                    <input type="text" id="name" name="name"
+                           value="<?= htmlspecialchars($_POST['name'] ?? '') ?>"
+                           required placeholder="SDE" oninput="onNameInput(this.value)">
+                    <span class="form-hint">URL-Kürzel wird automatisch aus dem Namen erzeugt.</span>
+                </div>
+                <div class="form-group">
+                    <label for="db_name">Datenbankname</label>
+                    <input type="text" id="db_name" name="db_name"
+                           value="<?= htmlspecialchars($_POST['db_name'] ?? '') ?>"
+                           required placeholder="die_ewigen_srv_sde"
+                           pattern="[A-Za-z0-9_]+" minlength="2" maxlength="64">
+                    <span class="form-hint">Tatsächlicher Name der MySQL-/MariaDB-Datenbank. Auf Shared Hosting muss die DB ggf. vorab leer angelegt sein.</span>
+                </div>
+                <div class="form-group">
+                    <label for="galaxy_name">Universumsname</label>
+                    <input type="text" id="galaxy_name" name="galaxy_name"
+                           value="<?= htmlspecialchars($_POST['galaxy_name'] ?? '') ?>"
+                           placeholder="z.B. Altair-Universum">
+                </div>
+                <div class="form-group">
+                    <label for="type">Server-Typ</label>
+                    <select id="type" name="type">
+                        <option value="production" <?= ($_POST['type'] ?? '') === 'production' ? 'selected' : '' ?>>Produktiv (PROD)</option>
+                        <option value="dev"        <?= ($_POST['type'] ?? '') === 'dev'        ? 'selected' : '' ?>>Entwicklung (DEV) – resetbar</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="status">Status</label>
+                    <select id="status" name="status">
+                        <option value="active">Aktiv</option>
+                        <option value="maintenance">Wartungsmodus</option>
+                        <option value="closed">Geschlossen</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="registration">Registrierung</label>
+                    <select id="registration" name="registration">
+                        <option value="open">Offen</option>
+                        <option value="invite">Nur auf Einladung</option>
+                        <option value="closed">Geschlossen</option>
+                    </select>
+                </div>
+                <div class="form-group" style="align-self:end;">
+                    <label class="form-check">
+                        <input type="checkbox" name="visible" value="1"
+                               <?= isset($_POST['visible']) || !isset($_POST['name']) ? 'checked' : '' ?>>
+                        Im Portal sichtbar
+                    </label>
+                </div>
+                <div class="form-group" style="align-self:end;">
+                    <label class="form-check">
+                        <input type="checkbox" name="ticks_enabled" value="1"
+                               <?= isset($_POST['ticks_enabled']) ? 'checked' : '' ?>>
+                        Ticks aktiv (WT/KT laufen)
+                    </label>
+                    <span class="form-hint">Standard: deaktiviert – erst nach Rundenstart einschalten.</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Tick-System -->
+        <div class="card" style="margin-bottom:1.25rem;">
+            <div class="card-title">Tick-System</div>
+            <div class="alert alert-info" style="margin-bottom:1rem;">
+                <strong>WT</strong> (Wirtschaftstick) – Kollektoren, Wandler, Bau, Forschung, Tronics &nbsp;·&nbsp;
+                <strong>KT</strong> (Kampftick) – Flottenbewegungen, Kämpfe, Geheimdienstmissionen
+            </div>
+            <div class="form-grid">
+                <div class="form-group">
+                    <label for="cfg_wt_interval">Wirtschaftstick-Intervall (Minuten)</label>
+                    <input type="number" id="cfg_wt_interval" name="cfg_wt_interval"
+                           value="<?= $d('wt_interval') ?>" min="1">
+                    <span class="form-hint">z.B. 60 = stündlich, 30 = halbstündlich</span>
+                </div>
+                <div class="form-group">
+                    <label for="cfg_kt_interval">Kampftick-Intervall (Minuten)</label>
+                    <input type="number" id="cfg_kt_interval" name="cfg_kt_interval"
+                           value="<?= $d('kt_interval') ?>" min="1">
+                    <span class="form-hint">z.B. 15 = alle 15 Minuten</span>
+                </div>
+                <div class="form-group">
+                    <label for="cfg_speed_factor">Geschwindigkeitsfaktor</label>
+                    <input type="number" id="cfg_speed_factor" name="cfg_speed_factor"
+                           value="<?= $d('speed_factor') ?>" min="0.1" max="100" step="0.1">
+                    <span class="form-hint">1.0 = normal · 10.0 = DEV</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Sektor-Struktur -->
+        <div class="card" style="margin-bottom:1.25rem;">
+            <div class="card-title">Sektor-Struktur</div>
+            <div class="config-grid">
+                <div class="form-group">
+                    <label for="cfg_sector_count">Anzahl Spielsektoren</label>
+                    <input type="number" id="cfg_sector_count" name="cfg_sector_count"
+                           value="<?= $d('sector_count') ?>" min="1"
+                           oninput="updateTotal()">
+                    <span class="form-hint">Sektor 1 (Startsektor) ist zusätzlich und wird nicht mitgezählt.</span>
+                </div>
+                <div class="form-group">
+                    <label for="cfg_systems_per_sector">Systeme pro Sektor (Max.)</label>
+                    <input type="number" id="cfg_systems_per_sector" name="cfg_systems_per_sector"
+                           value="<?= $d('systems_per_sector') ?>" min="1"
+                           oninput="updateTotal()">
+                </div>
+                <div class="form-group">
+                    <label>Gesamtkapazität</label>
+                    <div id="total_players" style="
+                        background:var(--bg-deep); border:1px solid var(--border-bright);
+                        border-radius:var(--radius); padding:0.6rem 0.9rem;
+                        color:var(--accent); font-weight:600; font-size:0.9rem;">
+                        <?= ($defaults['sector_count'] ?? 5) * ($defaults['systems_per_sector'] ?? 100) ?> Spieler
+                    </div>
+                    <span class="form-hint">Sektoren × Systeme pro Sektor</span>
+                </div>
+                <div class="form-group">
+                    <label for="cfg_sector_promotion_points">Aufstiegspunkte</label>
+                    <input type="number" id="cfg_sector_promotion_points" name="cfg_sector_promotion_points"
+                           value="<?= $d('sector_promotion_points') ?>" min="1">
+                    <span class="form-hint">Punkte ab denen Spieler in höhere Sektoren aufsteigen.</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Startressourcen -->
+        <div class="card" style="margin-bottom:1.25rem;">
+            <div class="card-title">Startressourcen</div>
+            <div class="config-grid">
+                <?php foreach ([
+                    'start_multiplex' => 'Multiplex',
+                    'start_dyharra'   => 'Dyharra',
+                    'start_iradium'   => 'Iradium',
+                    'start_eternium'  => 'Eternium',
+                ] as $key => $label): ?>
+                <div class="form-group">
+                    <label><?= $label ?></label>
+                    <input type="number" name="cfg_<?= $key ?>" value="<?= $d($key) ?>" min="0">
+                </div>
+                <?php endforeach; ?>
+            </div>
+        </div>
+
+        <!-- Kollektoren -->
+        <div class="card" style="margin-bottom:1.25rem;">
+            <div class="card-title">Kollektoren & Energie</div>
+            <div class="alert alert-info" style="margin-bottom:1rem;">
+                Kollektoren produzieren pro WT Energie, die <strong>direkt und verlustfrei</strong>
+                an aktive Wandler fließt. Energie ist kein lagerbarer Rohstoff.
+            </div>
+            <div class="config-grid">
+                <div class="form-group">
+                    <label>Basiskosten Multiplex</label>
+                    <input type="number" name="cfg_collector_base_cost_m" value="<?= $d('collector_base_cost_m') ?>" min="1">
+                </div>
+                <div class="form-group">
+                    <label>Basiskosten Dyharra</label>
+                    <input type="number" name="cfg_collector_base_cost_d" value="<?= $d('collector_base_cost_d') ?>" min="1">
+                </div>
+                <div class="form-group">
+                    <label>Preisexponent</label>
+                    <input type="number" name="cfg_collector_cost_exponent" value="<?= $d('collector_cost_exponent') ?>" min="1" max="2" step="0.01">
+                    <span class="form-hint">Basiskosten × Exponent^Anzahl</span>
+                </div>
+                <div class="form-group">
+                    <label>Energie pro Kollektor/WT</label>
+                    <input type="number" name="cfg_collector_energy_per_wt" value="<?= $d('collector_energy_per_wt') ?>" min="1">
+                </div>
+                <div class="form-group">
+                    <label>Max. Kollektoren (0 = unbegrenzt)</label>
+                    <input type="number" name="cfg_collector_max" value="<?= $d('collector_max') ?>" min="0">
+                    <span class="form-hint">Max. baubare Kollektoren (geklaute zählen nicht)</span>
+                </div>
+                <div class="form-group">
+                    <label>Bauzeit Kollektor (WT)</label>
+                    <input type="number" name="cfg_collector_build_wt" value="<?= $d('collector_build_wt') ?>" min="1" max="100">
+                    <span class="form-hint">Wie viele Wirtschaftsticks ein Kollektor im Bau ist.</span>
+                </div>
+
+            </div>
+        </div>
+
+        <!-- Wandler -->
+        <div class="card" style="margin-bottom:1.25rem;">
+            <div class="card-title">Wandler – Energiekosten pro Ressource</div>
+            <p class="text-sm text-dim" style="margin-bottom:1rem;">
+                Wieviel Energie kostet 1 Einheit der jeweiligen Ressource. Spieler teilen ihre Gesamtenergie prozentual auf ihre aktiven Wandler auf.
+            </p>
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:0 2rem;">
+                <div>
+                    <div class="form-section-title" style="margin-bottom:0.75rem;">Standard-Wandler</div>
+                    <div class="config-grid">
+                        <?php foreach ([
+                            'converter_ratio_multiplex' => '→ 1 Multiplex',
+                            'converter_ratio_dyharra'   => '→ 1 Dyharra',
+                            'converter_ratio_iradium'   => '→ 1 Iradium',
+                            'converter_ratio_eternium'  => '→ 1 Eternium',
+                        ] as $key => $label): ?>
+                        <div class="form-group">
+                            <label><?= $label ?></label>
+                            <input type="number" name="cfg_<?= $key ?>" value="<?= $d($key) ?>" min="1" step="0.5">
+                        </div>
+                        <?php endforeach; ?>
+                    </div>
+                </div>
+                <div>
+                    <div class="form-section-title" style="margin-bottom:0.75rem;">Erweiterter Wandler</div>
+                    <div class="config-grid">
+                        <?php foreach ([
+                            'converter_adv_ratio_multiplex' => '→ 1 Multiplex',
+                            'converter_adv_ratio_dyharra'   => '→ 1 Dyharra',
+                            'converter_adv_ratio_iradium'   => '→ 1 Iradium',
+                            'converter_adv_ratio_eternium'  => '→ 1 Eternium',
+                        ] as $key => $label): ?>
+                        <div class="form-group">
+                            <label><?= $label ?></label>
+                            <input type="number" name="cfg_<?= $key ?>" value="<?= $d($key) ?>" min="1" step="0.5">
+                        </div>
+                        <?php endforeach; ?>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+
+
+
+
+
+        <!-- Grundertrag & Handel -->
+        <div class="card" style="margin-bottom:1.25rem;">
+            <div class="card-title">Grundertrag & Handel</div>
+
+            <div style="font-size:0.72rem; color:var(--text-muted); margin-bottom:0.5rem;">Grundertrag pro WT (unabhängig von Gebäuden)</div>
+            <div class="config-grid" style="margin-bottom:1rem;">
+                <div class="form-group">
+                    <label>Multiplex / WT</label>
+                    <input type="number" name="cfg_base_income_multiplex" value="<?= $d('base_income_multiplex') ?>" min="0">
+                </div>
+                <div class="form-group">
+                    <label>Dyharra / WT</label>
+                    <input type="number" name="cfg_base_income_dyharra" value="<?= $d('base_income_dyharra') ?>" min="0">
+                </div>
+                <div class="form-group">
+                    <label>Iradium / WT</label>
+                    <input type="number" name="cfg_base_income_iradium" value="<?= $d('base_income_iradium') ?>" min="0">
+                </div>
+                <div class="form-group">
+                    <label>Eternium / WT</label>
+                    <input type="number" name="cfg_base_income_eternium" value="<?= $d('base_income_eternium') ?>" min="0">
+                </div>
+            </div>
+
+            <div style="font-size:0.72rem; color:var(--text-muted); margin-bottom:0.5rem; padding-top:0.5rem; border-top:1px solid var(--border);">Bonus mit Planetarer Börse gebaut</div>
+            <div class="config-grid" style="margin-bottom:1rem;">
+                <div class="form-group">
+                    <label>Multiplex / WT</label>
+                    <input type="number" name="cfg_trade_bonus_boerse_multiplex" value="<?= $d('trade_bonus_boerse_multiplex') ?>" min="0">
+                </div>
+                <div class="form-group">
+                    <label>Dyharra / WT</label>
+                    <input type="number" name="cfg_trade_bonus_boerse_dyharra" value="<?= $d('trade_bonus_boerse_dyharra') ?>" min="0">
+                </div>
+                <div class="form-group">
+                    <label>Iradium / WT</label>
+                    <input type="number" name="cfg_trade_bonus_boerse_iradium" value="<?= $d('trade_bonus_boerse_iradium') ?>" min="0">
+                </div>
+                <div class="form-group">
+                    <label>Eternium / WT</label>
+                    <input type="number" name="cfg_trade_bonus_boerse_eternium" value="<?= $d('trade_bonus_boerse_eternium') ?>" min="0">
+                </div>
+            </div>
+
+            <div style="font-size:0.72rem; color:var(--text-muted); margin-bottom:0.5rem; padding-top:0.5rem; border-top:1px solid var(--border);">Bonus mit Weltraumhandelsgilde gebaut (überschreibt Börse-Bonus)</div>
+            <div class="config-grid">
+                <div class="form-group">
+                    <label>Multiplex / WT</label>
+                    <input type="number" name="cfg_trade_bonus_gilde_multiplex" value="<?= $d('trade_bonus_gilde_multiplex') ?>" min="0">
+                </div>
+                <div class="form-group">
+                    <label>Dyharra / WT</label>
+                    <input type="number" name="cfg_trade_bonus_gilde_dyharra" value="<?= $d('trade_bonus_gilde_dyharra') ?>" min="0">
+                </div>
+                <div class="form-group">
+                    <label>Iradium / WT</label>
+                    <input type="number" name="cfg_trade_bonus_gilde_iradium" value="<?= $d('trade_bonus_gilde_iradium') ?>" min="0">
+                </div>
+                <div class="form-group">
+                    <label>Eternium / WT</label>
+                    <input type="number" name="cfg_trade_bonus_gilde_eternium" value="<?= $d('trade_bonus_gilde_eternium') ?>" min="0">
+                </div>
+            </div>
+        </div>
+
+
+
+        <!-- Geheimdienst -->
+        <div class="card" style="margin-bottom:1.25rem;">
+            <div class="card-title">Geheimdienst</div>
+
+            <div style="font-size:0.72rem; color:var(--text-muted); margin-bottom:1rem; padding:0.5rem 0.75rem; background:var(--bg-mid); border-radius:var(--radius);">
+                Kosten und Bauzeit für Sonden und Agenten werden im <a href="<?= url('/admin/techtree?category=intel') ?>" style="color:var(--accent);">Techtree-Editor (Geheimdienst)</a> gepflegt.
+                Die Entdeckungschance einer Sonde ergibt sich aus den Scanner-Gebäuden des Ziels:
+                Weltraumscanner&nbsp;15&nbsp;%, Tachyonscanner&nbsp;30&nbsp;%, Neutronenscanner&nbsp;45&nbsp;%.
+            </div>
+
+            <div style="font-size:0.72rem; color:var(--text-muted); margin-bottom:0.5rem;">Agenten – Erfolg & Verlust</div>
+            <div style="font-size:0.72rem; color:var(--accent); margin-bottom:0.5rem;">Erfolgschance gilt wenn eigene Agenten > Ziel-Agenten. Umkehrwert (1 – Erfolgschance) gilt wenn unterlegen.</div>
+            <div class="config-grid">
+                <div class="form-group"><label>Erfolgschance (0–1)</label><input type="number" name="cfg_agent_success_max" value="<?= $d('agent_success_max') ?>" min="0" max="1" step="0.01"><span class="form-hint">z.B. 0.90 = 90% / 10% unterlegen</span></div>
+                <div class="form-group"><label>Verlust bei Misserfolg (0–1)</label><input type="number" name="cfg_agent_loss_on_fail" value="<?= $d('agent_loss_on_fail') ?>" min="0" max="1" step="0.01"><span class="form-hint">Anteil der eingesetzten Agenten</span></div>
+                <div class="form-group"><label>Konvertierungsrate (0–1)</label><input type="number" name="cfg_agent_convert_rate" value="<?= $d('agent_convert_rate') ?>" min="0" max="1" step="0.01"><span class="form-hint">Anteil gefangener Agenten die überlaufen</span></div>
+            </div>
+        </div>
+
+
+
+
+        <!-- Kampf -->
+        <div class="card" style="margin-bottom:1.25rem;">
+            <div class="card-title">Kampf</div>
+            <div class="config-grid">
+                <div class="form-group">
+                    <label>Verteidigungsbonus (%)</label>
+                    <input type="number" name="cfg_defense_bonus" value="<?= $d('defense_bonus') ?>" min="0" max="100">
+                    <span class="form-hint">HP-Bonus für stationierte Flotten (z.B. 20 = +20% HP)</span>
+                </div>
+                <div class="form-group">
+                    <label>Max. Kollektoren stehlen (%)</label>
+                    <input type="number" name="cfg_collector_steal_pct" value="<?= $d('collector_steal_pct') ?>" min="0" max="100">
+                    <span class="form-hint">Maximal % der Kollektoren die gestohlen werden können (1 Transmitter pro Kollektor)</span>
+                </div>
+            </div>
+
+            <!-- Wirkungsgrad – nur globale Freigrenze, Support-Werte stehen rassenspezifisch im Techtree -->
+            <div style="font-size:0.72rem; color:var(--text-muted); margin:1rem 0 0.5rem; text-transform:uppercase; letter-spacing:0.04em; border-top:1px solid var(--border); padding-top:0.75rem;">
+                Wirkungsgrad – Freigrenze
+            </div>
+            <div class="config-grid">
+                <div class="form-group">
+                    <label>Freigrenze Kleinschiffe</label>
+                    <input type="number" name="cfg_wg_uanz" value="<?= $d('wg_uanz', 500) ?>" min="0" max="9999">
+                    <span class="form-hint">Bis zu dieser Anzahl Kleinschiffe (Jäger/Jagdboot/Bomber) ist kein Support nötig</span>
+                </div>
+            </div>
+            <p style="font-size:0.72rem; color:var(--text-muted); margin:0.75rem 0 0;">
+                <strong>Support pro Großschiff:</strong> wird im Techtree-Editor pro Schiff und Rasse gepflegt
+                (Felder „Kampf-Support: trägt X / braucht X" im Schiffs-Edit).
+            </p>
+        </div>
+
+        <!-- NPCs -->
+        <div class="card" style="margin-bottom:1.25rem;">
+            <div class="card-title">NPCs (Bot-Spieler)</div>
+            <div class="config-grid">
+                <div class="form-group" style="grid-column:span 2;">
+                    <label>NPCs aktivieren</label>
+                    <div style="display:flex; gap:1.5rem; margin-top:0.3rem;">
+                        <label style="display:flex; align-items:center; gap:0.4rem; cursor:pointer;">
+                            <input type="radio" name="cfg_npc_enabled" value="1"
+                                   <?= $d('npc_enabled') == '1' ? 'checked' : '' ?>>
+                            Aktiviert
+                        </label>
+                        <label style="display:flex; align-items:center; gap:0.4rem; cursor:pointer;">
+                            <input type="radio" name="cfg_npc_enabled" value="0"
+                                   <?= $d('npc_enabled') != '1' ? 'checked' : '' ?>>
+                            Deaktiviert
+                        </label>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label>Anzahl NPCs</label>
+                    <input type="number" name="cfg_npc_count" value="<?= $d('npc_count') ?>" min="1" max="500">
+                    <span class="form-hint">Zählen zur Gesamtkapazität des Servers</span>
+                </div>
+                <div class="form-group">
+                    <label>Verhalten</label>
+                    <select name="cfg_npc_aggression">
+                        <option value="0" <?= $d('npc_aggression') == '0' ? 'selected' : '' ?>>Passiv (nur bauen & forschen)</option>
+                        <option value="1" <?= $d('npc_aggression') == '1' ? 'selected' : '' ?>>Aktiv (auch angreifen)</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+
+        <!-- Siegbedingung -->
+        <div class="card" style="margin-bottom:1.25rem;">
+            <div class="card-title">Siegbedingung</div>
+            <div class="config-grid" style="margin-bottom:1rem;">
+                <div class="form-group" style="grid-column:span 2;">
+                    <label>Modus</label>
+                    <div style="display:flex; gap:1.5rem; margin-top:0.3rem;">
+                        <label style="display:flex; align-items:center; gap:0.4rem; cursor:pointer;">
+                            <input type="radio" name="cfg_victory_mode" value="points"
+                                   <?= $d('victory_mode') === 'points' ? 'checked' : '' ?>>
+                            Punktegrenze erreicht
+                        </label>
+                        <label style="display:flex; align-items:center; gap:0.4rem; cursor:pointer;">
+                            <input type="radio" name="cfg_victory_mode" value="ticks"
+                                   <?= $d('victory_mode') === 'ticks' ? 'checked' : '' ?>>
+                            Anzahl Wirtschaftsticks gespielt
+                        </label>
+                    </div>
+                    <span class="form-hint">Wenn das Ziel erreicht wird, beginnt der "Erhabenen"-Kampf.</span>
+                </div>
+                <div class="form-group">
+                    <label>Zielwert (Punkte oder WT-Anzahl)</label>
+                    <input type="number" name="cfg_victory_value" value="<?= $d('victory_value') ?>" min="0">
+                    <span class="form-hint">0 = Siegbedingung deaktiviert</span>
+                </div>
+                <div class="form-group">
+                    <label>Mindestpunkte "Der Erhabene"</label>
+                    <input type="number" name="cfg_victory_erhabener_pts" value="<?= $d('victory_erhabener_pts') ?>" min="0">
+                    <span class="form-hint">0 = gleich wie Zielwert</span>
+                </div>
+                <div class="form-group">
+                    <label>Haltedauer (KT)</label>
+                    <input type="number" name="cfg_victory_erhabener_kts" value="<?= $d('victory_erhabener_kts') ?>" min="1">
+                    <span class="form-hint">KT die der Erhabene ununterbrochen Führung halten muss</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Punkte -->
+        <div class="card" style="margin-bottom:1.25rem;">
+            <div class="card-title">Punktesystem</div>
+            <div class="config-grid">
+                <div class="form-group">
+                    <label>Punkte pro Kollektor</label>
+                    <input type="number" name="cfg_points_per_collector" value="<?= $d('points_per_collector') ?>" min="0">
+                </div>
+                <div class="form-group">
+                    <label>Agenten-Cap für Punkte</label>
+                    <input type="number" name="cfg_points_agent_cap" value="<?= $d('points_agent_cap') ?>" min="0">
+                    <span class="form-hint">Agenten geben Punkte nur bis zu dieser Anzahl.</span>
+                </div>
+                <div class="form-group">
+                    <label>Punkte pro Agent (bis Cap)</label>
+                    <input type="number" name="cfg_points_per_agent" value="<?= $d('points_per_agent') ?>" min="0">
+                </div>
+            </div>
+        </div>
+
+
+
+        <!-- Tronics + Zufallsgeschenke -->
+        <div class="card" style="margin-bottom:2rem;">
+            <div class="card-title">Zufallsgeschenke pro Spieler pro WT</div>
+            <p style="margin:-0.5rem 0 1rem 0; color:var(--text-dim); font-size:0.9rem;">
+                Drei unabhängige Würfe pro Spieler pro WT. Tronic-Menge skaliert log10(WT+10)·2.3 — bei Rundenalter 30k+ wird die Obergrenze 10 erreicht.
+            </p>
+            <div class="config-grid">
+                <div class="form-group">
+                    <label>Tronic-Chance (0–1)</label>
+                    <input type="number" name="cfg_tronic_chance" value="<?= $d('tronic_chance') ?>" min="0" max="1" step="0.01">
+                </div>
+                <div class="form-group">
+                    <label>Tronic Minimum</label>
+                    <input type="number" name="cfg_tronic_min" value="<?= $d('tronic_min') ?>" min="1">
+                </div>
+                <div class="form-group">
+                    <label>Tronic Max (Anzeige)</label>
+                    <input type="number" name="cfg_tronic_max" value="<?= $d('tronic_max') ?>" min="1">
+                </div>
+
+                <div class="form-group">
+                    <label>Kollektor-Chance (0–1)</label>
+                    <input type="number" name="cfg_gift_collector_chance" value="<?= $d('gift_collector_chance') ?>" min="0" max="1" step="0.001">
+                </div>
+                <div class="form-group">
+                    <label>Kollektor Minimum</label>
+                    <input type="number" name="cfg_gift_collector_min" value="<?= $d('gift_collector_min') ?>" min="1">
+                </div>
+                <div class="form-group">
+                    <label>Kollektor Maximum</label>
+                    <input type="number" name="cfg_gift_collector_max" value="<?= $d('gift_collector_max') ?>" min="1">
+                </div>
+
+                <div class="form-group">
+                    <label>Agent-Chance (0–1)</label>
+                    <input type="number" name="cfg_gift_agent_chance" value="<?= $d('gift_agent_chance') ?>" min="0" max="1" step="0.001">
+                </div>
+                <div class="form-group">
+                    <label>Agent Minimum</label>
+                    <input type="number" name="cfg_gift_agent_min" value="<?= $d('gift_agent_min') ?>" min="1">
+                </div>
+                <div class="form-group">
+                    <label>Agent Maximum</label>
+                    <input type="number" name="cfg_gift_agent_max" value="<?= $d('gift_agent_max') ?>" min="1">
+                </div>
+            </div>
+        </div>
+
+        <!-- Sektorartefakte -->
+        <div class="card" style="margin-bottom:2rem;">
+            <div class="card-title">Sektorartefakte</div>
+            <p style="margin:-0.5rem 0 1rem 0; color:var(--text-dim); font-size:0.9rem;">
+                Wandern ab dem Mindest-Rundenalter zwischen Sektoren. Nach Mindestaufenthalt steigt die Sprungchance pro Tick.
+            </p>
+            <div class="config-grid">
+                <div class="form-group">
+                    <label>Aktiviert (0/1)</label>
+                    <input type="number" name="cfg_artifact_enabled" value="<?= $d('artifact_enabled') ?>" min="0" max="1">
+                </div>
+                <div class="form-group">
+                    <label>Mindest-Rundenalter (WT)</label>
+                    <input type="number" name="cfg_artifact_min_round_age" value="<?= $d('artifact_min_round_age') ?>" min="0">
+                </div>
+                <div class="form-group">
+                    <label>Mindestaufenthalt (Ticks)</label>
+                    <input type="number" name="cfg_artifact_min_ticks_in_sector" value="<?= $d('artifact_min_ticks_in_sector') ?>" min="1">
+                </div>
+                <div class="form-group">
+                    <label>Sprung-Chance pro Tick (0–1)</label>
+                    <input type="number" name="cfg_artifact_jump_chance_per_tick" value="<?= $d('artifact_jump_chance_per_tick') ?>" min="0" max="1" step="0.01">
+                </div>
+            </div>
+        </div>
+
+        <div style="display:flex; gap:1rem; justify-content:flex-end;">
+            <a href="<?= url('/admin') ?>" class="btn btn-ghost">Abbrechen</a>
+            <button type="submit" class="btn btn-primary btn-lg">Server anlegen →</button>
+        </div>
+
+    </form>
+<script>
+// DB-Name automatisch vorschlagen (kann manuell überschrieben werden)
+function slugify(s) {
+    return s.toLowerCase()
+        .normalize('NFD').replace(/[̀-ͯ]/g, '')
+        .replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+}
+function onNameInput(val) {
+    const dbField = document.getElementById('db_name');
+    if (!dbField) return;
+    if (dbField.dataset.touched === '1') return; // nicht überschreiben wenn manuell editiert
+    const slug = slugify(val);
+    dbField.value = slug ? 'die_ewigen_srv_' + slug : '';
+}
+document.getElementById('db_name')?.addEventListener('input', function() {
+    this.dataset.touched = '1';
+});
+</script>
+
+</div>
+
+<script>
+function updateTotal() {
+    const s = parseInt(document.getElementById('cfg_sector_count').value) || 0;
+    const p = parseInt(document.getElementById('cfg_systems_per_sector').value) || 0;
+    document.getElementById('total_players').textContent = (s * p).toLocaleString('de') + ' Spieler';
+}
+</script>
+
+<?php require ROOT . '/src/Views/partials/footer.php'; ?>

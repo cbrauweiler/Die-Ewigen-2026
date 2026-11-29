@@ -1,0 +1,68 @@
+# ─── No-Cache (Entwicklung) ──────────────────────────────────────────────────
+# Entfernen nach Go-Live
+<IfModule mod_headers.c>
+    Header set Cache-Control "no-store, no-cache, must-revalidate, max-age=0"
+    Header set Pragma "no-cache"
+    Header set Expires "0"
+</IfModule>
+
+Options -Indexes
+
+# ─── Routing & Sicherheit ─────────────────────────────────────────────────────
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # Unterordner-Betrieb: Pfad anpassen je nach Umgebung
+    # Lokal in Unterordner -> RewriteBase /Projekte/Die-Ewigen/
+    # Im DocRoot (Produktion) -> RewriteBase /
+    RewriteBase /Projekte/Die-Ewigen/
+
+    # Web-Installer ausdrücklich erlauben (vor allen Sperren!)
+    # Nach erfolgreichem Setup unbedingt install/web_install.php löschen.
+    RewriteRule ^install/web_install\.php$ - [L]
+
+    # Sensitive Verzeichnisse sperren
+    RewriteRule ^(src|config|install|cron)(/|$) - [F,L]
+
+    # Sensible Dateitypen sperren
+    RewriteRule \.(sql|env|log|sh|md|json)$ - [F,L]
+
+    # Alle PHP-Dateien außer index.php sperren
+    RewriteCond %{REQUEST_URI} \.php$
+    RewriteCond %{REQUEST_URI} !index\.php$
+    RewriteRule ^ - [F,L]
+
+    # Existierende statische Dateien direkt ausliefern (CSS, JS, Bilder)
+    RewriteCond %{REQUEST_FILENAME} -f
+    RewriteRule ^ - [L]
+
+    # Alles andere -> index.php
+    RewriteRule ^ index.php [L]
+</IfModule>
+
+# ─── Sicherheits-Header ───────────────────────────────────────────────────────
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "SAMEORIGIN"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+</IfModule>
+
+# ─── PHP-Einstellungen ────────────────────────────────────────────────────────
+# Error Log ist immer aktiv (logs/php_errors.log)
+# display_errors: Off fuer Produktion, On fuer lokale Entwicklung
+<IfModule mod_php.c>
+    php_flag display_errors Off
+    php_flag log_errors On
+    php_value error_log logs/php_errors.log
+    php_value error_reporting 32767
+    php_value session.cookie_httponly 1
+    php_value session.use_strict_mode 1
+</IfModule>
+<IfModule mod_php8.c>
+    php_flag display_errors Off
+    php_flag log_errors On
+    php_value error_log logs/php_errors.log
+    php_value error_reporting 32767
+    php_value session.cookie_httponly 1
+    php_value session.use_strict_mode 1
+</IfModule>

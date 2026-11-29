@@ -1,0 +1,136 @@
+<?php
+/**
+ * Master-Cron – läuft jede Minute
+ * Crontab: * * * * * /usr/local/bin/php /volume2/web/Projekte/Die-Ewigen/cron/cron.php >> /var/log/die-ewigen-cron.log 2>&1
+ */
+define('ROOT', dirname(__DIR__));
+
+// Zeitzone vor jedem date()-Aufruf setzen, sonst läuft die CLI in System-TZ
+// (oft UTC) während die Web-Requests Europe/Berlin nutzen — Folge: messages
+// aus dem Cron bekommen einen sent_at, der gegenüber Web-Inserts um die
+// TZ-Differenz versetzt ist.
+$portalCfg = require ROOT . '/config/portal.php';
+date_default_timezone_set($portalCfg['app']['timezone'] ?? 'Europe/Berlin');
+
+$minute = (int)date('i');
+
+// Lock
+$lockFile = ROOT . '/cron/cron.lock';
+$lockFp   = fopen($lockFile, 'w');
+if (!flock($lockFp, LOCK_EX | LOCK_NB)) { exit(0); }
+register_shutdown_function(function() use ($lockFp) {
+    flock($lockFp, LOCK_UN); fclose($lockFp);
+});
+
+require ROOT . '/src/Core/Database.php';
+require ROOT . '/src/Core/RoundManager.php';
+use DieEwigen\Core\Database;
+use DieEwigen\Core\RoundManager;
+
+// PHP-Binary des aktuell laufenden Prozesses
+$phpBin = PHP_BINARY;
+
+$portalDb = Database::portal();
+$servers  = $portalDb->fetchAll("SELECT * FROM servers WHERE status IN ('active','relocation') AND ticks_enabled = 1");
+
+foreach ($servers as $server) {
+    $rows = $portalDb->fetchAll(
+        "SELECT config_key, config_value FROM server_config WHERE server_id=?",
+        [$server['id']]
+    );
+    $defaults = require ROOT . '/config/server_defaults.php';
+    $cfg = $defaults;
+    foreach ($rows as $r) $cfg[$r['config_key']] = $r['config_value'];
+
+    $wtInterval = max(1, (int)($cfg['wt_interval'] ?? 60));
+    $ktInterval = max(1, (int)($cfg['kt_interval'] ?? 3));
+    $npcEnabled = (int)($cfg['npc_enabled'] ?? 0);
+
+    if ($minute % $wtInterval === 0) {
+        echo "[CRON] WT: {$server['slug']}\n";
+        passthru("{$phpBin} " . ROOT . "/cron/wt.php 2>&1");
+    }
+
+    if ($minute % $ktInterval === 0) {
+        echo "[CRON] KT: {$server['slug']}\n";
+        passthru("{$phpBin} " . ROOT . "/cron/kt.php 2>&1");
+    }
+
+    if ($npcEnabled && $minute % $wtInterval === 0) {
+        echo "[CRON] NPC: {$server['slug']}\n";
+        passthru("{$phpBin} " . ROOT . "/cron/npc.php 2>&1");
+    }
+
+    if ($minute % 10 === 0) {
+        echo "[CRON] Relocation: {$server['slug']}\n";
+        passthru("{$phpBin} " . ROOT . "/cron/relocation.php 2>&1");
+    }
+}
+
+// =============================================================================
+// Battleround/Reset-Scheduling — läuft auch wenn ticks_enabled=0, weil genau
+// das die Zustände sind in denen Auto-Reset und Neue-Runde-Start fällig werden.
+// =============================================================================
+$scheduledServers = $portalDb->fetchAll(
+    "SELECT * FROM servers
+     WHERE status IN ('active','relocation')
+       AND (battleround_start_at IS NOT NULL
+         OR battleround_end_at   IS NOT NULL
+         OR next_round_start_at  IS NOT NULL)"
+);
+$nowSql = date('Y-m-d H:i:s');
+$rm     = new RoundManager($portalDb);
+
+foreach ($scheduledServers as $srv) {
+    $sid = (int)$srv['id'];
+
+    // 1) Battleround starten (z.B. von wt.php nach Rundenende geplant).
+    //    Werte aus server_config — Defaults aus config/server_defaults.php.
+    if (!empty($srv['battleround_start_at'])
+        && $srv['battleround_start_at'] <= $nowSql
+        && (int)$srv['battleround_active'] === 0) {
+        echo "[CRON] Auto-Battleround start: {$srv['slug']}\n";
+        $defaults = require ROOT . '/config/server_defaults.php';
+        $rows     = $portalDb->fetchAll(
+            "SELECT config_key, config_value FROM server_config WHERE server_id = ?",
+            [$sid]
+        );
+        $sCfg = $defaults;
+        foreach ($rows as $r) $sCfg[$r['config_key']] = $r['config_value'];
+
+        try {
+            $rm->startBattleround($sid, [
+                'multiplex'       => (int)($sCfg['battleround_multiplex']       ?? 0),
+                'dyharra'         => (int)($sCfg['battleround_dyharra']         ?? 0),
+                'iradium'         => (int)($sCfg['battleround_iradium']         ?? 0),
+                'eternium'        => (int)($sCfg['battleround_eternium']        ?? 0),
+                'tronic'          => (int)($sCfg['battleround_tronic']          ?? 0),
+                'collectors'      => (int)($sCfg['battleround_collectors']      ?? 0),
+                'include_npc'     => (int)($sCfg['battleround_include_npc']     ?? 0) === 1,
+                'include_sector1' => (int)($sCfg['battleround_include_sector1'] ?? 0) === 1,
+            ]);
+        } catch (\Throwable $e) {
+            echo "[CRON]   FEHLER: ".$e->getMessage()."\n";
+        }
+    }
+
+    // 2) Battleround beenden + Rundenreset
+    if (!empty($srv['battleround_end_at']) && $srv['battleround_end_at'] <= $nowSql) {
+        echo "[CRON] Auto-Reset: {$srv['slug']}\n";
+        try {
+            $rm->endRoundAndReset($sid);
+        } catch (\Throwable $e) {
+            echo "[CRON]   FEHLER: ".$e->getMessage()."\n";
+        }
+    }
+
+    // 3) Neue Runde starten (Ticks an)
+    if (!empty($srv['next_round_start_at']) && $srv['next_round_start_at'] <= $nowSql) {
+        echo "[CRON] Auto-Start neue Runde: {$srv['slug']}\n";
+        try {
+            $rm->startNewRound($sid);
+        } catch (\Throwable $e) {
+            echo "[CRON]   FEHLER: ".$e->getMessage()."\n";
+        }
+    }
+}

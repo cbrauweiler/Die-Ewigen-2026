@@ -1,0 +1,281 @@
+<?php
+
+namespace DieEwigen\Core;
+
+/**
+ * RoundManager – Battleround starten und Rundenreset durchführen pro Server.
+ *
+ * Battleround:
+ *   * schaltet alle Gebäude (außer category=sector_buildings) und Forschungen
+ *     für jeden berechtigten Spieler frei,
+ *   * vergibt eine konfigurierbare Anzahl Ressourcen + Kollektoren,
+ *   * holt sämtliche Flotten direkt nach Hause (slots 1–3 leer, slot 0 home),
+ *   * läuft ohne Punkte- oder WT-Limit weiter.
+ *
+ * Rundenreset:
+ *   * leert alle spielerbezogenen Inventartabellen (Gebäude, Forschung, Schiffe,
+ *     Verteidigung, Sonden, Agenten, Kollektoren, Bau-Queues, Flotten),
+ *   * löscht Hyperfunk + Systemnachrichten endgültig (kein Soft-Delete),
+ *   * löst Allianzen vollständig auf (members + diplomacy + requests + alliances),
+ *   * setzt Sektoren auf Default zurück (Name leer, Kommandanten weg, Punkte 0),
+ *   * setzt Spieler-Stats zurück (Punkte 0, Rang Omega, vacation/deletion-Flags
+ *     gelöscht, hyperfunk_banned_until weg) und gibt Startressourcen.
+ */
+class RoundManager
+{
+    private Database $portal;
+
+    public function __construct(?Database $portal = null)
+    {
+        $this->portal = $portal ?? Database::portal();
+    }
+
+    // ─── Battleround ─────────────────────────────────────────────────────────
+
+    /**
+     * Battleround für einen Server starten.
+     *
+     * @param int   $serverId
+     * @param array $opts {
+     *     int    multiplex          Multiplex pro Spieler
+     *     int    dyharra            Dyharra pro Spieler
+     *     int    iradium            Iradium pro Spieler
+     *     int    eternium           Eternium pro Spieler
+     *     int    tronic             Tronic pro Spieler
+     *     int    collectors         Kollektoren pro Spieler
+     *     bool   include_npc        NPCs einbeziehen (default false)
+     *     bool   include_sector1    Spieler in Sektor 1 einbeziehen (default false)
+     * }
+     */
+    public function startBattleround(int $serverId, array $opts): void
+    {
+        $server = $this->portal->fetchOne("SELECT * FROM servers WHERE id = ?", [$serverId]);
+        if (!$server) {
+            throw new \RuntimeException("Server {$serverId} nicht gefunden.");
+        }
+
+        $db = Database::server($server['slug']);
+
+        // Berechtigte Spieler ermitteln (deletion ignorieren, vacation einbeziehen)
+        $eligibleIds = $this->collectEligiblePlayers(
+            $db,
+            (bool)($opts['include_npc']     ?? false),
+            (bool)($opts['include_sector1'] ?? false)
+        );
+        if (empty($eligibleIds)) {
+            // Trotzdem Status-Flag setzen — keine Spieler ist ein valider Edge-Case
+            $this->portal->execute(
+                "UPDATE servers SET battleround_active = 1, battleround_start_at = NULL WHERE id = ?",
+                [$serverId]
+            );
+            return;
+        }
+
+        $idsCsv = implode(',', array_map('intval', $eligibleIds));
+
+        // Gebäude- und Forschungs-Keys aus dem Techtree (nur active=1, Sektor-
+        // Gebäude haben jetzt eine eigene category und sind hier ausgeschlossen).
+        $buildingKeys = array_column(
+            $this->portal->fetchAll(
+                "SELECT `key` FROM techtree_items WHERE category = 'buildings' AND active = 1"
+            ),
+            'key'
+        );
+        $researchKeys = array_column(
+            $this->portal->fetchAll(
+                "SELECT `key` FROM techtree_items WHERE category = 'research' AND active = 1"
+            ),
+            'key'
+        );
+
+        // Pro Spieler: alle Gebäude + Forschungen auf level=1 setzen.
+        // INSERT IGNORE über UNIQUE(player_id, type) sorgt für Idempotenz.
+        foreach ($eligibleIds as $pid) {
+            foreach ($buildingKeys as $key) {
+                $db->execute(
+                    "INSERT INTO buildings (player_id, building_type, level) VALUES (?, ?, 1)
+                     ON DUPLICATE KEY UPDATE level = 1",
+                    [$pid, $key]
+                );
+            }
+            foreach ($researchKeys as $key) {
+                $db->execute(
+                    "INSERT INTO research (player_id, research_type, level) VALUES (?, ?, 1)
+                     ON DUPLICATE KEY UPDATE level = 1",
+                    [$pid, $key]
+                );
+            }
+        }
+
+        // Ressourcen + Kollektoren setzen
+        $multiplex  = max(0, (int)($opts['multiplex']  ?? 0));
+        $dyharra    = max(0, (int)($opts['dyharra']    ?? 0));
+        $iradium    = max(0, (int)($opts['iradium']    ?? 0));
+        $eternium   = max(0, (int)($opts['eternium']   ?? 0));
+        $tronic     = max(0, (int)($opts['tronic']     ?? 0));
+        $collectors = max(0, (int)($opts['collectors'] ?? 0));
+
+        foreach ($eligibleIds as $pid) {
+            $db->execute(
+                "INSERT INTO resources (player_id, multiplex, dyharra, iradium, eternium, tronic)
+                 VALUES (?, ?, ?, ?, ?, ?)
+                 ON DUPLICATE KEY UPDATE
+                     multiplex = VALUES(multiplex), dyharra = VALUES(dyharra),
+                     iradium   = VALUES(iradium),   eternium = VALUES(eternium),
+                     tronic    = VALUES(tronic)",
+                [$pid, $multiplex, $dyharra, $iradium, $eternium, $tronic]
+            );
+            $db->execute(
+                "INSERT INTO collectors (player_id, quantity) VALUES (?, ?)
+                 ON DUPLICATE KEY UPDATE quantity = VALUES(quantity)",
+                [$pid, $collectors]
+            );
+        }
+
+        // Flotten: nur Aufträge zurücksetzen — Schiffe bleiben in den Slots.
+        // Effekt: alles wird auf 'home' geschaltet, unterwegs/defending/returning
+        // landen sofort wieder zu Hause (mit ihren Schiffen).
+        $db->execute(
+            "UPDATE fleets
+                SET status = 'home', mission = NULL, target_player_id = NULL,
+                    arrives_in_ticks = NULL, ticks_total = NULL,
+                    defend_ticks = NULL, defend_ticks_remaining = NULL,
+                    detected = 0
+              WHERE player_id IN ($idsCsv)"
+        );
+
+        // Bau-Warteschlangen leeren (sonst werden alte Aufträge fortgesetzt)
+        $db->execute("DELETE FROM build_queue WHERE player_id IN ($idsCsv)");
+
+        // Server-Flag setzen, geplanten Start-Timestamp leeren
+        $this->portal->execute(
+            "UPDATE servers
+                SET battleround_active = 1,
+                    battleround_start_at = NULL,
+                    ticks_enabled = 1
+              WHERE id = ?",
+            [$serverId]
+        );
+    }
+
+    // ─── Rundenreset ─────────────────────────────────────────────────────────
+
+    /**
+     * Server vollständig zurücksetzen: alle Spieler-Inventare, Nachrichten,
+     * Allianzen, Sektor-Daten — frischer Stand wie nach Server-Provisionierung.
+     * Spieler-Accounts (= Zuordnung account_id ↔ players-Zeile) bleiben erhalten,
+     * sonst könnten sich Mitglieder nicht wieder einloggen.
+     */
+    public function endRoundAndReset(int $serverId): void
+    {
+        $server = $this->portal->fetchOne("SELECT * FROM servers WHERE id = ?", [$serverId]);
+        if (!$server) {
+            throw new \RuntimeException("Server {$serverId} nicht gefunden.");
+        }
+        $db = Database::server($server['slug']);
+
+        // Inventar / Bestände komplett leeren
+        $tables = [
+            'buildings', 'research', 'ships', 'defenses', 'collectors',
+            'build_queue', 'fleets', 'resources',
+            'intel_probes', 'intel_agents', 'intel_missions', 'intel_reports',
+            'battle_reports', 'hyperfunk', 'messages',
+            'alliance_diplomacy', 'alliance_requests', 'alliance_members', 'alliances',
+            'sector_buildings', 'sector_build_queue',
+            'sector_ships', 'sector_probes', 'sector_probe_reports', 'sector_votes',
+            'sector_resources', 'sector_fleets',
+            'trade_offers', 'trade_ship_deliveries', 'trade_log',
+            'erhabener',
+        ];
+        foreach ($tables as $t) {
+            try { $db->execute("DELETE FROM `{$t}`"); } catch (\Throwable $e) { /* Tabelle ggf. nicht vorhanden */ }
+        }
+
+        // Sektoren auf Default zurück (Sektor 1 behält den Default-Namen)
+        $db->execute(
+            "UPDATE sectors
+                SET sector_name = NULL, commander_id = NULL, base_commander_id = NULL,
+                    tax_pct = 0, total_points = 0, player_count = 0"
+        );
+        // Sektor 1 wieder als "Start Sektor" benennen (Konvention aus Provisionierung)
+        $db->execute(
+            "UPDATE sectors SET sector_name = 'Start Sektor' WHERE number = 1"
+        );
+
+        // Spieler-Stats reset (Account-Anker bleibt erhalten)
+        $db->execute(
+            "UPDATE players
+                SET points = 0, rank_label = 'Omega',
+                    vacation_until = NULL, vacation_started_at = NULL,
+                    deletion_at = NULL, deletion_relocated = 0,
+                    hyperfunk_banned_until = NULL,
+                    commander_att_xp = 0, commander_def_xp = 0"
+        );
+
+        // Heimatflotte (slot 0) für jeden Spieler leer neu anlegen — sonst gibt es
+        // keine Default-Flotte mehr, die das Military-UI als 'home' erwartet.
+        $players = $db->fetchAll("SELECT id FROM players");
+        foreach ($players as $p) {
+            for ($slot = 0; $slot <= 3; $slot++) {
+                $db->insert('fleets', [
+                    'player_id'   => $p['id'],
+                    'slot_number' => $slot,
+                    'ships_json'  => '{}',
+                    'status'      => 'home',
+                    'mission'     => null,
+                ]);
+            }
+        }
+
+        // Server-Flags zurück: Battleround beendet, Ticks bleiben aus bis zur
+        // nächsten Runde (next_round_start_at oder manueller Start).
+        $this->portal->execute(
+            "UPDATE servers
+                SET battleround_active = 0,
+                    battleround_start_at = NULL,
+                    battleround_end_at = NULL,
+                    ticks_enabled = 0
+              WHERE id = ?",
+            [$serverId]
+        );
+    }
+
+    // ─── Neue Runde starten ──────────────────────────────────────────────────
+
+    /**
+     * Setzt `ticks_enabled = 1` und räumt `next_round_start_at` weg.
+     * Voraussetzung: vorher wurde endRoundAndReset() aufgerufen.
+     */
+    public function startNewRound(int $serverId): void
+    {
+        $this->portal->execute(
+            "UPDATE servers
+                SET ticks_enabled = 1,
+                    next_round_start_at = NULL,
+                    battleround_active = 0
+              WHERE id = ?",
+            [$serverId]
+        );
+    }
+
+    // ─── Helpers ─────────────────────────────────────────────────────────────
+
+    /**
+     * Liste der Spieler-IDs, die für die Battleround in Frage kommen.
+     * Spieler im Löschmodus sind immer ausgeschlossen, vacation ist immer drin.
+     */
+    private function collectEligiblePlayers(Database $db, bool $includeNpc, bool $includeSector1): array
+    {
+        $sql    = "SELECT p.id FROM players p WHERE p.deletion_at IS NULL";
+        $params = [];
+        if (!$includeNpc) {
+            $sql .= " AND COALESCE(p.is_npc, 0) = 0";
+        }
+        if (!$includeSector1) {
+            // Spieler in Sektor 1 ausschließen (über sectors.number = 1)
+            $sql .= " AND p.sector_id NOT IN (SELECT id FROM sectors WHERE number = 1)";
+        }
+        $rows = $db->fetchAll($sql, $params);
+        return array_column($rows, 'id');
+    }
+}

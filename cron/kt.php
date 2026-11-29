@@ -1,0 +1,970 @@
+<?php
+/**
+ * Kampftick (KT) – läuft nur wenn Minute % kt_interval === 0
+ */
+define('ROOT', dirname(__DIR__));
+require ROOT . '/src/Core/Database.php';
+require ROOT . '/src/Core/Auth.php';
+require ROOT . '/src/Core/CombatEngine.php';
+require ROOT . '/src/Models/Techtree.php';
+
+use DieEwigen\Core\Database;
+use DieEwigen\Core\CombatEngine;
+
+// Zeitzone wie Web-Requests (sonst sent_at von Battle-Reports gegenüber
+// Warnungen aus MilitaryController um die TZ-Differenz versetzt).
+$portalCfg = require ROOT . '/config/portal.php';
+date_default_timezone_set($portalCfg['app']['timezone'] ?? 'Europe/Berlin');
+
+// Nur zur richtigen Minute ausführen (Cron läuft jede Minute, wir filtern hier)
+$currentMinute = (int)date('i');
+
+$portalDb = Database::portal();
+$servers  = $portalDb->fetchAll(
+    "SELECT s.*, sc.config_value AS kt_interval
+     FROM servers s
+     LEFT JOIN server_config sc ON sc.server_id = s.id AND sc.config_key = 'kt_interval'
+     WHERE s.status IN ('active','relocation') AND s.ticks_enabled = 1"
+);
+
+foreach ($servers as $server) {
+    $ktInterval = max(1, (int)($server['kt_interval'] ?? 3));
+
+    // Nur wenn Minute ein Vielfaches des Intervalls ist (0, 3, 6, 9 ...)
+    if ($currentMinute % $ktInterval !== 0) {
+        continue;
+    }
+
+    $dbName = $server['db_name'];
+    try {
+        $db = Database::server($server['slug']);
+        runKT($db, $server, $portalDb);
+    } catch (\Throwable $e) {
+        echo "[KT]  FEHLER Server {$server['slug']}: " . $e->getMessage() . "\n";
+    }
+}
+
+// =============================================================================
+function runKT(\DieEwigen\Core\Database $db, array $server, \DieEwigen\Core\Database $portalDb): void
+{
+    echo "[KT]  Server: {$server['slug']}\n";
+
+    // Gespielten KT hochzählen
+    $tickNum = (int)($db->fetchValue("SELECT COALESCE(MAX(tick_number),0)+1 FROM tick_log WHERE type='kt'") ?? 1);
+    $db->execute(
+        "INSERT INTO tick_log (type, tick_number, executed_at) VALUES ('kt', ?, NOW())",
+        [$tickNum]
+    );
+
+    // Flotten bewegen: arrives_in_ticks dekrementieren
+    $db->execute(
+        "UPDATE fleets SET arrives_in_ticks = arrives_in_ticks - 1
+         WHERE status IN ('outbound','returning') AND arrives_in_ticks > 0"
+    );
+
+    // Angekommene Flotten verarbeiten
+    $arrived = $db->fetchAll(
+        "SELECT * FROM fleets WHERE arrives_in_ticks = 0 AND status IN ('outbound','returning')"
+    );
+
+    // Angriffs-Flotten nach Ziel gruppieren: alle gleichzeitig ankommenden Angreifer
+    // kämpfen gemeinsam als Multi-Angreifer-Verband
+    $attacksByTarget = [];
+    foreach ($arrived as $fleet) {
+        if (($fleet['mission'] ?? '') === 'attack' && $fleet['target_player_id']) {
+            $attacksByTarget[(int)$fleet['target_player_id']][] = $fleet;
+        } else {
+            processArrivedFleet($db, $fleet, $server, $portalDb);
+        }
+    }
+    foreach ($attacksByTarget as $targetId => $attackFleets) {
+        resolveCombat($db, $attackFleets, $targetId, $server, $portalDb);
+    }
+
+    // Rückkehrende Flotten die angekommen sind
+    $returning = $db->fetchAll(
+        "SELECT f.*, p.player_name FROM fleets f
+         JOIN players p ON p.id = f.player_id
+         WHERE f.status='returning' AND f.arrives_in_ticks <= 0"
+    );
+    foreach ($returning as $rf) {
+        // Ziel-Info für Nachricht holen (vor dem NULL-setzen)
+        $retTarget = null;
+        if ($rf['target_player_id']) {
+            $retTarget = $db->fetchOne(
+                "SELECT p.player_name, sec.number AS sn, sys.system_number AS sys_n
+                 FROM players p
+                 JOIN systems sys ON sys.player_id = p.id
+                 JOIN sectors sec ON sec.id = sys.sector_id
+                 WHERE p.id = ?",
+                [$rf['target_player_id']]
+            );
+        }
+        $db->execute(
+            "UPDATE fleets SET status='home', mission=NULL, target_player_id=NULL,
+             arrives_in_ticks=NULL, ticks_total=NULL
+             WHERE id=?", [$rf['id']]
+        );
+        $fromStr = $retTarget ? " von {$retTarget['sn']}:{$retTarget['sys_n']} {$retTarget['player_name']}" : '';
+        sendSystemMessage($db, $rf['player_id'], 'Flotte zurückgekehrt',
+            "Flotte {$rf['slot_number']}{$fromStr} ist sicher heimgekehrt.", 'combat');
+    }
+
+    // Verteidigende Flotten: defend_ticks_remaining dekrementieren
+    $db->execute(
+        "UPDATE fleets SET defend_ticks_remaining = defend_ticks_remaining - 1
+         WHERE status='defending' AND defend_ticks_remaining > 0"
+    );
+
+    // Verteidigende Flotten die fertig sind → zurückfliegen
+    $doneDefending = $db->fetchAll(
+        "SELECT * FROM fleets WHERE status='defending' AND defend_ticks_remaining <= 0"
+    );
+    foreach ($doneDefending as $fleet) {
+        // Rückflug: gleiche Reisezeit wie Hinflug
+        $returnTime = (int)($fleet['ticks_total'] ?? 2);
+        $db->execute(
+            "UPDATE fleets SET status='returning', mission='return',
+             arrives_in_ticks=?, ticks_total=?,
+             defend_ticks=NULL, defend_ticks_remaining=NULL
+             WHERE id=?",
+            [$returnTime, $returnTime, $fleet['id']]
+        );
+    }
+
+    // Sektorflotten-Tick: Reise/Kampf/Rückkehr
+    try { processSectorFleets($db); }
+    catch (\Throwable $e) { echo "[KT]  Sektorflotten-Fehler: " . $e->getMessage() . "\n"; }
+
+    // Erhabener KT-Countdown dekrementieren
+    try {
+        $db->execute("UPDATE erhabener SET wts_remaining = wts_remaining - 1 WHERE active=1 AND wts_remaining > 0");
+        $erh = $db->fetchOne("SELECT * FROM erhabener WHERE active=1");
+        if ($erh && (int)$erh['wts_remaining'] <= 0) {
+            // Rundenende!
+            $db->execute("UPDATE erhabener SET active=0");
+            $portalDb->execute("UPDATE servers SET status='finished' WHERE slug=?", [$server['slug']]);
+            $wt_msg = "Du hast die Runde gewonnen! Herzlichen Glückwunsch.";
+            $db->execute(
+                "INSERT INTO messages (sender_id, receiver_id, folder, subject, body, sent_at) VALUES (NULL,?,'inbox','RUNDENENDE – SIEG!',?,NOW())",
+                [(int)$erh['player_id'], $wt_msg]
+            );
+            echo "[KT]  RUNDENENDE: Spieler {$erh['player_id']} hat gewonnen!\n";
+        }
+    } catch (\Throwable $e) {
+        echo "[KT]  Erhabener-Countdown-Fehler: " . $e->getMessage() . "\n";
+    }
+
+    echo "[KT]  Fertig.\n";
+}
+
+// =============================================================================
+function processArrivedFleet(\DieEwigen\Core\Database $db, array $fleet, array $server, \DieEwigen\Core\Database $portalDb): void
+{
+    $pid      = $fleet['player_id'];
+    $targetId = $fleet['target_player_id'];
+    $mission  = $fleet['mission'];
+
+    if ($mission === 'return' || !$targetId) {
+        // Heimflug angekommen - wird durch UPDATE oben erledigt
+        return;
+    }
+
+    if ($mission === 'defend') {
+        // Verteidigungs-Status setzen
+        $db->execute(
+            "UPDATE fleets SET status='defending', arrives_in_ticks=NULL,
+             defend_ticks_remaining = defend_ticks
+             WHERE id=?",
+            [$fleet['id']]
+        );
+        sendSystemMessage($db, $pid, 'Flotte angekommen',
+            "Deine Flotte ist am Verteidigungsziel angekommen und verteidigt für {$fleet['defend_ticks']} KT.");
+        sendSystemMessage($db, $targetId, 'Verstärkung angekommen',
+            "Eine verbündete Flotte unterstützt dein System für {$fleet['defend_ticks']} KT.");
+        return;
+    }
+
+    // Angriffs-Flotten werden in runKT() nach Ziel gruppiert und dort direkt
+    // an resolveCombat() übergeben – hier landet mission='attack' nicht mehr.
+}
+
+// =============================================================================
+// $fleets = Array von Flotten-Rows aus der DB, alle mit mission='attack' auf $targetId
+function resolveCombat(\DieEwigen\Core\Database $db, array $fleets, int $targetId, array $server, \DieEwigen\Core\Database $portalDb): void
+{
+    $serverId = $server['id'];
+
+    // ── 1. Techtree aus Portal-DB laden ──────────────────────────────────────
+    $items = $portalDb->fetchAll(
+        "SELECT ti.*, ti.race_stats, ti.race_names
+         FROM techtree_items ti
+         WHERE ti.category IN ('ships','defenses') AND ti.active=1
+         ORDER BY ti.sort_order"
+    );
+    $techtree = [];
+    foreach ($items as $it) {
+        $stats     = json_decode($it['stats']      ?? '{}', true) ?: [];
+        $raceStats = json_decode($it['race_stats'] ?? '{}', true) ?: [];
+        $raceNames = json_decode($it['race_names'] ?? '{}', true) ?: [];
+        $baseCost  = json_decode($it['base_cost']  ?? '{}', true) ?: [];
+        $raceCosts = json_decode($it['race_costs'] ?? '{}', true) ?: [];
+        $maxScore = 0;
+        foreach (['eternal','ishtar','ktharr','ztahara'] as $race) {
+            $cost = !empty($raceCosts[$race]) && is_array($raceCosts[$race])
+                    ? array_merge($baseCost, $raceCosts[$race])
+                    : $baseCost;
+            $rScore = \DieEwigen\Models\Techtree::calcScore($cost);
+            $raceStats[$race]['score'] = $rScore;
+            if ($rScore > $maxScore) $maxScore = $rScore;
+        }
+        $techtree[$it['key']] = [
+            'key'        => $it['key'],
+            'name'       => $it['general_name'],
+            'category'   => $it['category'],
+            'score'      => $maxScore,
+            'stats'      => $stats,
+            'race_stats' => $raceStats,
+            'race_names' => $raceNames,
+        ];
+    }
+
+    // ── 2. Server-Config laden ────────────────────────────────────────────────
+    $cfg = loadConfig($db, $serverId, $portalDb);
+
+    // ── 3. Angreifer-Daten (alle Flotten) ────────────────────────────────────
+    $attackers   = [];  // für CombatEngine
+    $fleetByIdx  = [];  // index → fleet-Row (für Verluste/Rückflug)
+    $playerByIdx = [];  // index → player-Row
+
+    foreach ($fleets as $fleetRow) {
+        $pid       = $fleetRow['player_id'];
+        $attPlayer = $db->fetchOne("SELECT id, race, player_name FROM players WHERE id=?", [$pid]);
+        $attRace   = $attPlayer['race'] ?? 'eternal';
+        $attShips  = array_filter(json_decode($fleetRow['ships_json'] ?? '{}', true) ?? [], fn($q) => $q > 0);
+
+        if (empty($attShips)) {
+            echo "[KT]  Leere Angreifer-Flotte {$fleetRow['id']}, heimschicken.\n";
+            $db->execute(
+                "UPDATE fleets SET status='returning', mission='return', arrives_in_ticks=?, ticks_total=? WHERE id=?",
+                [(int)($fleetRow['ticks_total'] ?? 2), (int)($fleetRow['ticks_total'] ?? 2), $fleetRow['id']]
+            );
+            continue;
+        }
+
+        $idx = count($attackers);
+        $attackers[$idx]   = [
+            'fleet'         => $attShips,
+            'player'        => ['id' => $pid, 'race' => $attRace, 'player_name' => $attPlayer['player_name']],
+            'commander_att' => 0,
+            'commander_def' => 0,
+            '_race'         => $attRace,
+            '_label'        => $attPlayer['player_name'],
+        ];
+        $fleetByIdx[$idx]  = $fleetRow;
+        $playerByIdx[$idx] = $attPlayer;
+    }
+
+    if (empty($attackers)) {
+        echo "[KT]  Alle Angreifer-Flotten leer, kein Kampf.\n";
+        return;
+    }
+
+    // ── 4. Verteidiger-Daten ──────────────────────────────────────────────────
+    $defPlayer = $db->fetchOne("SELECT id, race, player_name FROM players WHERE id=?", [$targetId]);
+    $defRace   = $defPlayer['race'] ?? 'eternal';
+
+    // Verteidigerflotten: home + defending + returning die in diesem Tick ankommen
+    $defFleetRows = $db->fetchAll(
+        "SELECT f.id, f.slot_number, f.ships_json, f.status, p.race
+         FROM fleets f JOIN players p ON p.id=f.player_id
+         WHERE f.player_id=? AND (
+             f.status IN ('home','defending')
+             OR (f.status = 'returning' AND f.arrives_in_ticks <= 0)
+         )",
+        [$targetId]
+    );
+    $defShipsAgg = [];
+    $defFleetMap = [];
+    foreach ($defFleetRows as $df) {
+        $s = array_filter(json_decode($df['ships_json'] ?? '{}', true) ?? [], fn($q) => $q > 0);
+        $defFleetMap[$df['id']] = ['ships' => $s, 'slot' => $df['slot_number']];
+        foreach ($s as $k => $q) $defShipsAgg[$k] = ($defShipsAgg[$k] ?? 0) + $q;
+    }
+
+    // Verbündete Verteidiger
+    $allyFleets = $db->fetchAll(
+        "SELECT f.id, f.ships_json, f.player_id, p.race, p.player_name
+         FROM fleets f JOIN players p ON p.id=f.player_id
+         WHERE f.target_player_id=? AND f.status='defending'",
+        [$targetId]
+    );
+    $allyFleetMap = [];
+
+    $defGroups = [];
+    if (!empty($defShipsAgg)) {
+        $c = $db->fetchOne("SELECT sec.number AS s, sys.system_number AS n FROM systems sys JOIN sectors sec ON sec.id=sys.sector_id WHERE sys.player_id=?", [$targetId]);
+        $defGroups[] = ['race' => $defRace, 'fleet' => $defShipsAgg, 'commander_def' => 0,
+                        'player_id' => $targetId, 'player_name' => $defPlayer['player_name'],
+                        'coord' => $c ? $c['s'].':'.$c['n'] : '?:?'];
+    }
+    foreach ($allyFleets as $af) {
+        $allyShips = array_filter(json_decode($af['ships_json'] ?? '{}', true) ?? [], fn($q) => $q > 0);
+        if (!empty($allyShips)) {
+            $allyFleetMap[$af['id']] = ['player_id' => $af['player_id'], 'ships' => $allyShips];
+            $defGroups[] = ['race' => $af['race'], 'fleet' => $allyShips, 'commander_def' => 0,
+                            'player_id' => $af['player_id'], 'player_name' => $af['player_name'] ?? ''];
+        }
+    }
+
+    $defTowerRows = $db->fetchAll("SELECT defense_type, quantity FROM defenses WHERE player_id=?", [$targetId]);
+    $defTowers    = [];
+    foreach ($defTowerRows as $tr) {
+        if ($tr['quantity'] > 0) $defTowers[$tr['defense_type']] = (int)$tr['quantity'];
+    }
+
+    $buildingRows = $db->fetchAll("SELECT building_type, level FROM buildings WHERE player_id=?", [$targetId]);
+    $buildings    = [];
+    foreach ($buildingRows as $br) {
+        $buildings[] = ['building_type' => $br['building_type'], 'level' => $br['level']];
+    }
+
+    // ── 5. Engine aufrufen ────────────────────────────────────────────────────
+    $defFleetAll = [];
+    foreach ($defGroups as $grp) {
+        foreach ($grp['fleet'] as $ship => $qty) {
+            $defFleetAll[$ship] = ($defFleetAll[$ship] ?? 0) + $qty;
+        }
+    }
+
+    $defender = [
+        'fleet'         => $defFleetAll,
+        'towers'        => $defTowers,
+        'player'        => ['id' => $targetId, 'race' => $defRace],
+        'commander_def' => $defGroups[0]['commander_def'] ?? 0,
+        'buildings'     => $buildings,
+        'groups'        => $defGroups,
+    ];
+
+    $result      = \DieEwigen\Core\CombatEngine::resolve($attackers, $defender, $cfg, $techtree);
+    $atkWins     = $result['outcome'] === 'attacker_wins';
+    $defLosses   = $result['defender']['losses']       ?? [];
+    $towerLosses = $result['defender']['tower_losses'] ?? [];
+    $recycled    = $result['defender']['recycled']     ?? [];
+
+    // ── 6. Angreifer-Verluste pro Flotte ─────────────────────────────────────
+    $updatedFleetJson = []; // fleet_id → aktuelles ships_json nach Verlustabzug
+    foreach ($result['per_attacker'] as $i => $perAtt) {
+        $fleetRow  = $fleetByIdx[$i];
+        $pid       = $fleetRow['player_id'];
+        $shipsJson = json_decode($fleetRow['ships_json'] ?? '{}', true) ?? [];
+
+        foreach ($perAtt['losses'] ?? [] as $shipType => $lost) {
+            if ($lost <= 0) continue;
+            $db->execute(
+                "UPDATE ships SET quantity = GREATEST(0, quantity-?) WHERE player_id=? AND ship_type=?",
+                [$lost, $pid, $shipType]
+            );
+            $shipsJson[$shipType] = max(0, ($shipsJson[$shipType] ?? 0) - $lost);
+        }
+        $db->execute("UPDATE fleets SET ships_json=? WHERE id=?", [json_encode($shipsJson), $fleetRow['id']]);
+        $updatedFleetJson[$fleetRow['id']] = $shipsJson;
+    }
+
+    // ── 7. Verteidiger-Verluste ───────────────────────────────────────────────
+    $defLossRate = array_sum($defFleetAll) > 0
+        ? array_sum($defLosses) / array_sum($defFleetAll) : 0.0;
+
+    foreach ($defFleetMap as $fleetId => $slotData) {
+        $updatedShips = $slotData['ships'];
+        $changed = false;
+        foreach ($updatedShips as $shipType => $qty) {
+            $lost = min($qty, (int)round($qty * $defLossRate));
+            if ($lost > 0) {
+                $updatedShips[$shipType] = $qty - $lost;
+                $db->execute(
+                    "UPDATE ships SET quantity = GREATEST(0, quantity-?) WHERE player_id=? AND ship_type=?",
+                    [$lost, $targetId, $shipType]
+                );
+                $changed = true;
+            }
+        }
+        if ($changed) {
+            $db->execute("UPDATE fleets SET ships_json=? WHERE id=?", [json_encode($updatedShips), $fleetId]);
+        }
+    }
+
+    foreach ($allyFleetMap as $fleetId => $allyData) {
+        $allyPid      = $allyData['player_id'];
+        $updatedShips = $allyData['ships'];
+        $changed      = false;
+        foreach ($updatedShips as $shipType => $qty) {
+            $lost = min($qty, (int)round($qty * $defLossRate));
+            if ($lost > 0) {
+                $updatedShips[$shipType] = $qty - $lost;
+                $db->execute(
+                    "UPDATE ships SET quantity = GREATEST(0, quantity-?) WHERE player_id=? AND ship_type=?",
+                    [$lost, $allyPid, $shipType]
+                );
+                $changed = true;
+            }
+        }
+        if ($changed) {
+            $db->execute("UPDATE fleets SET ships_json=? WHERE id=?", [json_encode($updatedShips), $fleetId]);
+        }
+    }
+
+    foreach ($towerLosses as $defType => $lost) {
+        if ($lost > 0) {
+            $db->execute(
+                "UPDATE defenses SET quantity = GREATEST(0, quantity-?) WHERE player_id=? AND defense_type=?",
+                [$lost, $targetId, $defType]
+            );
+        }
+    }
+
+    // ── 8. Recyclotron ───────────────────────────────────────────────────────
+    $resMap = ['m'=>'multiplex','d'=>'dyharra','i'=>'iradium','e'=>'eternium','t'=>'tronic'];
+    foreach ($recycled as $key => $amount) {
+        if ($amount > 0 && isset($resMap[$key])) {
+            $db->execute(
+                "UPDATE resources SET amount = amount+? WHERE player_id=? AND resource_type=?",
+                [$amount, $targetId, $resMap[$key]]
+            );
+        }
+    }
+
+    // ── 9. Kollektoren klauen bei Sieg – proportional nach AP aufteilen ──────
+    $stolenByIdx = array_fill(0, count($attackers), 0);
+    if ($atkWins) {
+        $stealPct   = (float)($cfg['collector_steal_pct'] ?? 15);
+        $targetCols = (int)($db->fetchValue(
+            "SELECT COALESCE(quantity,0) FROM collectors WHERE player_id=?", [$targetId]
+        ) ?? 0);
+        $maxSteal = (int)floor($targetCols * $stealPct / 100);
+
+        // Transmitter über alle Angreifer summieren
+        $totalTransmitters = 0;
+        foreach ($result['per_attacker'] as $perAtt) {
+            $totalTransmitters += (int)($perAtt['survivors']['transmitterschiff'] ?? 0);
+        }
+        $totalStolen = min($maxSteal, $totalTransmitters);
+
+        if ($totalStolen > 0) {
+            // AP-Summe über alle Angreifer
+            $totalAw   = array_sum(array_map(fn($p) => (float)($p['aw'] ?? 0), $result['per_attacker']));
+            $remaining = $totalStolen;
+
+            // Floor-Anteil nach AP-Quote, begrenzt durch eigene Transmitter
+            foreach ($result['per_attacker'] as $i => $perAtt) {
+                $myTrans = (int)($perAtt['survivors']['transmitterschiff'] ?? 0);
+                if ($myTrans <= 0) continue;
+                $share = $totalAw > 0
+                    ? (int)floor($totalStolen * ((float)($perAtt['aw'] ?? 0)) / $totalAw)
+                    : (int)floor($totalStolen / count($attackers));
+                $stolenByIdx[$i] = min($share, $myTrans, $remaining);
+                $remaining -= $stolenByIdx[$i];
+            }
+
+            // Rundungsrest an ersten Angreifer mit noch freier Transmitter-Kapazität
+            if ($remaining > 0) {
+                foreach ($result['per_attacker'] as $i => $perAtt) {
+                    if ($remaining <= 0) break;
+                    $cap = (int)($perAtt['survivors']['transmitterschiff'] ?? 0) - $stolenByIdx[$i];
+                    if ($cap > 0) {
+                        $add = min($remaining, $cap);
+                        $stolenByIdx[$i] += $add;
+                        $remaining       -= $add;
+                    }
+                }
+            }
+
+            $totalStolenActual = array_sum($stolenByIdx);
+            if ($totalStolenActual > 0) {
+                $db->execute(
+                    "UPDATE collectors SET quantity=GREATEST(0,quantity-?) WHERE player_id=?",
+                    [$totalStolenActual, $targetId]
+                );
+                echo "[KT]  {$totalStolenActual} Kollektoren von Spieler #{$targetId} abgezogen.\n";
+            }
+
+            foreach ($stolenByIdx as $i => $myStolen) {
+                if ($myStolen <= 0) continue;
+                $fleetRow = $fleetByIdx[$i];
+                $pid      = $fleetRow['player_id'];
+                $db->execute(
+                    "INSERT INTO collectors (player_id,quantity) VALUES(?,?) ON DUPLICATE KEY UPDATE quantity=quantity+?",
+                    [$pid, $myStolen, $myStolen]
+                );
+                $db->execute(
+                    "UPDATE ships SET quantity=GREATEST(0,quantity-?) WHERE player_id=? AND ship_type='transmitterschiff'",
+                    [$myStolen, $pid]
+                );
+                $fShips = $updatedFleetJson[$fleetRow['id']] ?? (json_decode($fleetRow['ships_json'] ?? '{}', true) ?? []);
+                $fShips['transmitterschiff'] = max(0, ($fShips['transmitterschiff'] ?? 0) - $myStolen);
+                $db->execute("UPDATE fleets SET ships_json=? WHERE id=?", [json_encode($fShips), $fleetRow['id']]);
+                $updatedFleetJson[$fleetRow['id']] = $fShips;
+            }
+        }
+    }
+
+    // ── 10. Überlebende Angreifer-Flotten heimschicken ────────────────────────
+    $defSys = $db->fetchOne(
+        "SELECT sec.number AS sn FROM systems sys JOIN sectors sec ON sec.id=sys.sector_id WHERE sys.player_id=?",
+        [$targetId]
+    );
+    foreach ($result['per_attacker'] as $i => $perAtt) {
+        $fleetRow  = $fleetByIdx[$i];
+        $pid       = $fleetRow['player_id'];
+        // Verwende updatedFleetJson damit geopferte Transmitterschiffe nicht wieder auftauchen
+        $survivors = array_filter(
+            $updatedFleetJson[$fleetRow['id']] ?? ($perAtt['survivors'] ?? []),
+            fn($q) => $q > 0
+        );
+
+        if (empty($survivors)) {
+            $db->execute("DELETE FROM fleets WHERE id=?", [$fleetRow['id']]);
+            echo "[KT]  Angreifer-Flotte {$fleetRow['id']} vollständig vernichtet, gelöscht.\n";
+        } else {
+            $attSys = $db->fetchOne(
+                "SELECT sec.number AS sn FROM systems sys JOIN sectors sec ON sec.id=sys.sector_id WHERE sys.player_id=?",
+                [$pid]
+            );
+            $returnTime = calcReturnTime($survivors, (int)($attSys['sn'] ?? 1), (int)($defSys['sn'] ?? 1), $portalDb);
+            $db->execute(
+                "UPDATE fleets SET status='returning', mission='return', ships_json=?, arrives_in_ticks=?, ticks_total=? WHERE id=?",
+                [json_encode($survivors), $returnTime, $returnTime, $fleetRow['id']]
+            );
+        }
+    }
+
+    // ── 11. Battle Report in DB speichern ────────────────────────────────────
+    $winnerEnum = match($result['outcome']) {
+        'attacker_wins'      => 'attacker',
+        'mutual_destruction' => 'draw',
+        default              => 'defender',
+    };
+
+    // Angreifer-Array für result_json (ein Eintrag pro Flotte)
+    $attLossRate       = (float)($result['attacker']['loss_rate'] ?? 0);
+    $attackersForReport = [];
+    foreach ($result['per_attacker'] as $i => $perAtt) {
+        $fleetRow  = $fleetByIdx[$i];
+        $pid       = $fleetRow['player_id'];
+        $attPlayer = $playerByIdx[$i];
+        $attRace   = $attPlayer['race'] ?? 'eternal';
+        $c = $db->fetchOne(
+            "SELECT sec.number AS s, sys.system_number AS n FROM systems sys JOIN sectors sec ON sec.id=sys.sector_id WHERE sys.player_id=?",
+            [$pid]
+        );
+        $attackersForReport[] = [
+            'player_id'         => $pid,
+            'player_name'       => $attPlayer['player_name'],
+            'race'              => $attRace,
+            'coord'             => $c ? $c['s'].':'.$c['n'] : '?:?',
+            'fleet_before'      => $attackers[$i]['fleet'],
+            'losses'            => $perAtt['losses']    ?? [],
+            'survivors'         => $updatedFleetJson[$fleetRow['id']] ?? ($perAtt['survivors'] ?? []),
+            'blocked'           => $result['attacker']['blocked'] ?? [],
+            'aw'                => (float)($perAtt['aw']       ?? 0),
+            'total_hp'          => (float)($perAtt['total_hp'] ?? 0),
+            'loss_rate'         => $attLossRate,
+            'collectors_stolen' => $stolenByIdx[$i] ?? 0,
+        ];
+    }
+
+    $defCoord = $db->fetchOne(
+        "SELECT sec.number AS s, sys.system_number AS n FROM systems sys JOIN sectors sec ON sec.id=sys.sector_id WHERE sys.player_id=?",
+        [$targetId]
+    );
+
+    $reportJson = json_encode([
+        'outcome'   => $result['outcome'],
+        'attackers' => $attackersForReport,
+        'defender'  => [
+            'player_id'    => $targetId,
+            'player_name'  => $defPlayer['player_name'],
+            'race'         => $defRace,
+            'coord'        => $defCoord ? $defCoord['s'].':'.$defCoord['n'] : '?:?',
+            'groups'       => array_map(fn($g) => [
+                'race'         => $g['race'],
+                'player_id'    => $g['player_id'] ?? $targetId,
+                'player_name'  => $g['player_name'] ?? $defPlayer['player_name'],
+                'coord'        => $g['coord'] ?? null,
+                'fleet_before' => $g['fleet'],
+            ], $defGroups),
+            'fleet_before'  => $result['defender']['fleet_before'],
+            'tower_before'  => $result['defender']['towers_before'] ?? $defTowers,
+            'losses'        => $defLosses,
+            'tower_losses'  => $towerLosses,
+            'survivors'     => $result['defender']['survivors']      ?? [],
+            'tower_survived'=> $result['defender']['tower_survivors'] ?? [],
+            'blocked'       => $result['defender']['blocked']        ?? [],
+            'aw'            => ($result['defender']['aw'] ?? 0) + ($result['defender']['tower_aw'] ?? 0),
+            'total_hp'      => $result['defender']['total_hp']       ?? 0,
+            'loss_rate'     => $result['defender']['loss_rate']      ?? 0,
+            'shield_bonus'  => $result['defender']['shield_bonus']   ?? 0,
+            'recycled'      => $recycled,
+        ],
+        'collectors_stolen' => array_sum($stolenByIdx),
+        'techtree_snapshot' => array_map(fn($d) => [
+            'name'       => $d['name'],
+            'race_names' => $d['race_names'] ?? [],
+            'category'   => $d['category'],
+            'stats'      => $d['stats']      ?? [],
+            'race_stats' => $d['race_stats'] ?? [],
+        ], $techtree),
+    ]);
+
+    $firstFleet = $fleetByIdx[0] ?? [];
+    $reportId   = $db->insert('battle_reports', [
+        'attacker_id'       => $firstFleet['player_id'] ?? null,
+        'defender_id'       => $targetId,
+        'attacker_fleet_id' => $firstFleet['id']        ?? null,
+        'defender_fleet_id' => null,
+        'winner'            => $winnerEnum,
+        'collectors_stolen' => array_sum($stolenByIdx),
+        'result_json'       => $reportJson,
+        'happened_at'       => date('Y-m-d H:i:s'),
+    ]);
+
+    // ── 12. Systemnachrichten ────────────────────────────────────────────────
+    $outcomeText = match($result['outcome']) {
+        'attacker_wins'      => '⚔ Angreifer siegt',
+        'mutual_destruction' => '💀 Gegenseitige Vernichtung',
+        default              => '🛡 Verteidiger hält stand',
+    };
+    $attRate = round($attLossRate, 1);
+    $defRate = round(($result['defender']['loss_rate'] ?? 0), 1);
+    $msgBody = "battle_report:{$reportId}";
+
+    foreach ($attackers as $i => $att) {
+        sendSystemMessage($db, $att['player']['id'], 'Kampfbericht', $msgBody, 'combat');
+    }
+    sendSystemMessage($db, $targetId, 'Es hat ein Kampf stattgefunden', $msgBody, 'combat');
+    foreach ($allyFleetMap as $allyData) {
+        sendSystemMessage($db, $allyData['player_id'], 'Kampf – Verbündeter', $msgBody, 'combat');
+    }
+
+    $attNames = implode(', ', array_map(fn($a) => $a['player']['player_name'], $attackers));
+    echo "[KT]  Kampf [{$attNames}] vs {$defPlayer['player_name']}: {$outcomeText} (Att: {$attRate}%, Def: {$defRate}%) Report ID: {$reportId}\n";
+}
+
+// =============================================================================
+function checkVictory(\DieEwigen\Core\Database $db, array $server, \DieEwigen\Core\Database $portalDb): void
+{
+    $cfg = loadConfig($db, $server['id'] ?? 0, $portalDb);
+
+    $victoryMode = $cfg['victory_mode'] ?? 'points';
+    $victoryVal  = (int)($cfg['victory_value'] ?? 0);
+    if ($victoryVal <= 0) return;
+
+    if ($victoryMode === 'ticks') {
+        $totalWt = (int)($db->fetchValue("SELECT COUNT(*) FROM tick_log WHERE type='wt'") ?? 0);
+        if ($totalWt < $victoryVal) return;
+    }
+
+    // Führenden Spieler ermitteln
+    $leader = $db->fetchOne(
+        "SELECT p.id, p.points FROM players p ORDER BY p.points DESC LIMIT 1"
+    );
+    if (!$leader) return;
+
+    // Mindestpunkte für Erhabenen (0 = gleich wie Zielwert)
+    $thresholdPts = (int)($cfg['victory_erhabener_pts'] ?? 0);
+    if ($thresholdPts <= 0) $thresholdPts = $victoryVal;
+    if ($leader['points'] < $thresholdPts) {
+        echo "[KT]  Kein Erhabener – Führender hat zu wenig Punkte ({$leader['points']} < {$thresholdPts})\n";
+        return;
+    }
+
+    // Erhabener-Mechanik
+    $erhabenDuration = (int)($cfg['victory_erhabener_kts'] ?? 10);
+    $currentErhabener = $db->fetchOne(
+        "SELECT * FROM erhabener WHERE active=1"
+    );
+
+    if (!$currentErhabener || $currentErhabener['player_id'] !== $leader['id']) {
+        // Neuer Erhabener
+        $db->execute(
+            "INSERT INTO erhabener (player_id, wts_remaining, active, started_at)
+             VALUES (?,?,1,NOW())
+             ON DUPLICATE KEY UPDATE player_id=VALUES(player_id), wts_remaining=VALUES(wts_remaining), started_at=NOW()",
+            [$leader['id'], $erhabenDuration]
+        );
+        sendSystemMessage($db, $leader['id'], 'Der Erhabene',
+            "Du hast die Führung übernommen! Halte die Position für {$erhabenDuration} KT um die Runde zu gewinnen.");
+        echo "[KT]  Neuer Erhabener: Spieler {$leader['id']}\n";
+    } else {
+        // Dekrementieren
+        $db->execute(
+            "UPDATE erhabener SET wts_remaining = wts_remaining - 1 WHERE player_id=? AND active=1",
+            [$leader['id']]
+        );
+        $remaining = (int)($db->fetchValue(
+            "SELECT wts_remaining FROM erhabener WHERE player_id=? AND active=1", [$leader['id']]
+        ) ?? 0);
+
+        echo "[KT]  Erhabener Spieler {$leader['id']}: noch {$remaining} KT\n";
+
+        if ($remaining <= 0) {
+            // Rundenende!
+            $db->execute("UPDATE erhabener SET active=0 WHERE player_id=?", [$leader['id']]);
+            $portalDb->execute("UPDATE servers SET status='finished' WHERE id=?", [$server['id']]);
+            sendSystemMessage($db, $leader['id'], 'RUNDENENDE – SIEG!',
+                "Du hast die Runde gewonnen! Glückwunsch.");
+            echo "[KT]  RUNDENENDE: Spieler {$leader['id']} hat gewonnen!\n";
+        }
+    }
+}
+
+// =============================================================================
+function loadConfig(\DieEwigen\Core\Database $db, int $serverId, \DieEwigen\Core\Database $portalDb): array
+{
+    $rows = $portalDb->fetchAll(
+        "SELECT config_key, config_value FROM server_config WHERE server_id = ?",
+        [$serverId]
+    );
+    $defaults = require ROOT . '/config/server_defaults.php';
+    $cfg = $defaults;
+    foreach ($rows as $r) {
+        $cfg[$r['config_key']] = $r['config_value'];
+    }
+    return $cfg;
+}
+
+// =============================================================================
+// Rückreisezeit nach Kampf berechnen – identische Logik wie MilitaryController::sendFleet().
+// Sprungfeldbegrenzer-Modifier gelten nur beim Anflug, nicht beim Rückflug.
+function calcReturnTime(array $survivors, int $attSectorNum, int $defSectorNum, \DieEwigen\Core\Database $portalDb): int
+{
+    $secDiff = abs($attSectorNum - $defSectorNum);
+    $distCategory = match(true) {
+        $secDiff === 0  => 'near',
+        $secDiff <= 2   => 'adjacent',
+        default         => 'far',
+    };
+
+    // Ship-Stats aus Portal-DB laden (nur überlebende Typen)
+    $shipKeys = array_keys(array_filter($survivors, fn($q) => (int)$q > 0));
+    $shipStats = [];
+    if ($shipKeys) {
+        $ph   = implode(',', array_fill(0, count($shipKeys), '?'));
+        $rows = $portalDb->fetchAll(
+            "SELECT `key`, stats FROM techtree_items WHERE category='ships' AND `key` IN ($ph)",
+            $shipKeys
+        );
+        foreach ($rows as $r) {
+            $shipStats[$r['key']] = json_decode($r['stats'] ?? '{}', true) ?: [];
+        }
+    }
+
+    // Trägerkapazität: getragene Jäger zählen nicht für die Flottengeschwindigkeit
+    $carrierCap = 0;
+    foreach ($survivors as $skey => $qty) {
+        if ($qty <= 0) continue;
+        $cap = (int)($shipStats[$skey]['capacity'] ?? 0);
+        if ($cap > 0) $carrierCap += (int)$qty * $cap;
+    }
+    $carriedJ = min((int)($survivors['jaeger'] ?? 0), $carrierCap);
+
+    $defaultSpds = ['jaeger'=>2,'jagdboot'=>2,'zerstoerer'=>3,'kreuzer'=>3,'schlachtschiff'=>4,'bomber'=>3,'transmitterschiff'=>2,'traeger'=>4];
+    $baseSpeed = 0;
+    foreach ($survivors as $skey => $qty) {
+        if ($qty <= 0) continue;
+        if ($skey === 'jaeger' && $carriedJ >= $qty) continue; // vollständig getragen
+        $spd = (int)($shipStats[$skey]['speed'] ?? 0);
+        if ($spd === 0) $spd = $defaultSpds[$skey] ?? 3;
+        if ($spd > $baseSpeed) $baseSpeed = $spd;
+    }
+    if ($baseSpeed === 0) $baseSpeed = 2;
+
+    return match($distCategory) {
+        'near'     => $baseSpeed,
+        'adjacent' => $baseSpeed + 1,
+        default    => $baseSpeed + 2,
+    };
+}
+
+// =============================================================================
+// Sektorflotten-Tick:
+//  - ticks_remaining aller Sektorflotten dekrementieren
+//  - outbound bei 0: einfacher Kampf gegen Sektorraumschiffe des Ziels;
+//    Überlebende treten Rückreise an, totale Verluste werden gelöscht
+//  - returning bei 0: Schiffe in den Heimatsektor zurückbuchen
+function processSectorFleets(\DieEwigen\Core\Database $db): void
+{
+    // Tabelle existiert evtl. noch nicht auf alten Servern
+    try {
+        $db->execute(
+            "UPDATE sector_fleets SET ticks_remaining = ticks_remaining - 1
+             WHERE ticks_remaining > 0"
+        );
+        $arrived = $db->fetchAll("SELECT * FROM sector_fleets WHERE ticks_remaining <= 0");
+    } catch (\Throwable $e) {
+        return; // Migration noch nicht eingespielt
+    }
+    if (empty($arrived)) return;
+
+    foreach ($arrived as $f) {
+        $fid       = (int)$f['id'];
+        $originId  = (int)$f['origin_sector_id'];
+        $targetId  = (int)$f['target_sector_id'];
+        $atkQty    = (int)$f['quantity'];
+
+        if ($f['status'] === 'returning') {
+            // Schiffe in den Heimatsektor zurückbuchen
+            $db->execute(
+                "INSERT INTO sector_ships (sector_id, quantity) VALUES (?, ?)
+                 ON DUPLICATE KEY UPDATE quantity = quantity + VALUES(quantity)",
+                [$originId, $atkQty]
+            );
+            $db->execute("DELETE FROM sector_fleets WHERE id = ?", [$fid]);
+            notifySectorLeadership($db, $originId, 'Sektorflotte zurück',
+                "✓ {$atkQty} Sektorraumschiff(e) sind in den Heimatsektor zurückgekehrt.");
+            echo "[KT]  Sektorflotte #{$fid} zurück: +{$atkQty} → Sektor {$originId}\n";
+            continue;
+        }
+
+        // outbound → Kampf
+        $defQty = (int)($db->fetchValue("SELECT quantity FROM sector_ships WHERE sector_id = ?", [$targetId]) ?? 0);
+
+        // Einfacher Kampf: beide Seiten verlieren min(A, D).
+        // Bleibt Anzahl >0 → diese Seite gewinnt; beide 0 → Patt.
+        $losses    = min($atkQty, $defQty);
+        $atkSurv   = $atkQty - $losses;
+        $defSurv   = $defQty - $losses;
+
+        // Verteidiger-Verluste verbuchen
+        if ($losses > 0 && $defQty > 0) {
+            $db->execute(
+                "UPDATE sector_ships SET quantity = GREATEST(0, quantity - ?) WHERE sector_id = ?",
+                [$losses, $targetId]
+            );
+        }
+
+        $outcome = $atkSurv > 0 && $defSurv === 0
+            ? 'attacker_wins'
+            : ($defSurv > 0 && $atkSurv === 0 ? 'defender_wins' : 'draw');
+
+        $originNum = (int)($db->fetchValue("SELECT number FROM sectors WHERE id = ?", [$originId]) ?? 0);
+        $targetNum = (int)($db->fetchValue("SELECT number FROM sectors WHERE id = ?", [$targetId]) ?? 0);
+        $outcomeText = match($outcome) {
+            'attacker_wins'  => '⚔ Angreifer siegt',
+            'defender_wins'  => '🛡 Verteidiger hält stand',
+            default          => '⚖ Patt',
+        };
+        $body = "Sektorflotten-Kampf {$outcomeText}\n"
+              . "Angreifer (Sektor {$originNum}): {$atkQty} → {$atkSurv} Schiff(e)\n"
+              . "Verteidiger (Sektor {$targetNum}): {$defQty} → {$defSurv} Schiff(e)";
+
+        // Artefakte im Zielsektor erobern, wenn Angreifer komplett durchbricht
+        if ($outcome === 'attacker_wins') {
+            $captured = captureSectorArtifacts($db, $targetId, $originId);
+            if (!empty($captured)) {
+                $names = implode(', ', array_map(fn($a) => '»'.$a.'«', $captured));
+                $body .= "\nErbeutete Artefakte: {$names}";
+            }
+        }
+
+        notifySectorLeadership($db, $originId, 'Sektorflotten-Kampf',  $body);
+        notifySectorLeadership($db, $targetId, 'Sektorflotten-Kampf',  $body);
+
+        echo "[KT]  Sektorflotte #{$fid}: Sektor {$originNum}({$atkQty}) vs Sektor {$targetNum}({$defQty}) → {$outcome}\n";
+
+        if ($atkSurv > 0) {
+            // Überlebende treten Rückreise an
+            $tt = max(1, (int)$f['ticks_total']);
+            $db->execute(
+                "UPDATE sector_fleets
+                 SET quantity = ?, status = 'returning', ticks_remaining = ?
+                 WHERE id = ?",
+                [$atkSurv, $tt, $fid]
+            );
+        } else {
+            $db->execute("DELETE FROM sector_fleets WHERE id = ?", [$fid]);
+        }
+    }
+}
+
+// =============================================================================
+// Verschiebt alle Sektorartefakte vom Zielsektor in den Origin-Sektor.
+// Liefert die Liste der erbeuteten Artefakt-Namen zurück (für Kampfbericht).
+// Spieler in beiden Sektoren bekommen eine Systemnachricht.
+function captureSectorArtifacts(\DieEwigen\Core\Database $db, int $fromSector, int $toSector): array
+{
+    try {
+        $artifacts = $db->fetchAll(
+            "SELECT * FROM sector_artifacts WHERE sector_id = ?", [$fromSector]
+        );
+    } catch (\Throwable) {
+        return []; // Tabelle existiert evtl. noch nicht
+    }
+    if (empty($artifacts)) return [];
+
+    // Sektor 1 ist Startsektor und darf nie Träger eines Artefakts werden.
+    // Falls eine Sektor-1-Flotte gewänne, würde das Artefakt im Quellsektor bleiben.
+    $toNumber = (int)($db->fetchValue("SELECT number FROM sectors WHERE id = ?", [$toSector]) ?? 0);
+    if ($toNumber === 1) return [];
+
+    $portalDb = \DieEwigen\Core\Database::portal();
+    $names    = [];
+
+    foreach ($artifacts as $a) {
+        $name = (string)$portalDb->fetchValue(
+            "SELECT general_name FROM techtree_items WHERE category='sector_artifacts' AND `key` = ?",
+            [$a['artifact_key']]
+        );
+        if ($name === '') $name = $a['artifact_key'];
+        $names[] = $name;
+
+        $db->execute(
+            "UPDATE sector_artifacts SET sector_id = ?, ticks_in_sector = 0, last_jump_at = NOW() WHERE id = ?",
+            [$toSector, $a['id']]
+        );
+        // Spieler in beiden Sektoren informieren — pausierte/gelöschte überspringen
+        $msgFrom = "Das Artefakt »{$name}« wurde aus eurem Sektor entführt.";
+        $msgTo   = "Eure Sektorflotte hat das Artefakt »{$name}« erbeutet.";
+        $activeFilter = "vacation_started_at IS NULL
+                         AND (vacation_until IS NULL OR vacation_until < NOW())
+                         AND deletion_at IS NULL";
+        foreach ($db->fetchAll("SELECT id FROM players WHERE sector_id = ? AND {$activeFilter}", [$fromSector]) as $p) {
+            sendSystemMessage($db, (int)$p['id'], '✦ Artefakt verloren', $msgFrom, 'artifact');
+        }
+        foreach ($db->fetchAll("SELECT id FROM players WHERE sector_id = ? AND {$activeFilter}", [$toSector]) as $p) {
+            sendSystemMessage($db, (int)$p['id'], '✨ Artefakt erbeutet', $msgTo, 'artifact');
+        }
+        echo "[KT]  Artefakt '{$a['artifact_key']}' erobert: Sektor {$fromSector} → {$toSector}\n";
+    }
+
+    return $names;
+}
+
+// =============================================================================
+// Schickt eine Nachricht an SK und BK eines Sektors (falls gesetzt).
+// Hält dieselbe Person beide Ämter, wird die Meldung nur einmal zugestellt.
+function notifySectorLeadership(\DieEwigen\Core\Database $db, int $sectorId, string $subject, string $body): void
+{
+    $row = $db->fetchOne("SELECT commander_id, base_commander_id FROM sectors WHERE id = ?", [$sectorId]);
+    if (!$row) return;
+    $recipients = [];
+    foreach (['commander_id', 'base_commander_id'] as $key) {
+        $pid = (int)($row[$key] ?? 0);
+        if ($pid > 0) $recipients[$pid] = true;
+    }
+    foreach (array_keys($recipients) as $pid) {
+        sendSystemMessage($db, $pid, $subject, $body, 'sector');
+    }
+}
+
+// =============================================================================
+function sendSystemMessage(\DieEwigen\Core\Database $db, int $playerId, string $subject, string $body, string $type = 'system'): void
+{
+    $db->insert('messages', [
+        'player_id' => $playerId,
+        'type'      => $type,
+        'subject'   => $subject,
+        'body'      => $body,
+        'sent_at'   => date('Y-m-d H:i:s'),
+    ]);
+}

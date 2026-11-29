@@ -1,0 +1,809 @@
+<?php
+$pageTitle = 'Server bearbeiten';
+require ROOT . '/src/Views/partials/header.php';
+
+$val = fn(string $key, mixed $fallback = '') =>
+    htmlspecialchars((string)($config[$key] ?? $defaults[$key] ?? $fallback));
+
+$maxPlayers = (int)($config['sector_count'] ?? $defaults['sector_count'] ?? 5)
+            * (int)($config['systems_per_sector'] ?? $defaults['systems_per_sector'] ?? 100);
+
+// ─── Battleround-Variablen (für Tab "Battleround") ───────────────────────────
+$brActive   = !empty($server['battleround_active']);
+$brStartAt  = $server['battleround_start_at']   ?? null;
+$brEndAt    = $server['battleround_end_at']     ?? null;
+$nrStartAt  = $server['next_round_start_at']    ?? null;
+$autoHrs    = $server['auto_battleround_hours_after_end'] ?? null;
+$ticksOn    = (int)($server['ticks_enabled'] ?? 0) === 1;
+$toLocal    = fn(?string $dt) => $dt ? date('Y-m-d\TH:i', strtotime($dt)) : '';
+$fmt        = fn(?string $dt) => $dt ? date('d.m.Y H:i', strtotime($dt)) : '—';
+?>
+
+<style>
+.settings-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 1.5rem;
+}
+.settings-tabs button {
+    background: transparent;
+    border: none;
+    padding: 0.7rem 1.1rem;
+    color: var(--text-dim);
+    font-size: 0.88rem;
+    font-weight: 500;
+    cursor: pointer;
+    border-bottom: 2px solid transparent;
+    transition: color 0.15s, border-color 0.15s;
+    white-space: nowrap;
+}
+.settings-tabs button:hover { color: var(--text-primary); }
+.settings-tabs button.active {
+    color: var(--accent);
+    border-bottom-color: var(--accent);
+}
+.settings-tabs button.tab-battleround.active {
+    color: var(--gold);
+    border-bottom-color: var(--gold);
+}
+.tab-pane { display: none; }
+.tab-pane.active { display: block; }
+</style>
+
+<div class="container">
+
+    <div style="margin-bottom:1.5rem;">
+        <div style="display:flex; gap:0.75rem; margin-bottom:1rem;">
+            <a href="<?= url('/admin') ?>" class="btn btn-ghost btn-sm">← Zurück</a>
+            <a href="<?= url('/admin/server/'.$server['id'].'/players') ?>" class="btn btn-outline btn-sm">👥 Spieler verwalten</a>
+        </div>
+        <h1 class="page-title">Server bearbeiten: <?= htmlspecialchars($server['name']) ?></h1>
+        <p class="page-subtitle" style="margin-bottom:0;">
+            <span class="text-dim">Slug / DB:</span> <?= htmlspecialchars($server['slug']) ?>
+            &nbsp;·&nbsp;
+            <span class="text-dim">Datenbankname:</span> <?= htmlspecialchars($server['db_name']) ?>
+            &nbsp;·&nbsp;
+            <span class="text-dim">Kapazität:</span> <span class="text-accent"><?= number_format($maxPlayers) ?> Spieler</span>
+        </p>
+    </div>
+
+    <!-- ═══ TAB-NAVIGATION ══════════════════════════════════════════════════ -->
+    <div class="settings-tabs" id="settings-tabs">
+        <button type="button" data-tab="general"     class="active">Allgemein</button>
+        <button type="button" data-tab="economy">Wirtschaft</button>
+        <button type="button" data-tab="combat">Kampf &amp; Geheimdienst</button>
+        <button type="button" data-tab="rules">Spielregeln</button>
+        <button type="button" data-tab="battleround" class="tab-battleround">⚔ Battleround</button>
+    </div>
+
+    <?php if (!empty($error)): ?>
+        <div class="alert alert-error"><?= htmlspecialchars($error) ?></div>
+    <?php endif; ?>
+    <?php if (!empty($success)): ?>
+        <div class="alert alert-success"><?= htmlspecialchars($success) ?></div>
+    <?php endif; ?>
+
+    <form method="POST" action="<?= url('/admin/server/' . $server['id'] . '/edit') ?>">
+
+    <!-- ═══════════════════════════════════════════════════════════════════════
+         TAB: ALLGEMEIN
+         ═══════════════════════════════════════════════════════════════════════ -->
+    <div class="tab-pane active" data-tab-pane="general">
+
+        <!-- Basis -->
+        <div class="card" style="margin-bottom:1.25rem;">
+            <div class="card-title">Server-Informationen</div>
+            <div class="form-grid">
+                <div class="form-group">
+                    <label for="name">Servername</label>
+                    <input type="text" id="name" name="name"
+                           value="<?= htmlspecialchars($server['name']) ?>" required>
+                </div>
+                <div class="form-group">
+                    <label>Slug / Datenbankname (unveränderlich)</label>
+                    <input type="text" value="<?= htmlspecialchars($server['slug']) ?>" disabled>
+                </div>
+                <div class="form-group">
+                    <label for="galaxy_name">Universumsname</label>
+                    <input type="text" id="galaxy_name" name="galaxy_name"
+                           value="<?= htmlspecialchars($server['galaxy_name']) ?>">
+                </div>
+                <div class="form-group">
+                    <label for="type">Server-Typ</label>
+                    <select id="type" name="type">
+                        <option value="production" <?= $server['type'] === 'production' ? 'selected' : '' ?>>Produktiv (PROD)</option>
+                        <option value="dev"        <?= $server['type'] === 'dev'        ? 'selected' : '' ?>>Entwicklung (DEV) – resetbar</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="status">Status</label>
+                    <select id="status" name="status">
+                        <option value="active"      <?= $server['status'] === 'active'      ? 'selected' : '' ?>>Aktiv</option>
+                        <option value="maintenance" <?= $server['status'] === 'maintenance' ? 'selected' : '' ?>>Wartung</option>
+                        <option value="closed"      <?= $server['status'] === 'closed'      ? 'selected' : '' ?>>Geschlossen</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="registration">Registrierung</label>
+                    <select id="registration" name="registration">
+                        <option value="open"   <?= $server['registration'] === 'open'   ? 'selected' : '' ?>>Offen</option>
+                        <option value="invite" <?= $server['registration'] === 'invite' ? 'selected' : '' ?>>Nur Einladung</option>
+                        <option value="closed" <?= $server['registration'] === 'closed' ? 'selected' : '' ?>>Geschlossen</option>
+                    </select>
+                </div>
+                <div class="form-group" style="align-self:end;">
+                    <label class="form-check">
+                        <input type="checkbox" name="visible" value="1" <?= $server['visible'] ? 'checked' : '' ?>>
+                        Im Portal sichtbar
+                    </label>
+                </div>
+                <div class="form-group" style="align-self:end;">
+                    <label class="form-check">
+                        <input type="checkbox" name="ticks_enabled" value="1" <?= ($server['ticks_enabled'] ?? 1) ? 'checked' : '' ?>>
+                        Ticks aktiv (WT/KT laufen)
+                    </label>
+                </div>
+            </div>
+        </div>
+
+        <!-- Tick-System -->
+        <div class="card" style="margin-bottom:1.25rem;">
+            <div class="card-title">Tick-System</div>
+            <div class="alert alert-info" style="margin-bottom:1rem;">
+                <strong>WT</strong> – Kollektoren, Wandler, Bau, Forschung, Tronics &nbsp;·&nbsp;
+                <strong>KT</strong> – Flottenbewegungen, Kämpfe, Geheimdienstmissionen
+            </div>
+            <div class="form-grid">
+                <div class="form-group">
+                    <label>Wirtschaftstick-Intervall (Minuten)</label>
+                    <input type="number" name="cfg_wt_interval" value="<?= $val('wt_interval') ?>" min="1">
+                </div>
+                <div class="form-group">
+                    <label>Kampftick-Intervall (Minuten)</label>
+                    <input type="number" name="cfg_kt_interval" value="<?= $val('kt_interval') ?>" min="1">
+                </div>
+                <div class="form-group">
+                    <label>Geschwindigkeitsfaktor</label>
+                    <input type="number" name="cfg_speed_factor" value="<?= $val('speed_factor') ?>" min="0.1" max="100" step="0.1">
+                </div>
+            </div>
+        </div>
+
+        <!-- Sektor-Struktur -->
+        <div class="card" style="margin-bottom:1.25rem;">
+            <div class="card-title">Sektor-Struktur</div>
+            <div class="config-grid">
+                <div class="form-group">
+                    <label>Anzahl Spielsektoren</label>
+                    <input type="number" name="cfg_sector_count" value="<?= $val('sector_count') ?>" min="1" oninput="updateTotal()">
+                    <span class="form-hint">Sektor 1 (Startsektor) ist zusätzlich und wird nicht mitgezählt.</span>
+                </div>
+                <div class="form-group">
+                    <label>Systeme pro Sektor (Max.)</label>
+                    <input type="number" name="cfg_systems_per_sector" value="<?= $val('systems_per_sector') ?>" min="1" oninput="updateTotal()">
+                </div>
+                <div class="form-group">
+                    <label>Gesamtkapazität</label>
+                    <div id="total_players" style="background:var(--bg-deep);border:1px solid var(--border-bright);border-radius:var(--radius);padding:0.6rem 0.9rem;color:var(--accent);font-weight:600;">
+                        <?= number_format($maxPlayers) ?> Spieler
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label>Aufstiegspunkte</label>
+                    <input type="number" name="cfg_sector_promotion_points" value="<?= $val('sector_promotion_points') ?>" min="1">
+                </div>
+            </div>
+        </div>
+
+        <!-- Startressourcen -->
+        <div class="card" style="margin-bottom:1.25rem;">
+            <div class="card-title">Startressourcen</div>
+            <div class="config-grid">
+                <?php foreach ([
+                    'start_multiplex' => 'Multiplex',
+                    'start_dyharra'   => 'Dyharra',
+                    'start_iradium'   => 'Iradium',
+                    'start_eternium'  => 'Eternium',
+                ] as $key => $label): ?>
+                <div class="form-group">
+                    <label><?= $label ?></label>
+                    <input type="number" name="cfg_<?= $key ?>" value="<?= $val($key) ?>" min="0">
+                </div>
+                <?php endforeach; ?>
+            </div>
+        </div>
+
+    </div><!-- /tab general -->
+
+    <!-- ═══════════════════════════════════════════════════════════════════════
+         TAB: WIRTSCHAFT
+         ═══════════════════════════════════════════════════════════════════════ -->
+    <div class="tab-pane" data-tab-pane="economy">
+
+        <!-- Kollektoren -->
+        <div class="card" style="margin-bottom:1.25rem;">
+            <div class="card-title">Kollektoren &amp; Energie</div>
+            <div class="alert alert-info" style="margin-bottom:1rem;">
+                Energie fließt direkt Kollektor → Wandler. Kein Ressourcen-Lager für Energie.
+            </div>
+            <div class="config-grid">
+                <div class="form-group">
+                    <label>Basiskosten Multiplex</label>
+                    <input type="number" name="cfg_collector_base_cost_m" value="<?= $val('collector_base_cost_m') ?>" min="1">
+                </div>
+                <div class="form-group">
+                    <label>Basiskosten Dyharra</label>
+                    <input type="number" name="cfg_collector_base_cost_d" value="<?= $val('collector_base_cost_d') ?>" min="1">
+                </div>
+                <div class="form-group">
+                    <label>Preisexponent</label>
+                    <input type="number" name="cfg_collector_cost_exponent" value="<?= $val('collector_cost_exponent') ?>" min="1" max="2" step="0.01">
+                </div>
+                <div class="form-group">
+                    <label>Energie pro Kollektor/WT</label>
+                    <input type="number" name="cfg_collector_energy_per_wt" value="<?= $val('collector_energy_per_wt') ?>" min="1">
+                </div>
+                <div class="form-group">
+                    <label>Max. Kollektoren (0 = unbegrenzt)</label>
+                    <input type="number" name="cfg_collector_max" value="<?= $val('collector_max') ?>" min="0">
+                    <span class="form-hint">Max. baubare Kollektoren (geklaute zählen nicht)</span>
+                </div>
+                <div class="form-group">
+                    <label>Bauzeit Kollektor (WT)</label>
+                    <input type="number" name="cfg_collector_build_wt" value="<?= $val('collector_build_wt') ?>" min="1" max="100">
+                    <span class="form-hint">Wie viele Wirtschaftsticks ein Kollektor im Bau ist.</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Wandler -->
+        <div class="card" style="margin-bottom:1.25rem;">
+            <div class="card-title">Wandler – Energiekosten pro Ressource</div>
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:0 2rem;">
+                <div>
+                    <div class="form-section-title" style="margin-bottom:0.75rem;">Standard-Wandler</div>
+                    <div class="config-grid">
+                        <?php foreach ([
+                            'converter_ratio_multiplex' => '→ 1 Multiplex',
+                            'converter_ratio_dyharra'   => '→ 1 Dyharra',
+                            'converter_ratio_iradium'   => '→ 1 Iradium',
+                            'converter_ratio_eternium'  => '→ 1 Eternium',
+                        ] as $key => $label): ?>
+                        <div class="form-group">
+                            <label><?= $label ?></label>
+                            <input type="number" name="cfg_<?= $key ?>" value="<?= $val($key) ?>" min="1" step="0.5">
+                        </div>
+                        <?php endforeach; ?>
+                    </div>
+                </div>
+                <div>
+                    <div class="form-section-title" style="margin-bottom:0.75rem;">Erweiterter Wandler</div>
+                    <div class="config-grid">
+                        <?php foreach ([
+                            'converter_adv_ratio_multiplex' => '→ 1 Multiplex',
+                            'converter_adv_ratio_dyharra'   => '→ 1 Dyharra',
+                            'converter_adv_ratio_iradium'   => '→ 1 Iradium',
+                            'converter_adv_ratio_eternium'  => '→ 1 Eternium',
+                        ] as $key => $label): ?>
+                        <div class="form-group">
+                            <label><?= $label ?></label>
+                            <input type="number" name="cfg_<?= $key ?>" value="<?= $val($key) ?>" min="1" step="0.5">
+                        </div>
+                        <?php endforeach; ?>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Grundertrag & Handel -->
+        <div class="card" style="margin-bottom:1.25rem;">
+            <div class="card-title">Grundertrag &amp; Handel</div>
+
+            <div style="font-size:0.72rem; color:var(--text-muted); margin-bottom:0.5rem;">Grundertrag pro WT (unabhängig von Gebäuden)</div>
+            <div class="config-grid" style="margin-bottom:1rem;">
+                <div class="form-group">
+                    <label>Multiplex / WT</label>
+                    <input type="number" name="cfg_base_income_multiplex" value="<?= $val('base_income_multiplex') ?>" min="0">
+                </div>
+                <div class="form-group">
+                    <label>Dyharra / WT</label>
+                    <input type="number" name="cfg_base_income_dyharra" value="<?= $val('base_income_dyharra') ?>" min="0">
+                </div>
+                <div class="form-group">
+                    <label>Iradium / WT</label>
+                    <input type="number" name="cfg_base_income_iradium" value="<?= $val('base_income_iradium') ?>" min="0">
+                </div>
+                <div class="form-group">
+                    <label>Eternium / WT</label>
+                    <input type="number" name="cfg_base_income_eternium" value="<?= $val('base_income_eternium') ?>" min="0">
+                </div>
+            </div>
+
+            <div style="font-size:0.72rem; color:var(--text-muted); margin-bottom:0.5rem; padding-top:0.5rem; border-top:1px solid var(--border);">Bonus mit Planetarer Börse gebaut</div>
+            <div class="config-grid" style="margin-bottom:1rem;">
+                <div class="form-group">
+                    <label>Multiplex / WT</label>
+                    <input type="number" name="cfg_trade_bonus_boerse_multiplex" value="<?= $val('trade_bonus_boerse_multiplex') ?>" min="0">
+                </div>
+                <div class="form-group">
+                    <label>Dyharra / WT</label>
+                    <input type="number" name="cfg_trade_bonus_boerse_dyharra" value="<?= $val('trade_bonus_boerse_dyharra') ?>" min="0">
+                </div>
+                <div class="form-group">
+                    <label>Iradium / WT</label>
+                    <input type="number" name="cfg_trade_bonus_boerse_iradium" value="<?= $val('trade_bonus_boerse_iradium') ?>" min="0">
+                </div>
+                <div class="form-group">
+                    <label>Eternium / WT</label>
+                    <input type="number" name="cfg_trade_bonus_boerse_eternium" value="<?= $val('trade_bonus_boerse_eternium') ?>" min="0">
+                </div>
+            </div>
+
+            <div style="font-size:0.72rem; color:var(--text-muted); margin-bottom:0.5rem; padding-top:0.5rem; border-top:1px solid var(--border);">Bonus mit Weltraumhandelsgilde gebaut (überschreibt Börse-Bonus)</div>
+            <div class="config-grid">
+                <div class="form-group">
+                    <label>Multiplex / WT</label>
+                    <input type="number" name="cfg_trade_bonus_gilde_multiplex" value="<?= $val('trade_bonus_gilde_multiplex') ?>" min="0">
+                </div>
+                <div class="form-group">
+                    <label>Dyharra / WT</label>
+                    <input type="number" name="cfg_trade_bonus_gilde_dyharra" value="<?= $val('trade_bonus_gilde_dyharra') ?>" min="0">
+                </div>
+                <div class="form-group">
+                    <label>Iradium / WT</label>
+                    <input type="number" name="cfg_trade_bonus_gilde_iradium" value="<?= $val('trade_bonus_gilde_iradium') ?>" min="0">
+                </div>
+                <div class="form-group">
+                    <label>Eternium / WT</label>
+                    <input type="number" name="cfg_trade_bonus_gilde_eternium" value="<?= $val('trade_bonus_gilde_eternium') ?>" min="0">
+                </div>
+            </div>
+        </div>
+
+        <!-- Zufallsgeschenke -->
+        <div class="card" style="margin-bottom:1.25rem;">
+            <div class="card-title">Zufallsgeschenke pro Spieler pro WT</div>
+            <p style="margin:-0.5rem 0 1rem 0; color:var(--text-dim); font-size:0.9rem;">
+                Drei unabhängige Würfe pro Spieler pro WT. Tronic-Menge skaliert log10(WT+10)·2.3 — bei Rundenalter 30k+ wird die Obergrenze 10 erreicht.
+            </p>
+            <div class="config-grid">
+                <div class="form-group">
+                    <label>Tronic-Chance (0–1)</label>
+                    <input type="number" name="cfg_tronic_chance" value="<?= $val('tronic_chance') ?>" min="0" max="1" step="0.01">
+                </div>
+                <div class="form-group">
+                    <label>Tronic Minimum</label>
+                    <input type="number" name="cfg_tronic_min" value="<?= $val('tronic_min') ?>" min="1">
+                </div>
+                <div class="form-group">
+                    <label>Tronic Max (Anzeige)</label>
+                    <input type="number" name="cfg_tronic_max" value="<?= $val('tronic_max') ?>" min="1">
+                </div>
+
+                <div class="form-group">
+                    <label>Kollektor-Chance (0–1)</label>
+                    <input type="number" name="cfg_gift_collector_chance" value="<?= $val('gift_collector_chance') ?>" min="0" max="1" step="0.001">
+                </div>
+                <div class="form-group">
+                    <label>Kollektor Minimum</label>
+                    <input type="number" name="cfg_gift_collector_min" value="<?= $val('gift_collector_min') ?>" min="1">
+                </div>
+                <div class="form-group">
+                    <label>Kollektor Maximum</label>
+                    <input type="number" name="cfg_gift_collector_max" value="<?= $val('gift_collector_max') ?>" min="1">
+                </div>
+
+                <div class="form-group">
+                    <label>Agent-Chance (0–1)</label>
+                    <input type="number" name="cfg_gift_agent_chance" value="<?= $val('gift_agent_chance') ?>" min="0" max="1" step="0.001">
+                </div>
+                <div class="form-group">
+                    <label>Agent Minimum</label>
+                    <input type="number" name="cfg_gift_agent_min" value="<?= $val('gift_agent_min') ?>" min="1">
+                </div>
+                <div class="form-group">
+                    <label>Agent Maximum</label>
+                    <input type="number" name="cfg_gift_agent_max" value="<?= $val('gift_agent_max') ?>" min="1">
+                </div>
+            </div>
+        </div>
+
+        <!-- Sektorartefakte -->
+        <div class="card" style="margin-bottom:1.25rem;">
+            <div class="card-title">Sektorartefakte</div>
+            <p style="margin:-0.5rem 0 1rem 0; color:var(--text-dim); font-size:0.9rem;">
+                Wandern ab dem Mindest-Rundenalter zwischen Sektoren. Nach Mindestaufenthalt steigt die Sprungchance pro Tick. Effekte (Bonus-Ressource, Kollektor-Output, Kollektor-Spawn) stehen pro Artefakt im Techtree.
+            </p>
+            <div class="config-grid">
+                <div class="form-group">
+                    <label>Aktiviert (0/1)</label>
+                    <input type="number" name="cfg_artifact_enabled" value="<?= $val('artifact_enabled') ?>" min="0" max="1">
+                </div>
+                <div class="form-group">
+                    <label>Mindest-Rundenalter (WT)</label>
+                    <input type="number" name="cfg_artifact_min_round_age" value="<?= $val('artifact_min_round_age') ?>" min="0">
+                </div>
+                <div class="form-group">
+                    <label>Mindestaufenthalt (Ticks)</label>
+                    <input type="number" name="cfg_artifact_min_ticks_in_sector" value="<?= $val('artifact_min_ticks_in_sector') ?>" min="1">
+                </div>
+                <div class="form-group">
+                    <label>Sprung-Chance pro Tick (0–1)</label>
+                    <input type="number" name="cfg_artifact_jump_chance_per_tick" value="<?= $val('artifact_jump_chance_per_tick') ?>" min="0" max="1" step="0.01">
+                </div>
+            </div>
+        </div>
+
+    </div><!-- /tab economy -->
+
+    <!-- ═══════════════════════════════════════════════════════════════════════
+         TAB: KAMPF & GEHEIMDIENST
+         ═══════════════════════════════════════════════════════════════════════ -->
+    <div class="tab-pane" data-tab-pane="combat">
+
+        <!-- Geheimdienst -->
+        <div class="card" style="margin-bottom:1.25rem;">
+            <div class="card-title">Geheimdienst</div>
+
+            <div style="font-size:0.72rem; color:var(--text-muted); margin-bottom:1rem; padding:0.5rem 0.75rem; background:var(--bg-mid); border-radius:var(--radius);">
+                Kosten und Bauzeit für Sonden und Agenten werden im <a href="<?= url('/admin/techtree?category=intel') ?>" style="color:var(--accent);">Techtree-Editor (Geheimdienst)</a> gepflegt.
+                Die Entdeckungschance einer Sonde ergibt sich aus den Scanner-Gebäuden des Ziels:
+                Weltraumscanner&nbsp;15&nbsp;%, Tachyonscanner&nbsp;30&nbsp;%, Neutronenscanner&nbsp;45&nbsp;%.
+            </div>
+
+            <div style="font-size:0.72rem; color:var(--text-muted); margin-bottom:0.5rem;">Agenten – Erfolg &amp; Verlust</div>
+            <div style="font-size:0.72rem; color:var(--accent); margin-bottom:0.5rem;">Erfolgschance gilt wenn eigene Agenten &gt; Ziel-Agenten. Umkehrwert (1 – Erfolgschance) gilt wenn unterlegen.</div>
+            <div class="config-grid">
+                <div class="form-group"><label>Erfolgschance (0–1)</label><input type="number" name="cfg_agent_success_max" value="<?= $val('agent_success_max') ?>" min="0" max="1" step="0.01"><span class="form-hint">z.B. 0.90 = 90% / 10% unterlegen</span></div>
+                <div class="form-group"><label>Verlust bei Misserfolg (0–1)</label><input type="number" name="cfg_agent_loss_on_fail" value="<?= $val('agent_loss_on_fail') ?>" min="0" max="1" step="0.01"><span class="form-hint">Anteil der eingesetzten Agenten</span></div>
+                <div class="form-group"><label>Konvertierungsrate (0–1)</label><input type="number" name="cfg_agent_convert_rate" value="<?= $val('agent_convert_rate') ?>" min="0" max="1" step="0.01"><span class="form-hint">Anteil gefangener Agenten die überlaufen</span></div>
+            </div>
+        </div>
+
+        <!-- Kampf -->
+        <div class="card" style="margin-bottom:1.25rem;">
+            <div class="card-title">Kampf</div>
+            <div class="config-grid">
+                <div class="form-group">
+                    <label>Verteidigungsbonus (%)</label>
+                    <input type="number" name="cfg_defense_bonus" value="<?= $val('defense_bonus') ?>" min="0" max="100">
+                    <span class="form-hint">HP-Bonus für stationierte Flotten (z.B. 20 = +20% HP)</span>
+                </div>
+                <div class="form-group">
+                    <label>Max. Kollektoren stehlen (%)</label>
+                    <input type="number" name="cfg_collector_steal_pct" value="<?= $val('collector_steal_pct') ?>" min="0" max="100">
+                    <span class="form-hint">Maximal % der Kollektoren die gestohlen werden können (1 Transmitter pro Kollektor)</span>
+                </div>
+                <div class="form-group">
+                    <label>Angriffs-Punktelimit</label>
+                    <input type="number" name="cfg_attack_point_limit" value="<?= $val('attack_point_limit') ?>" min="0" max="1" step="0.05">
+                    <span class="form-hint">Ziel muss mind. X × eigene Punkte haben (0.4 = 40 % – schützt schwächere Spieler)</span>
+                </div>
+            </div>
+
+            <!-- Wirkungsgrad – nur noch die globale Freigrenze.
+                 Die Support-Werte (trägt/braucht) pro Großschiff stehen jetzt
+                 rassenspezifisch im Techtree (techtree_items.race_stats.support_carries/needs). -->
+            <div style="font-size:0.72rem; color:var(--text-muted); margin:1rem 0 0.5rem; text-transform:uppercase; letter-spacing:0.04em; border-top:1px solid var(--border); padding-top:0.75rem;">
+                Wirkungsgrad – Freigrenze
+            </div>
+            <div class="config-grid">
+                <div class="form-group">
+                    <label>Freigrenze Kleinschiffe</label>
+                    <input type="number" name="cfg_wg_uanz" value="<?= $val('wg_uanz', 500) ?>" min="0" max="9999">
+                    <span class="form-hint">Bis zu dieser Anzahl Kleinschiffe (Jäger/Jagdboot/Bomber) ist kein Support nötig</span>
+                </div>
+            </div>
+            <p style="font-size:0.72rem; color:var(--text-muted); margin:0.75rem 0 0;">
+                <strong>Support pro Großschiff:</strong> wird im
+                <a href="<?= url('/admin/techtree') ?>" style="color:var(--accent);">Techtree-Editor</a>
+                pro Schiff und Rasse gepflegt (Feld „Kampf-Support: trägt X / braucht X" im Schiffs-Edit).
+            </p>
+        </div>
+
+    </div><!-- /tab combat -->
+
+    <!-- ═══════════════════════════════════════════════════════════════════════
+         TAB: SPIELREGELN
+         ═══════════════════════════════════════════════════════════════════════ -->
+    <div class="tab-pane" data-tab-pane="rules">
+
+        <!-- NPCs -->
+        <div class="card" style="margin-bottom:1.25rem;">
+            <div class="card-title">NPCs (Bot-Spieler)</div>
+            <div class="config-grid">
+                <div class="form-group" style="grid-column:span 2;">
+                    <label>NPCs aktivieren</label>
+                    <div style="display:flex; gap:1.5rem; margin-top:0.3rem;">
+                        <label style="display:flex; align-items:center; gap:0.4rem; cursor:pointer;">
+                            <input type="radio" name="cfg_npc_enabled" value="1"
+                                   <?= $val('npc_enabled') == '1' ? 'checked' : '' ?>>
+                            Aktiviert
+                        </label>
+                        <label style="display:flex; align-items:center; gap:0.4rem; cursor:pointer;">
+                            <input type="radio" name="cfg_npc_enabled" value="0"
+                                   <?= $val('npc_enabled') != '1' ? 'checked' : '' ?>>
+                            Deaktiviert
+                        </label>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label>Anzahl NPCs</label>
+                    <input type="number" name="cfg_npc_count" value="<?= $val('npc_count') ?>" min="1" max="500">
+                    <span class="form-hint">Zählen zur Gesamtkapazität des Servers</span>
+                </div>
+                <div class="form-group">
+                    <label>Verhalten</label>
+                    <select name="cfg_npc_aggression">
+                        <option value="0" <?= $val('npc_aggression') == '0' ? 'selected' : '' ?>>Passiv (nur bauen &amp; forschen)</option>
+                        <option value="1" <?= $val('npc_aggression') == '1' ? 'selected' : '' ?>>Aktiv (auch angreifen)</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+
+        <!-- Siegbedingung -->
+        <div class="card" style="margin-bottom:1.25rem;">
+            <div class="card-title">Siegbedingung</div>
+            <div class="config-grid" style="margin-bottom:1rem;">
+                <div class="form-group" style="grid-column:span 2;">
+                    <label>Modus</label>
+                    <div style="display:flex; gap:1.5rem; margin-top:0.3rem;">
+                        <label style="display:flex; align-items:center; gap:0.4rem; cursor:pointer;">
+                            <input type="radio" name="cfg_victory_mode" value="points"
+                                   <?= $val('victory_mode') === 'points' ? 'checked' : '' ?>>
+                            Punktegrenze erreicht
+                        </label>
+                        <label style="display:flex; align-items:center; gap:0.4rem; cursor:pointer;">
+                            <input type="radio" name="cfg_victory_mode" value="ticks"
+                                   <?= $val('victory_mode') === 'ticks' ? 'checked' : '' ?>>
+                            Anzahl Wirtschaftsticks gespielt
+                        </label>
+                    </div>
+                    <span class="form-hint">Wenn das Ziel erreicht wird, beginnt der "Erhabenen"-Kampf.</span>
+                </div>
+                <div class="form-group">
+                    <label>Zielwert (Punkte oder WT-Anzahl)</label>
+                    <input type="number" name="cfg_victory_value" value="<?= $val('victory_value') ?>" min="0">
+                    <span class="form-hint">0 = Siegbedingung deaktiviert</span>
+                </div>
+                <div class="form-group">
+                    <label>Mindestpunkte "Der Erhabene"</label>
+                    <input type="number" name="cfg_victory_erhabener_pts" value="<?= $val('victory_erhabener_pts') ?>" min="0">
+                    <span class="form-hint">0 = gleich wie Zielwert</span>
+                </div>
+                <div class="form-group">
+                    <label>Haltedauer (KT)</label>
+                    <input type="number" name="cfg_victory_erhabener_kts" value="<?= $val('victory_erhabener_kts') ?>" min="1">
+                    <span class="form-hint">KT die der Erhabene ununterbrochen Führung halten muss</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Punkte -->
+        <div class="card" style="margin-bottom:1.25rem;">
+            <div class="card-title">Punktesystem</div>
+            <div class="config-grid">
+                <div class="form-group">
+                    <label>Punkte pro Kollektor</label>
+                    <input type="number" name="cfg_points_per_collector" value="<?= $val('points_per_collector') ?>" min="0">
+                </div>
+                <div class="form-group">
+                    <label>Agenten-Cap für Punkte</label>
+                    <input type="number" name="cfg_points_agent_cap" value="<?= $val('points_agent_cap') ?>" min="0">
+                    <span class="form-hint">Agenten geben Punkte nur bis zu dieser Anzahl.</span>
+                </div>
+                <div class="form-group">
+                    <label>Punkte pro Agent (bis Cap)</label>
+                    <input type="number" name="cfg_points_per_agent" value="<?= $val('points_per_agent') ?>" min="0">
+                </div>
+            </div>
+        </div>
+
+    </div><!-- /tab rules -->
+
+        <!-- Save-Leiste: gilt für alle Form-Tabs, ausgeblendet im Battleround-Tab -->
+        <div id="form-save-bar" style="display:flex; gap:1rem; justify-content:flex-end; margin-top:0.5rem;">
+            <a href="<?= url('/admin') ?>" class="btn btn-ghost">Abbrechen</a>
+            <button type="submit" class="btn btn-primary btn-lg">Änderungen speichern</button>
+        </div>
+
+    </form>
+
+    <!-- ═══════════════════════════════════════════════════════════════════════
+         TAB: BATTLEROUND (eigene Forms, außerhalb des Save-Forms)
+         ═══════════════════════════════════════════════════════════════════════ -->
+    <div class="tab-pane" data-tab-pane="battleround">
+
+    <div class="card" style="margin-top:0; border-color:#7a5a10;">
+        <div class="card-title" style="color:var(--gold);">⚔ Battleround &amp; Rundenreset</div>
+
+        <!-- Status -->
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:0.75rem; margin-bottom:1.25rem; padding:0.75rem; background:var(--bg-mid); border-radius:var(--radius); font-size:0.8rem;">
+            <div>
+                <div style="font-size:0.68rem; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.06em;">Status</div>
+                <div style="font-weight:600; color:<?= $brActive ? 'var(--gold)' : 'var(--text-dim)' ?>;">
+                    <?= $brActive ? '⚔ Battleround aktiv' : ($ticksOn ? 'Normale Runde läuft' : 'Ticks gestoppt') ?>
+                </div>
+            </div>
+            <div>
+                <div style="font-size:0.68rem; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.06em;">Geplanter Start</div>
+                <div><?= $fmt($brStartAt) ?></div>
+            </div>
+            <div>
+                <div style="font-size:0.68rem; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.06em;">Geplantes Ende + Reset</div>
+                <div><?= $fmt($brEndAt) ?></div>
+            </div>
+            <div>
+                <div style="font-size:0.68rem; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.06em;">Neue Runde startet</div>
+                <div><?= $fmt($nrStartAt) ?></div>
+            </div>
+            <div>
+                <div style="font-size:0.68rem; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.06em;">Auto nach Rundenende</div>
+                <div><?= $autoHrs ? "+{$autoHrs} h" : '—' ?></div>
+            </div>
+        </div>
+
+        <!-- Battleround sofort starten -->
+        <div style="margin-bottom:1.5rem;">
+            <h3 style="font-size:0.9rem; color:var(--gold); margin:0 0 0.6rem;">Battleround sofort starten</h3>
+            <p style="font-size:0.78rem; color:var(--text-muted); margin-bottom:0.75rem;">
+                Schaltet alle Gebäude (außer Sektorgebäude) und Forschungen für jeden berechtigten Spieler frei.
+                Vergibt die unten eingetragenen Ressourcen + Kollektoren. Holt alle Flotten nach Hause.
+                Spieler im <strong>Löschmodus</strong> werden ignoriert; <strong>Urlaubsmodus</strong> wird einbezogen.
+                Battleround läuft ohne Punkt-/WT-Limit weiter, bis sie manuell oder per Zeitplan beendet wird.
+            </p>
+            <p style="font-size:0.72rem; color:var(--text-muted); margin-bottom:0.5rem;">
+                Eingegebene Werte werden gespeichert und beim nächsten Auto-Trigger durch den Cron erneut verwendet.
+            </p>
+            <form method="POST" action="<?= url('/admin/server/'.$server['id'].'/battleround/start') ?>"
+                  onsubmit="return confirm('Battleround jetzt starten? Alle berechtigten Spieler bekommen Vollausbau + Ressourcen.');">
+                <div class="config-grid" style="margin-bottom:0.75rem;">
+                    <div class="form-group"><label>Multiplex / Spieler</label><input type="number" name="multiplex"   value="<?= $val('battleround_multiplex')  ?>" min="0"></div>
+                    <div class="form-group"><label>Dyharra / Spieler</label><input  type="number" name="dyharra"     value="<?= $val('battleround_dyharra')    ?>" min="0"></div>
+                    <div class="form-group"><label>Iradium / Spieler</label><input  type="number" name="iradium"     value="<?= $val('battleround_iradium')    ?>" min="0"></div>
+                    <div class="form-group"><label>Eternium / Spieler</label><input type="number" name="eternium"    value="<?= $val('battleround_eternium')   ?>" min="0"></div>
+                    <div class="form-group"><label>Tronic / Spieler</label><input   type="number" name="tronic"      value="<?= $val('battleround_tronic')     ?>" min="0"></div>
+                    <div class="form-group"><label>Kollektoren / Spieler</label><input type="number" name="collectors" value="<?= $val('battleround_collectors') ?>" min="0"></div>
+                </div>
+                <div style="display:flex; gap:1.25rem; flex-wrap:wrap; margin-bottom:0.75rem;">
+                    <label class="form-check" style="display:flex; align-items:center; gap:0.4rem; font-size:0.82rem;">
+                        <input type="checkbox" name="include_npc" value="1" <?= (int)($config['battleround_include_npc'] ?? $defaults['battleround_include_npc'] ?? 0) === 1 ? 'checked' : '' ?>> NPCs einbeziehen
+                    </label>
+                    <label class="form-check" style="display:flex; align-items:center; gap:0.4rem; font-size:0.82rem;">
+                        <input type="checkbox" name="include_sector1" value="1" <?= (int)($config['battleround_include_sector1'] ?? $defaults['battleround_include_sector1'] ?? 0) === 1 ? 'checked' : '' ?>> Spieler in Sektor 1 einbeziehen
+                    </label>
+                </div>
+                <button type="submit" class="btn btn-primary">⚔ Battleround starten</button>
+            </form>
+        </div>
+
+        <!-- Zeitplan -->
+        <div style="margin-bottom:1.5rem; padding-top:1rem; border-top:1px solid var(--border);">
+            <h3 style="font-size:0.9rem; color:var(--accent); margin:0 0 0.6rem;">Zeitplan</h3>
+            <p style="font-size:0.78rem; color:var(--text-muted); margin-bottom:0.75rem;">
+                Cron prüft jede Minute: bei Erreichen von <em>Battleround-Ende</em> wird automatisch ein Rundenreset durchgeführt.
+                Bei <em>Neue Runde startet</em> werden die Ticks wieder aktiviert (muss min. 1 h nach dem Reset liegen).
+                Auto-After-Hours startet eine Battleround N Stunden nachdem ein Spieler die normale Runde gewonnen hat.
+            </p>
+            <form method="POST" action="<?= url('/admin/server/'.$server['id'].'/battleround/schedule') ?>">
+                <div class="config-grid" style="margin-bottom:0.75rem;">
+                    <div class="form-group">
+                        <label>Battleround-Ende (Auto-Reset)</label>
+                        <input type="datetime-local" name="battleround_end_at" value="<?= $toLocal($brEndAt) ?>">
+                    </div>
+                    <div class="form-group">
+                        <label>Neue Runde startet</label>
+                        <input type="datetime-local" name="next_round_start_at" value="<?= $toLocal($nrStartAt) ?>">
+                        <span class="form-hint">Min. 1 h nach Battleround-Ende.</span>
+                    </div>
+                    <div class="form-group">
+                        <label>Auto-Battleround N Stunden nach Rundenende</label>
+                        <input type="number" name="auto_battleround_hours_after_end" value="<?= htmlspecialchars((string)($autoHrs ?? '')) ?>" min="0" placeholder="leer = aus">
+                    </div>
+                </div>
+                <div style="display:flex; gap:0.75rem;">
+                    <button type="submit" class="btn btn-outline">Zeitplan speichern</button>
+                    <button type="submit" formaction="<?= url('/admin/server/'.$server['id'].'/battleround/cancel') ?>"
+                            class="btn btn-ghost"
+                            onclick="return confirm('Alle geplanten Aktionen abbrechen?');">
+                        Geplante Aktionen abbrechen
+                    </button>
+                </div>
+            </form>
+        </div>
+
+        <!-- Neue Runde sofort starten -->
+        <div style="margin-bottom:1.5rem; padding-top:1rem; border-top:1px solid var(--border);">
+            <h3 style="font-size:0.9rem; color:var(--neon-green); margin:0 0 0.6rem;">Neue Runde sofort starten</h3>
+            <p style="font-size:0.78rem; color:var(--text-muted); margin-bottom:0.75rem;">
+                Aktiviert die Ticks (KT/WT/NPC). Voraussetzung: vorher Rundenreset durchgeführt.
+                Setzt geplante Aktionen nicht zurück.
+            </p>
+            <form method="POST" action="<?= url('/admin/server/'.$server['id'].'/round/start') ?>"
+                  onsubmit="return confirm('Ticks sofort starten?');">
+                <button type="submit" class="btn btn-outline" <?= $ticksOn && !$brActive ? 'disabled' : '' ?>>
+                    ▶ Neue Runde starten (Ticks an)
+                </button>
+                <?php if ($ticksOn && !$brActive): ?>
+                <span style="font-size:0.75rem; color:var(--text-muted); margin-left:0.5rem;">Ticks laufen bereits</span>
+                <?php endif; ?>
+            </form>
+        </div>
+
+        <!-- Rundenreset NOW (gefährlich) -->
+        <div style="padding-top:1rem; border-top:1px solid #7a1f1f;">
+            <h3 style="font-size:0.9rem; color:#f87171; margin:0 0 0.6rem;">⚠ Rundenreset jetzt durchführen</h3>
+            <p style="font-size:0.78rem; color:var(--text-muted); margin-bottom:0.75rem;">
+                Löscht <strong>alle</strong> Gebäude, Forschungen, Schiffe, Sonden, Agenten, Kollektoren, Allianzen,
+                Hyperfunk- und Systemnachrichten, Sektordaten, Bauaufträge und Flotten.
+                Spieler-Accounts bleiben erhalten und werden auf Startwerte zurückgesetzt (Punkte 0, Rang Omega).
+                Setzt <code>ticks_enabled = 0</code> (manuell oder per Zeitplan wieder aktivieren).
+            </p>
+            <p style="font-size:0.78rem; color:#f87171; margin-bottom:0.75rem;">
+                Zur Bestätigung den Server-Slug <code style="color:#f87171;"><?= htmlspecialchars($server['slug']) ?></code> exakt eintippen:
+            </p>
+            <form method="POST" action="<?= url('/admin/server/'.$server['id'].'/round/reset') ?>"
+                  onsubmit="return confirm('LETZTE WARNUNG — Rundenreset ist UNWIDERRUFLICH. Wirklich ausführen?');">
+                <div style="display:flex; gap:0.5rem; align-items:flex-start; max-width:520px;">
+                    <input type="text" name="confirm_slug"
+                           placeholder="Server-Slug eintippen…" autocomplete="off"
+                           style="flex:1; border-color:#7a1f1f;">
+                    <button type="submit" class="btn btn-outline" style="border-color:#7a1f1f; color:#f87171;">
+                        Rundenreset ausführen
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    </div><!-- /tab battleround -->
+
+</div>
+
+<script>
+function updateTotal() {
+    const s = parseInt(document.querySelector('[name="cfg_sector_count"]').value) || 0;
+    const p = parseInt(document.querySelector('[name="cfg_systems_per_sector"]').value) || 0;
+    document.getElementById('total_players').textContent = (s * p).toLocaleString('de') + ' Spieler';
+}
+
+// ─── Tab-Navigation ───────────────────────────────────────────────────────────
+(function() {
+    const nav    = document.getElementById('settings-tabs');
+    const panes  = document.querySelectorAll('[data-tab-pane]');
+    const saveBar= document.getElementById('form-save-bar');
+    const STORAGE_KEY = 'serverAdminTab:<?= (int)$server['id'] ?>';
+
+    function activate(tab) {
+        nav.querySelectorAll('button').forEach(b =>
+            b.classList.toggle('active', b.dataset.tab === tab)
+        );
+        panes.forEach(p =>
+            p.classList.toggle('active', p.dataset.tabPane === tab)
+        );
+        if (saveBar) saveBar.style.display = (tab === 'battleround') ? 'none' : '';
+        try { localStorage.setItem(STORAGE_KEY, tab); } catch(_) {}
+        if (history.replaceState) {
+            const h = '#tab-' + tab;
+            if (location.hash !== h) history.replaceState(null, '', h);
+        }
+    }
+
+    nav.addEventListener('click', e => {
+        const btn = e.target.closest('button[data-tab]');
+        if (btn) activate(btn.dataset.tab);
+    });
+
+    // Initialer Tab: URL-Hash → localStorage → "general"
+    let initial = 'general';
+    if (location.hash.startsWith('#tab-')) initial = location.hash.slice(5);
+    else { try { initial = localStorage.getItem(STORAGE_KEY) || 'general'; } catch(_) {} }
+    if (!document.querySelector('[data-tab-pane="'+initial+'"]')) initial = 'general';
+    activate(initial);
+})();
+</script>
+
+<?php require ROOT . '/src/Views/partials/footer.php'; ?>

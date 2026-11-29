@@ -1,0 +1,227 @@
+<?php
+/**
+ * DIE EWIGEN – Einstiegspunkt
+ * Alle Anfragen laufen durch diese Datei (via .htaccess)
+ */
+
+declare(strict_types=1);
+
+define('ROOT', __DIR__);
+
+// Timezone & Error-Handling
+$cfg = require ROOT . '/config/portal.php';
+
+// ─── URL-Hilfsfunktion ────────────────────────────────────────────────────────
+// Baut URLs korrekt mit base_path (Unterordner-Betrieb)
+// Verwendung in Views: url('/portal'), url('/auth/login')
+function url(string $path = ''): string {
+    $cfg      = require ROOT . '/config/portal.php';
+    $basePath = rtrim($cfg['app']['base_path'] ?? '', '/');
+    return $basePath . '/' . ltrim($path, '/');
+}
+date_default_timezone_set($cfg['app']['timezone'] ?? 'Europe/Berlin');
+
+if ($cfg['app']['debug'] ?? false) {
+    ini_set('display_errors', '1');
+    error_reporting(E_ALL);
+} else {
+    ini_set('display_errors', '0');
+    error_reporting(0);
+}
+
+// -----------------------------------------------------------------------------
+// Autoloader (PSR-4: DieEwigen\... → src/...)
+// -----------------------------------------------------------------------------
+spl_autoload_register(function (string $class): void {
+    $prefix = 'DieEwigen\\';
+    if (!str_starts_with($class, $prefix)) return;
+
+    $relative = str_replace('\\', '/', substr($class, strlen($prefix)));
+    $file     = ROOT . '/src/' . $relative . '.php';
+
+    if (file_exists($file)) {
+        require $file;
+    }
+});
+
+// -----------------------------------------------------------------------------
+// Session (frühzeitig starten damit Auth sie nutzen kann)
+// -----------------------------------------------------------------------------
+use DieEwigen\Core\Router;
+use DieEwigen\Controllers\AuthController;
+use DieEwigen\Controllers\PortalController;
+use DieEwigen\Controllers\AdminController;
+use DieEwigen\Controllers\GameController;
+use DieEwigen\Controllers\HyperfunkController;
+use DieEwigen\Controllers\ResourceController;
+use DieEwigen\Controllers\BuildController;
+use DieEwigen\Controllers\ProductionController;
+use DieEwigen\Controllers\DefenseController;
+use DieEwigen\Controllers\MilitaryController;
+use DieEwigen\Controllers\IntelController;
+use DieEwigen\Controllers\TradeController;
+use DieEwigen\Controllers\AdminTechtreeController;
+use DieEwigen\Controllers\AdminTechtreeCatController;
+use DieEwigen\Controllers\AdminSupportController;
+use DieEwigen\Controllers\AllianceController;
+use DieEwigen\Controllers\PoliticsController;
+
+// -----------------------------------------------------------------------------
+// Routen
+// -----------------------------------------------------------------------------
+$router = new Router();
+
+// Auth
+$router->get ('/auth/login',    [AuthController::class, 'loginForm']);
+$router->post('/auth/login',    [AuthController::class, 'loginPost']);
+$router->get ('/auth/register', [AuthController::class, 'registerForm']);
+$router->post('/auth/register', [AuthController::class, 'registerPost']);
+$router->any ('/auth/logout',   [AuthController::class, 'logout']);
+
+// Portal
+$router->get('/portal', [PortalController::class, 'dashboard']);
+$router->get('/',       [PortalController::class, 'dashboard']);
+$router->post('/portal/server/{slug}/vacation-off', [PortalController::class, 'cancelVacation']);
+$router->post('/portal/server/{slug}/deletion-off', [PortalController::class, 'cancelDeletion']);
+
+// Admin
+$router->get ('/admin',                        [AdminController::class, 'dashboard']);
+$router->get ('/admin/server/create',          [AdminController::class, 'serverCreate']);
+$router->post('/admin/server/create',          [AdminController::class, 'serverCreatePost']);
+$router->get ('/admin/server/{id}/edit',       [AdminController::class, 'serverEdit']);
+$router->get ('/admin/server/{id}/players',    [AdminController::class, 'serverPlayers']);
+$router->post('/admin/server/{id}/players/bulk',[AdminController::class, 'serverPlayersBulk']);
+$router->get ('/admin/server/{id}/trade-audit',[AdminController::class, 'tradeAudit']);
+$router->get ('/admin/server/{id}/player/{pid}',    [AdminController::class, 'serverPlayerEdit']);
+$router->post('/admin/server/{id}/player/{pid}/save',[AdminController::class, 'serverPlayerSave']);
+$router->post('/admin/server/{id}/edit',       [AdminController::class, 'serverEditPost']);
+$router->post('/admin/server/{id}/reset',      [AdminController::class, 'serverReset']);
+$router->post('/admin/server/{id}/toggle/{field}', [AdminController::class, 'serverToggle']);
+$router->post('/admin/server/{id}/delete',     [AdminController::class, 'serverDelete']);
+$router->post('/admin/server/{id}/battleround/start',    [AdminController::class, 'battleroundStart']);
+$router->post('/admin/server/{id}/battleround/cancel',   [AdminController::class, 'battleroundCancel']);
+$router->post('/admin/server/{id}/battleround/schedule', [AdminController::class, 'battleroundSchedule']);
+$router->post('/admin/server/{id}/round/reset',          [AdminController::class, 'roundResetNow']);
+$router->post('/admin/server/{id}/round/start',          [AdminController::class, 'roundStartNow']);
+$router->get ('/admin/players',                [AdminController::class, 'playerLanding']);
+$router->get ('/admin/sectors',                                  [AdminController::class, 'sectorLanding']);
+$router->get ('/admin/server/{id}/sectors',                      [AdminController::class, 'serverSectors']);
+$router->get ('/admin/server/{id}/sector/{sid}',                 [AdminController::class, 'serverSectorEdit']);
+$router->post('/admin/server/{id}/sector/{sid}/save',            [AdminController::class, 'serverSectorSave']);
+$router->get ('/admin/admins',                 [AdminController::class, 'admins']);
+$router->post('/admin/admins/grant',           [AdminController::class, 'adminGrantPost']);
+$router->post('/admin/admins/revoke/{id}',     [AdminController::class, 'adminRevokePost']);
+$router->get ('/admin/announcements',          [AdminController::class, 'announcements']);
+$router->get ('/admin/announcements/{id}/edit',[AdminController::class, 'announcements']);
+$router->post('/admin/announcements/save',     [AdminController::class, 'announcementSave']);
+$router->post('/admin/announcements/{id}/delete', [AdminController::class, 'announcementDelete']);
+
+
+// Game – Beitritt
+$router->get ('/game/{slug}/join',          [GameController::class, 'join']);
+$router->post('/game/{slug}/join',          [GameController::class, 'joinPost']);
+
+// Game – Spielseiten
+$router->get ('/game/{slug}',               [GameController::class, 'overview']);
+$router->get ('/game/{slug}/overview',      [GameController::class, 'overview']);
+// Hyperfunk – spezifische Routen VOR generischen
+$router->get ('/game/{slug}/hyperfunk',                  [HyperfunkController::class, 'index']);
+$router->get ('/game/{slug}/hyperfunk/compose',          [HyperfunkController::class, 'compose']);
+$router->get ('/game/{slug}/hyperfunk/read/{id}',        [HyperfunkController::class, 'read']);
+$router->post('/game/{slug}/hyperfunk/send',             [HyperfunkController::class, 'send']);
+$router->post('/game/{slug}/hyperfunk/delete/{id}',      [HyperfunkController::class, 'delete']);
+$router->get ('/game/{slug}/hyperfunk/{folder}',         [HyperfunkController::class, 'index']);
+$router->get ('/game/{slug}/messages',            [GameController::class, 'messages']);
+$router->post('/game/{slug}/messages/delete-all',  [GameController::class, 'messagesDeleteAll']);
+$router->get ('/game/{slug}/buildings',           [GameController::class, 'buildings']);
+$router->post('/game/{slug}/buildings/build',      [BuildController::class, 'buildBuilding']);
+$router->get ('/game/{slug}/research',             [GameController::class, 'research']);
+$router->post('/game/{slug}/research/start',       [BuildController::class, 'startResearch']);
+$router->get ('/game/{slug}/resources',                  [GameController::class, 'resources']);
+$router->post('/game/{slug}/resources/build-collector',  [ResourceController::class, 'buildCollector']);
+$router->post('/game/{slug}/resources/save-converters',  [ResourceController::class, 'saveConverters']);
+$router->post('/game/{slug}/resources/donate-sector',    [ResourceController::class, 'donateToSector']);
+$router->get ('/game/{slug}/trade',                  [TradeController::class, 'index']);
+$router->post('/game/{slug}/trade/create',           [TradeController::class, 'create']);
+$router->post('/game/{slug}/trade/accept/{id}',      [TradeController::class, 'accept']);
+$router->post('/game/{slug}/trade/cancel/{id}',      [TradeController::class, 'cancel']);
+$router->get ('/game/{slug}/production',       [ProductionController::class, 'index']);
+$router->post('/game/{slug}/production/build',  [ProductionController::class, 'build']);
+$router->get ('/game/{slug}/defense',          [DefenseController::class, 'index']);
+$router->post('/game/{slug}/defense/build',    [DefenseController::class, 'build']);
+$router->get ('/game/{slug}/military',              [MilitaryController::class, 'index']);
+$router->post('/game/{slug}/military/assign',        [MilitaryController::class, 'assignFleets']);
+$router->post('/game/{slug}/military/send',          [MilitaryController::class, 'sendFleet']);
+$router->get ('/game/{slug}/military/recall/{slot}', [MilitaryController::class, 'recallFleet']);
+$router->get ('/game/{slug}/sector',        [GameController::class, 'sector']);
+$router->get ('/game/{slug}/sector/{sector}', [GameController::class, 'sector']);
+$router->post('/game/{slug}/sector/{sector}/rename', [GameController::class, 'sectorRename']);
+$router->get ('/game/{slug}/sectorstatus',  [GameController::class, 'sectorStatus']);
+
+// Geheimdienst
+$router->get ('/game/{slug}/intel',                        [IntelController::class, 'index']);
+$router->post('/game/{slug}/intel/probe',                  [IntelController::class, 'sendProbe']);
+$router->post('/game/{slug}/intel/agents',                 [IntelController::class, 'sendAgents']);
+$router->post('/game/{slug}/intel/build',                  [IntelController::class, 'build']);
+$router->get ('/game/{slug}/intel/report/{target}/{type}', [IntelController::class, 'report']);
+$router->get ('/game/{slug}/politics',                          [PoliticsController::class, 'index']);
+$router->post('/game/{slug}/politics/vote',                     [PoliticsController::class, 'vote']);
+$router->post('/game/{slug}/politics/rename',                   [PoliticsController::class, 'rename']);
+$router->post('/game/{slug}/politics/set-tax',                  [PoliticsController::class, 'setTax']);
+$router->post('/game/{slug}/politics/appoint-bk',               [PoliticsController::class, 'appointBk']);
+$router->post('/game/{slug}/politics/build-sector-building',    [PoliticsController::class, 'buildSectorBuilding']);
+$router->post('/game/{slug}/politics/build-sector-ships',       [PoliticsController::class, 'buildSectorShips']);
+$router->post('/game/{slug}/politics/build-sector-probes',      [PoliticsController::class, 'buildSectorProbes']);
+$router->post('/game/{slug}/politics/launch-sector-probe',      [PoliticsController::class, 'launchSectorProbe']);
+$router->post('/game/{slug}/politics/send-sector-ships',        [PoliticsController::class, 'sendSectorShips']);
+
+// Allianz
+$router->get ('/game/{slug}/alliance',                               [AllianceController::class, 'show']);
+$router->get ('/game/{slug}/alliance/{tab}',                         [AllianceController::class, 'show']);
+$router->post('/game/{slug}/alliance/create',                        [AllianceController::class, 'create']);
+$router->post('/game/{slug}/alliance/apply/{id}',                    [AllianceController::class, 'apply']);
+$router->post('/game/{slug}/alliance/apply-action',                  [AllianceController::class, 'applyAction']);
+$router->post('/game/{slug}/alliance/leave',                         [AllianceController::class, 'leave']);
+$router->post('/game/{slug}/alliance/kick/{id}',                     [AllianceController::class, 'kick']);
+$router->post('/game/{slug}/alliance/role/{id}',                     [AllianceController::class, 'setRole']);
+$router->post('/game/{slug}/alliance/edit',                          [AllianceController::class, 'editInfo']);
+$router->post('/game/{slug}/alliance/treaty/{id}',                   [AllianceController::class, 'proposeTreaty']);
+$router->post('/game/{slug}/alliance/treaty-accept/{id}',            [AllianceController::class, 'acceptTreaty']);
+$router->post('/game/{slug}/alliance/war/{id}',                      [AllianceController::class, 'declareWar']);
+$router->post('/game/{slug}/alliance/diplomacy-end/{id}',            [AllianceController::class, 'endDiplomacy']);
+$router->post('/game/{slug}/alliance/peace-reject/{id}',             [AllianceController::class, 'rejectPeace']);
+$router->post('/game/{slug}/alliance/dissolve',                      [AllianceController::class, 'dissolve']);
+$router->get ('/game/{slug}/ranking',           [GameController::class, 'ranking']);
+$router->get ('/game/{slug}/ranking/{tab}',      [GameController::class, 'ranking']);
+$router->get ('/game/{slug}/battle-report/{id}', [GameController::class, 'battleReport']);
+$router->get ('/game/{slug}/options',             [GameController::class, 'options']);
+$router->post('/game/{slug}/options/save',         [GameController::class, 'optionsPost']);
+$router->post('/game/{slug}/options/rename',       [GameController::class, 'optionsPost']);
+$router->post('/game/{slug}/options',       [GameController::class, 'optionsPost']);
+
+// Support
+$router->get ('/admin/support',                                         [AdminSupportController::class, 'dashboard']);
+$router->get ('/admin/support/{id}/players',                            [AdminSupportController::class, 'playerList']);
+$router->get ('/admin/support/{id}/player/{pid}',                       [AdminSupportController::class, 'playerView']);
+$router->post('/admin/support/{id}/player/{pid}/sanction',              [AdminSupportController::class, 'sanctionPost']);
+$router->post('/admin/support/{id}/player/{pid}/lift/{sid}',            [AdminSupportController::class, 'liftSanction']);
+$router->post('/admin/support/{id}/player/{pid}/clear-pause',           [AdminSupportController::class, 'clearPause']);
+
+// Admin Techtree Kategorien
+$router->get ('/admin/techtree/categories',              [AdminTechtreeCatController::class, 'index']);
+$router->post('/admin/techtree/categories/save',         [AdminTechtreeCatController::class, 'save']);
+$router->get ('/admin/techtree/categories/{id}/delete',  [AdminTechtreeCatController::class, 'delete']);
+
+// Admin Techtree
+$router->get ('/admin/combat-simulator',   [AdminController::class, 'combatSimulator']);
+$router->post('/admin/combat-simulator',   [AdminController::class, 'combatSimulator']);
+$router->get ('/admin/techtree',              [AdminTechtreeController::class, 'index']);
+$router->get ('/admin/techtree/new',          [AdminTechtreeController::class, 'edit']);
+$router->post('/admin/techtree/save',         [AdminTechtreeController::class, 'save']);
+$router->get ('/admin/techtree/{id}/edit',    [AdminTechtreeController::class, 'edit']);
+$router->post('/admin/techtree/{id}/save',    [AdminTechtreeController::class, 'save']);
+$router->post('/admin/techtree/{id}/delete',  [AdminTechtreeController::class, 'delete']);
+$router->get ('/admin/techtree/{id}/toggle',  [AdminTechtreeController::class, 'toggle']);
+
+// Dispatch
+$router->dispatch();

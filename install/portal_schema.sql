@@ -1,0 +1,250 @@
+-- =============================================================================
+-- DIE EWIGEN – Portal-DB Schema
+--
+-- Wird von install/install.php (CLI) und install/web_install.php (Web)
+-- eingespielt. Enthält alle Portal-Tabellen idempotent (CREATE TABLE IF NOT
+-- EXISTS) inkl. Primary-Key, Indizes, Foreign-Keys und AUTO_INCREMENT.
+--
+-- Statische Daten:
+--   * techtree_categories (21 Standard-Kategorien) werden hier mit-geseedet.
+--   * techtree_items werden separat über techtree_seed.sql eingespielt.
+-- =============================================================================
+
+-- -----------------------------------------------------------------------------
+-- Accounts
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `accounts` (
+    `id`             INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `username`       VARCHAR(32)  NOT NULL,
+    `email`          VARCHAR(255) NOT NULL,
+    `password_hash`  VARCHAR(255) NOT NULL,
+    `created_at`     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `last_login`     DATETIME     DEFAULT NULL,
+    `is_banned`      TINYINT(1)   NOT NULL DEFAULT 0,
+    `is_npc`         TINYINT(1)   NOT NULL DEFAULT 0,
+    `ban_reason`     VARCHAR(255) DEFAULT NULL,
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uq_username` (`username`),
+    UNIQUE KEY `uq_email`    (`email`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- -----------------------------------------------------------------------------
+-- Sessions (DB-Session-Handler: src/Core/DbSessionHandler.php)
+--   account_id ist NULL vor dem Login (anonyme Session mit CSRF-Token etc.)
+--   payload    enthält die serialisierte $_SESSION-Map
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `sessions` (
+    `id`         VARCHAR(128)  NOT NULL,
+    `account_id` INT UNSIGNED  DEFAULT NULL,
+    `ip_address` VARCHAR(45)   DEFAULT NULL,
+    `user_agent` VARCHAR(255)  DEFAULT NULL,
+    `payload`    LONGBLOB      DEFAULT NULL,
+    `created_at` DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `updated_at` DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    `expires_at` DATETIME      NOT NULL,
+    PRIMARY KEY (`id`),
+    KEY `idx_account` (`account_id`),
+    KEY `idx_expires` (`expires_at`),
+    CONSTRAINT `fk_sessions_account` FOREIGN KEY (`account_id`)
+        REFERENCES `accounts` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- -----------------------------------------------------------------------------
+-- Server-Registry
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `servers` (
+    `id`            INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `slug`          VARCHAR(32)  NOT NULL,
+    `name`          VARCHAR(64)  NOT NULL,
+    `galaxy_name`   VARCHAR(64)  NOT NULL,
+    `type`          ENUM('production','dev') NOT NULL DEFAULT 'production',
+    `status`        ENUM('active','closed','maintenance','finished','relocation')
+                                 NOT NULL DEFAULT 'active',
+    `db_name`       VARCHAR(64)  NOT NULL,
+    `visible`       TINYINT(1)   NOT NULL DEFAULT 1,
+    `registration`  ENUM('open','invite','closed') NOT NULL DEFAULT 'open',
+    `created_at`    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `ticks_enabled` TINYINT(1)   NOT NULL DEFAULT 1
+        COMMENT '1 = Ticks laufen, 0 = Ticks gestoppt (z.B. Rundenende)',
+    `battleround_active`               TINYINT(1)        NOT NULL DEFAULT 0,
+    `battleround_start_at`             DATETIME          DEFAULT NULL,
+    `battleround_end_at`               DATETIME          DEFAULT NULL,
+    `next_round_start_at`              DATETIME          DEFAULT NULL,
+    `auto_battleround_hours_after_end` SMALLINT UNSIGNED DEFAULT NULL,
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uq_slug`    (`slug`),
+    UNIQUE KEY `uq_db_name` (`db_name`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- -----------------------------------------------------------------------------
+-- Server-Konfiguration (Key-Value pro Server)
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `server_config` (
+    `id`           INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `server_id`    INT UNSIGNED NOT NULL,
+    `config_key`   VARCHAR(64)  NOT NULL,
+    `config_value` TEXT         NOT NULL,
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uq_server_config` (`server_id`, `config_key`),
+    CONSTRAINT `fk_config_server` FOREIGN KEY (`server_id`)
+        REFERENCES `servers` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- -----------------------------------------------------------------------------
+-- Server-Mitgliedschaft (Account ↔ Server)
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `server_members` (
+    `id`               INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `account_id`       INT UNSIGNED NOT NULL,
+    `server_id`        INT UNSIGNED NOT NULL,
+    `joined_at`        DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `next_player_name` VARCHAR(32)  DEFAULT NULL,
+    `next_race`        ENUM('eternal','ishtar','ktharr','ztahara') DEFAULT NULL,
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uq_member` (`account_id`, `server_id`),
+    KEY `fk_member_server` (`server_id`),
+    CONSTRAINT `fk_member_account` FOREIGN KEY (`account_id`)
+        REFERENCES `accounts` (`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_member_server`  FOREIGN KEY (`server_id`)
+        REFERENCES `servers` (`id`)  ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- -----------------------------------------------------------------------------
+-- Admin-Rollen (super_admin, server_admin, supporter)
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `admin_roles` (
+    `id`         INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `account_id` INT UNSIGNED NOT NULL,
+    `role`       ENUM('super_admin','server_admin','supporter') NOT NULL DEFAULT 'server_admin',
+    `server_id`  INT UNSIGNED DEFAULT NULL,
+    `granted_by` INT UNSIGNED DEFAULT NULL,
+    `granted_at` DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`id`),
+    KEY `idx_account_role` (`account_id`, `role`),
+    KEY `fk_role_server`   (`server_id`),
+    CONSTRAINT `fk_role_account` FOREIGN KEY (`account_id`)
+        REFERENCES `accounts` (`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_role_server`  FOREIGN KEY (`server_id`)
+        REFERENCES `servers` (`id`)  ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- -----------------------------------------------------------------------------
+-- Ankündigungen (Kristallpalast)
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `announcements` (
+    `id`         INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `server_id`  INT UNSIGNED DEFAULT NULL COMMENT 'NULL = gilt für alle Server',
+    `account_id` INT UNSIGNED NOT NULL    COMMENT 'Erstellt von (Admin)',
+    `subject`    VARCHAR(128) NOT NULL,
+    `body`       TEXT         NOT NULL,
+    `is_pinned`  TINYINT(1)   NOT NULL DEFAULT 0,
+    `created_at` DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`id`),
+    KEY `idx_server`  (`server_id`),
+    KEY `idx_created` (`created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- -----------------------------------------------------------------------------
+-- Sanktionen (Hyperfunk-Bann, Zwangsurlaub)
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `sanctions` (
+    `id`            INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `account_id`    INT UNSIGNED NOT NULL,
+    `server_id`     INT UNSIGNED DEFAULT NULL,
+    `player_id`     INT UNSIGNED DEFAULT NULL COMMENT 'ID in der Server-DB',
+    `sanctioned_by` INT UNSIGNED NOT NULL,
+    `type`          ENUM('hyperfunk_ban','vacation') NOT NULL,
+    `reason`        TEXT         DEFAULT NULL,
+    `starts_at`     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `ends_at`       DATETIME     DEFAULT NULL,
+    `lifted_at`     DATETIME     DEFAULT NULL,
+    `created_at`    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`id`),
+    KEY `account_id` (`account_id`),
+    KEY `server_id`  (`server_id`, `player_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- -----------------------------------------------------------------------------
+-- Account-Aktionsprotokoll (Logins, Logouts)
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `account_log` (
+    `id`         INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `account_id` INT UNSIGNED NOT NULL,
+    `action`     VARCHAR(64)  NOT NULL,
+    `details`    JSON         DEFAULT NULL,
+    `ip_address` VARCHAR(45)  DEFAULT NULL,
+    `user_agent` VARCHAR(255) DEFAULT NULL,
+    `created_at` DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`id`),
+    KEY `idx_account_time` (`account_id`, `created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- -----------------------------------------------------------------------------
+-- Techtree-Kategorien (Anzeigegruppen für Gebäude/Forschung)
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `techtree_categories` (
+    `id`         INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `type`       ENUM('buildings','research','ships','defenses','intel','sector_buildings','sector_artifacts') NOT NULL,
+    `key`        VARCHAR(32)  NOT NULL,
+    `label`      VARCHAR(64)  NOT NULL,
+    `color`      VARCHAR(32)  NOT NULL DEFAULT 'var(--text-dim)',
+    `sort_order` SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+    `active`     TINYINT(1)   NOT NULL DEFAULT 1,
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uq_type_key` (`type`, `key`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Statischer Seed (idempotent dank UNIQUE und INSERT IGNORE)
+INSERT IGNORE INTO `techtree_categories` (`type`, `key`, `label`, `color`, `sort_order`, `active`) VALUES
+('buildings', 'infrastructure', 'Infrastruktur',  'var(--accent)',   1, 1),
+('buildings', 'production',     'Produktion',     'var(--green)',    2, 1),
+('buildings', 'research',       'Forschung',      'var(--gold)',     3, 1),
+('buildings', 'military',       'Militär',        'var(--red)',      4, 1),
+('buildings', 'intel',          'Geheimdienst',   'var(--purple)',   5, 1),
+('buildings', 'trade',          'Handel',         '#964B00',         6, 1),
+('buildings', 'general',        'Allgemein',      'var(--text-dim)', 7, 1),
+('buildings', 'efta',           'EFTA',           'var(--text-dim)', 99, 0),
+('research',  'jaeger',         'Jäger',          'var(--accent)',   1, 1),
+('research',  'jagdboot',       'Jagdboot',       'var(--green)',    2, 1),
+('research',  'zerstoerer',     'Zerstörer',      'var(--gold)',     3, 1),
+('research',  'kreuzer',        'Kreuzer',        'var(--red)',      4, 1),
+('research',  'schlachter',     'Schlachter',     'var(--purple)',   5, 1),
+('research',  'research',       'Allgemein',      'var(--text-dim)', 6, 1),
+('research',  'general',        'Sonstiges',      'var(--text-dim)', 7, 1),
+('research',  'cyborg',         'Cyborg',         'var(--text-dim)', 8, 1),
+('research',  'military',       'Militär',        'var(--red)',     10, 1),
+('research',  'infrastructure', 'Infrastruktur',  'var(--gold)',    20, 1),
+('research',  'production',     'Produktion',     'var(--accent)',  30, 1),
+('research',  'intel',          'Geheimdienst',   '#8e44ad',        40, 1),
+('intel',            'general', 'Allgemein', '#8e44ad',         1, 1),
+('sector_buildings', 'general', 'Allgemein', 'var(--text-dim)', 1, 1),
+('sector_artifacts', 'general', 'Allgemein', 'var(--gold)',     1, 1);
+
+-- -----------------------------------------------------------------------------
+-- Techtree-Items (Gebäude, Forschung, Schiffe, Verteidigung)
+-- Tabellenstruktur hier - Daten werden über techtree_seed.sql geladen.
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `techtree_items` (
+    `id`           INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `category`     ENUM('buildings','research','ships','defenses','intel','sector_buildings','sector_artifacts') NOT NULL,
+    `key`          VARCHAR(64)  NOT NULL,
+    `general_name` VARCHAR(64)  NOT NULL,
+    `race_names`   JSON         NOT NULL,
+    `race_costs`   JSON         DEFAULT NULL,
+    `race_ticks`   JSON         DEFAULT NULL,
+    `base_cost`    JSON         NOT NULL,
+    `build_ticks`  SMALLINT UNSIGNED NOT NULL DEFAULT 1,
+    `sub_category` VARCHAR(32)  NOT NULL DEFAULT 'general',
+    `effects`      JSON         NOT NULL,
+    `requires`     JSON         NOT NULL,
+    `description`  TEXT         DEFAULT NULL,
+    `stats`        JSON         DEFAULT NULL,
+    `race_stats`   JSON         DEFAULT NULL,
+    `active`       TINYINT(1)   NOT NULL DEFAULT 1,
+    `sort_order`   SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+    `created_at`   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `updated_at`   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uq_category_key` (`category`, `key`),
+    KEY `idx_category` (`category`, `active`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

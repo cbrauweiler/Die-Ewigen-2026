@@ -1,0 +1,10 @@
+Options -Indexes
+
+RewriteEngine On
+
+# Assets direkt ausliefern
+RewriteCond %{REQUEST_FILENAME} -f
+RewriteRule ^ - [L]
+
+# Alles andere → index.php
+RewriteRule ^ index.php [L]

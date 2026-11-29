@@ -1,0 +1,271 @@
+# Die Ewigen – Projekt-Zusammenfassung (Stand: 04.05.2026)
+
+## Stack & Deployment
+- PHP 8.x (kein Framework), MySQL/MariaDB, Vanilla JS, Custom CSS
+- Dev-Pfad: `/volume2/web/Projekte/Die-Ewigen/`
+- Datenbanken: Portal-DB (`ewigen_portal`) + Server-DB (z.B. `die_ewigen_srv_sde`)
+- Cron: `cron/cron.php` (Master, jede Minute), `cron/kt.php`, `cron/wt.php`, `cron/npc.php`, `cron/relocation.php`
+
+---
+
+## Rassen
+`eternal` · `ishtar` · `ktharr` · `ztahara`
+- Rassen-Stats in `techtree_items.race_stats` (JSON: hp, attack, defense, speed, score)
+- Rassen-Namen in `techtree_items.race_names` (JSON: rassenspezifische Schiffsnamen)
+- CSS-Themes: `body.race-eternal` etc.
+
+---
+
+## Datenbank-Struktur (wichtige Tabellen)
+
+### Portal-DB
+- `accounts` – Benutzerkonten
+- `servers` – Server-Instanzen (slug, name, base_url, status, ticks_enabled)
+- `server_members` – Zuordnung Account↔Server (+ `next_player_name`, `next_race` für nächste Runde)
+- `server_config` – Key-Value Config pro Server
+- `techtree_items` – Schiffe, Gebäude, Forschung, Verteidigung (stats, race_stats, race_names JSON; kein max_level-Konzept)
+- `announcements` – Admin-Ankündigungen (server_id NULL = global, `is_pinned`)
+- `admin_roles` – Rollen: `super_admin`, `server_admin`, `supporter` (supporter ist server-spezifisch)
+- `sanctions` – Support-Sanktionen (account_id, server_id, player_id, type, reason, starts_at, ends_at, lifted_at)
+
+### Server-DB
+- `players` – Spieler (race, points, rank_label, account_id, hyperfunk_banned_until, vacation_until)
+- `systems` – Systeme pro Spieler (sector_id, system_number)
+- `sectors` – Sektoren (number, sector_name, commander_id)
+- `fleets` – Flotten-Slots 0-3 (status: home/outbound/defending/returning, ships_json, slot_number)
+- `ships` – Gesamtbestand Schiffe pro Spieler (ship_type, quantity)
+- `defenses` – Verteidigungsanlagen (defense_type, quantity)
+- `buildings` – Gebäude (building_type, level) — level ist immer 0 oder 1 (gebaut/nicht gebaut)
+- `research` – Forschungen (research_type, level) — level ist immer 0 oder 1
+- `collectors` – Kollektoren pro Spieler
+- `resources` – Ressourcen (multiplex, dyharra, iradium, eternium, tronic)
+- `messages` – Systemnachrichten (type, subject, body, is_read)
+- `battle_reports` – Kampfberichte (attacker_id, defender_id, winner, collectors_stolen, result_json)
+- `erhabener` – Erhabener-Tracking (player_id, wts_remaining, active)
+- `hyperfunk` – Nachrichten (sender_id, receiver_id, subject, body, folder, is_read, thread_id, sent_at)
+- `sector_artifacts` – Sektorartefakte (artifact_key UNIQUE, sector_id, ticks_in_sector, last_jump_at) – wandern zwischen Sektoren, Effekte aus `techtree_items.effects`
+
+---
+
+## Zufallsgeschenke pro WT (`cron/wt.php::distributeRandomGifts`)
+- Drei unabhängige Würfe pro Spieler pro WT: Tronic, Kollektor, Agent
+- **Tronic-Menge skaliert log10**: `cap = clamp(round(log10(WT+10)*2.3), tronic_min, 10)` — bei WT≈30k erreicht der Cap 10
+- Configs: `tronic_chance/min/max`, `gift_collector_chance/min/max`, `gift_agent_chance/min/max`
+- Kollektor-Geschenke vergeben auch Punkte (`points_per_collector`)
+
+## Sektorartefakte (`cron/wt.php::processSectorArtifactsPhase1/2` + `cron/kt.php::captureSectorArtifacts`)
+- Techtree-Kategorie `sector_artifacts` (ENUM in `techtree_items.category` und `techtree_categories.type`)
+- Tabelle pro Server: `sector_artifacts(artifact_key UNIQUE, sector_id, ticks_in_sector, last_jump_at)`
+- **Spawn**: ab Rundenalter `artifact_min_round_age` → jeweils ein zufälliger Sektor (≠1) pro Artefakt-Definition
+- **Sprung**: nach `artifact_min_ticks_in_sector` Ticks steigt Sprung-Chance linear um `artifact_jump_chance_per_tick` pro Tick → wandert in zufälligen anderen Sektor
+- **Eroberung**: bei `attacker_wins` einer Sektorflotte springen ALLE Artefakte des Zielsektors zum Origin
+- **Effekte (effects JSON)**:
+  - `{type:bonus_resource, resource:eternium, amount:500}` → pro WT direkt auf `resources` aller Spieler im Sektor
+  - `{type:collector_output_pct, pct:15}` → Multiplikator auf Kollektor-Energie in `processPlayerWT`
+  - `{type:collector_spawn, chance:0.08}` → Wurf pro Spieler im Sektor pro WT auf Gratis-Kollektor
+- Configs: `artifact_enabled`, `artifact_min_round_age`, `artifact_min_ticks_in_sector`, `artifact_jump_chance_per_tick`
+- Aktivierung systemweit per `cfg_artifact_enabled = 1` (Default aus)
+
+---
+
+## Kampf-Engine (`src/Core/CombatEngine.php`)
+- **Einrunden simultaner Einschlag** (kein Mehrrunden-Kampf)
+- Outcome: wer mehr % verliert, verliert. Gleichstand → Verteidiger gewinnt
+- **race_stats**: `buildRaceTT($techtree, $race)` erstellt rassenspezifischen TT
+- **Wirkungsgrad**: umatrix/smatrix aus Server-Config (`wg_uanz`, `wg_kreuzer`, `wg_schlacht`, `wg_traeger`, `wg_sm_kreuzer`, `wg_sm_schlacht`, `wg_sm_traeger`)
+- **Blocking**: `defense`-Wert = Lähmkraft; `block_targets` aus DB oder `BLOCK_TARGETS_DEFAULT`
+- **Targeting**: `targets` aus DB oder `TARGETS_DEFAULT` (kampfmatrix)
+- **Verluste**: `damageToLossesWeighted()` mit rassengewichtetem HP-Pool
+- **Recyclotron**: Rate aus `cfg_recyclotron_rate` (%)
+- **Planetarschild**: `planetarschild` + `planetare_schilderweiterung` Gebäude
+
+---
+
+## Kampfbericht-System
+- **`src/Core/BattleReportRenderer.php`** – zentrale Render-Klasse
+  - `render(array $data, bool $compact, ?Database $db)` → HTML
+  - Koordinaten werden nachgeladen wenn im JSON fehlen
+  - Abschnitte pro Rasse (Ewiger → Ishtar → K'Tharr → Z'tah-ara)
+  - Angreifer links / Verteidiger rechts
+  - Spalten: Eingesetzt / Geblockt / Überlebt
+  - Rassenspezifische Schiffsnamen aus `techtree_snapshot.race_names`
+- **`battle_reports.result_json`** enthält: outcome, attacker{player_name, race, coord, fleet_before, losses, survivors, blocked, aw, total_hp, loss_rate}, defender{groups[], recycled}, techtree_snapshot, collectors_stolen
+- **Systemnachrichten** (`messages.body`): `battle_report:{id}` → wird dynamisch gerendert
+
+---
+
+## KT-Tick (`cron/kt.php`) – Kampfablauf
+1. Techtree aus Portal-DB (inkl. race_stats, race_names)
+2. Server-Config laden
+3. Angreifer: race, fleet aus `fleets.ships_json`, Koordinaten per DB-Query
+4. Verteidiger: nur `status IN ('home','defending')`, Verbündete als separate Gruppen
+5. `CombatEngine::resolve()` aufrufen
+6. Verluste: aus `ships.quantity` UND `fleets.ships_json` pro Slot abziehen
+7. Vernichtete Flotten → `DELETE` (keine Rückflugzeit)
+8. Kollektoren: überlebende Transmitter klauen, Transmitter verbrauchen
+9. Recyclotron → `resources`
+10. `battle_reports` speichern mit vollständigem `result_json`
+11. Systemnachricht: `battle_report:{id}` an Angreifer, Verteidiger, Verbündete
+
+---
+
+## WT-Tick (`cron/wt.php`) – Erhabener-Logik
+- Fall A: Kein Erhabener → erster qualifizierender Spieler bekommt Titel
+- Fall B: Punkte unter Grenze → Titel entzogen
+- Fall C: Anderer Spieler überholt → Titel wechselt, Haltezeit reset
+- Fall D: Countdown `wts_remaining` dekrementieren; Warnung ≤5 WT; Rundenende bei 0
+- Bei Rundenende: `ticks_enabled = 0` in Portal-DB → alle Crons stoppen
+- `rank_label` → `"Der Erhabene (noch X WT)"`
+- Tabelle: `erhabener` mit Spalte `wts_remaining`
+
+---
+
+## Server-Config Kampf-Parameter
+| Key | Default | Beschreibung |
+|-----|---------|--------------|
+| `wg_uanz` | 500 | Freigrenze Kleinschiffe (ab hier zählt Support pro Großschiff) |
+| `defense_bonus` | 20 | HP-Bonus Verteidiger (%) |
+| `collector_steal_pct` | 15 | Max. % Kollektoren stehlbar |
+| `recyclotron_rate` | – | % der vernichteten FP als Ressourcen |
+| `victory_erhabener_pts` | – | Mindestpunkte für Erhabenen-Titel |
+| `victory_erhabener_kts` | – | Haltezeit in WT |
+
+### Träger/Support pro Schiff (rassenspezifisch im Techtree)
+Statt globaler `wg_kreuzer`/`wg_schlacht`/`wg_traeger` und `wg_sm_*` Configs stehen
+die Support-Werte jetzt pro Schiff in `techtree_items.stats` und überschreibbar in
+`race_stats[race]`:
+
+| Feld | Bedeutung |
+|---|---|
+| `capacity` | Hangar-Slots die dieses Schiff bietet (Jäger-Transport, Speed-Logik) |
+| `capacity_needed` | Hangar-Slots die dieses Schiff selbst beansprucht |
+| `support_carries` | Kleinschiffe die dieses Großschiff im **Kampf** supportet (Wirkungsgrad) |
+| `support_needs` | Jäger die dieses Großschiff selbst zum vollen Kampfen braucht |
+
+CombatEngine-Fallback-Reihenfolge pro Wert:
+1. `race_stats[race][feld]`
+2. `stats[feld]` (Basis)
+3. alter `serverCfg.wg_*` (Backward-Compat)
+4. Hard-Default (`UMATRIX_DEFAULT` / `SMATRIX_DEFAULT` const)
+
+Damit laufen bestehende Server ohne DB-Migration weiter. Neue Werte werden im
+Techtree-Editor pro Schiff und Rasse gepflegt; die alten Server-Settings-Felder
+(`wg_kreuzer`/`wg_sm_*`) sind im Admin nicht mehr sichtbar.
+
+---
+
+## Installation & Schema
+
+Der gesamte Schemastand ist in den drei Hauptdateien konsolidiert
+(idempotent, `IF NOT EXISTS` + `INSERT IGNORE`):
+
+- `install/portal_schema.sql` – alle Portal-Tabellen + `techtree_categories`-Seed
+- `install/techtree_seed.sql` – `techtree_items`-Seed (Gebäude, Forschung, Schiffe, Verteidigung)
+- `install/server_schema.sql` – alle Server-Tabellen + Sektor 1 = "Start Sektor"-Seed
+
+Frischinstallation:
+- CLI: `php install/install.php` (legt Portal-DB an, spielt Schema + Techtree ein, erzeugt Super-Admin)
+- Web: `install/web_install.php` im Browser aufrufen, danach Datei löschen
+
+Beide Installer probieren zuerst direkt mit DB-Namen zu connecten und greifen nur dann zu `CREATE DATABASE`, wenn die DB nicht existiert. Wenn der DB-User keine `CREATE DATABASE`-Rechte hat (Shared Hosting), legt der Hosting-Admin die leere Datenbank vorher an (Charset `utf8mb4`, Collation `utf8mb4_unicode_ci`) – der Installer befüllt sie dann nur.
+
+Neuer Server: `Server::create()` ruft `provisionDatabase()`, das `server_schema.sql` einspielt – damit existieren alle 33 Tabellen + Sektor 1 sofort. Auch hier greift der Fallback: existiert die Server-DB schon (manuell angelegt), wird sie nur befüllt.
+
+Backups zur Referenz: `install/Backup-PortalDB_*.sql`, `install/Backup-ServerDB_*.sql`.
+
+---
+
+## Admin-Bereich – Navigation & Rollen
+
+### Rollen (admin_roles.role)
+- `super_admin` – Vollzugriff auf alles
+- `server_admin` – Zugriff auf zugewiesene Server (edit, players, support)
+- `supporter` – Zugriff nur auf Support-Sektion (Hyperfunk prüfen, Sanktionen)
+
+### Navigation (nur für eingeloggte Admins/Supporter)
+- **Portal** – immer sichtbar
+- **Server-Admin** (`/admin`) – super_admin + server_admin
+- **Technologien** (`/admin/techtree`) – super_admin
+- **Spieler** (`/admin/players`) – super_admin + server_admin
+- **Support** (`/admin/support`) – super_admin + server_admin + supporter
+
+### Views & Controller
+- `src/Controllers/AdminController.php` – dashboard, serverCreate/Edit/Delete/Toggle, playerLanding, serverPlayers/PlayerEdit/PlayerSave, admins, announcements, combatSimulator
+- `src/Controllers/AdminSupportController.php` – dashboard, playerList, playerView, sanctionPost, liftSanction
+- `src/Controllers/AdminTechtreeController.php` – index, edit, save, delete, toggle (kein max_level, kein cost_factor überschreiben, req ohne level)
+- `src/Views/admin/players_landing.php` – Server-Auswahl für Spieler-Sektion
+- `src/Views/admin/support_dashboard.php` – Server-Auswahl für Support
+- `src/Views/admin/support_player_list.php` – Spielerliste mit Suche + Sanktions-Badges
+- `src/Views/admin/support_player.php` – Spieler-Detailansicht: aktive Sanktionen, Sanktions-Formular, gesendete Hyperfunk-Nachrichten
+- `src/Views/admin/server_players.php` – alphabetisch sortiert, Suchfeld
+- `src/Views/admin/server_player_edit.php` – Tabs: Übersicht/Ressourcen/Schiffe/Verteidigung/Gebäude(Checkbox)/Forschungen(Checkbox)/Flotten
+
+### Techtree-Konzept
+- **Keine Levels** – Gebäude/Forschung sind entweder gebaut (level=1) oder nicht (keine Zeile / level=0)
+- Voraussetzungen (`requires`) ohne Level-Feld – nur `{type, key}`
+- `max_level` immer NULL, `cost_factor` wird beim Speichern nicht überschrieben
+
+---
+
+## Support-System
+
+### Sanktionstypen
+- `hyperfunk_ban` – Spieler kann keine Hyperfunk-Nachrichten senden (bis `ends_at`)
+- `vacation` – Zwangsurlaub: kann nicht angegriffen werden, ausgehende/eingehende Flotten werden zurückgerufen
+
+### Enforcement
+- `HyperfunkController::send()` – prüft `players.hyperfunk_banned_until` vor dem Senden
+- `MilitaryController::sendFleet()` – prüft `players.vacation_until` beim Ziel (nur bei Angriff)
+- Sanktionen in Portal-DB `sanctions`-Tabelle gespeichert (Audit-Trail)
+- Direkte Flags in Server-DB `players` gesetzt für schnelle Prüfung
+
+### Noch nicht implementiert (Cron)
+- Vacation-Spieler überspringen in KT/WT-Cron (ticks laufen nicht)
+
+---
+
+## Views & Controller (Game)
+
+### Game
+- `src/Views/game/battle_report.php` – nutzt BattleReportRenderer
+- `src/Views/game/overview.php` – Kristallpalast-Ankündigungen, Siegbedingungen, Server/MeinSystem/Militär-Kacheln
+- `src/Views/game/options.php` – Einstellungen für nächste Runde (name + race), Mobile-Fix
+- `src/Views/game/ranking.php` – Koordinaten-Spalte, Sektorname statt Spieleranzahl, Σ/Ø-Werte
+- `src/Views/game/sector_status.php` – Herkunft-Spalte bei ausgehenden Flotten, ETA ohne "KT"
+- `src/Views/game/military.php` – Unterwegs-Slots nicht editierbar, Max-Clamp, Gesamt-Spalte hidden
+- `src/Views/game/messages.php` – immer aufgeklappt, battle_report:{id} → BattleReportRenderer, Farb-Logik
+
+### Controller
+- `src/Controllers/GameController.php` – battleReport(), erhabenerRemaining, origin_sector/system in outgoing query, sector_name in ranking
+- `src/Controllers/MilitaryController.php` – Validierung ignoriert outbound/returning Schiffe, Verluste aus ships+fleets.ships_json, recall defending fleets, vacation-Check
+- `src/Controllers/IntelController.php` – Sonden-Nachricht mit Sektor:System Koordinaten
+- `src/Core/BattleReportRenderer.php` – zentrale KB-Render-Klasse
+
+### Routen (index.php) – wichtige Ergänzungen
+- `/game/{slug}/battle-report/{id}` → `GameController::battleReport()`
+- `/admin/players` → `AdminController::playerLanding()`
+- `/admin/support` → `AdminSupportController::dashboard()`
+- `/admin/support/{id}/players` → `AdminSupportController::playerList()`
+- `/admin/support/{id}/player/{pid}` → `AdminSupportController::playerView()`
+- `/admin/support/{id}/player/{pid}/sanction` → `AdminSupportController::sanctionPost()`
+- `/admin/support/{id}/player/{pid}/lift/{sid}` → `AdminSupportController::liftSanction()`
+
+---
+
+## CSS (`assets/css/game.css` + `main.css`)
+- Mobile Breakpoints ov-grid: >1100px=3sp, 700-1100px=2sp, <700px=1sp
+- Header Mobile <540px: Ticks oben zentriert, 5 Ressourcen einzeilig
+- ov-card: `overflow:hidden`, `min-width:0` (verhindert Grid-Overflow)
+- reload-fab: ↻-Button rechts oben (Mobile only)
+- Gesamt-Spalte im Militärmenü: `display:none`
+- Badge-Klassen vereinheitlicht: `.badge-active`, `.badge-closed`, `.badge-invite`, `.badge-member`, `.badge-maint`
+
+---
+
+## Offene TODOs
+- Vacation-Spieler in KT/WT-Cron überspringen (ticks laufen nicht)
+- Allianz-Verwaltung (nur Grundstruktur vorhanden)
+- Politik (Sektorkommandant, Sektorgebäude)
+- Handel-Seite
+- NPC-Aggression (aktiv angreifen) nicht implementiert
+- Commander-XP Mechanik (Spalten in DB noch nicht angelegt)

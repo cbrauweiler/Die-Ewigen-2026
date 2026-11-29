@@ -1,0 +1,706 @@
+/* =============================================================================
+   DIE EWIGEN – Hauptstylesheet
+   Dark Sci-Fi / Space Opera Ästhetik
+   ============================================================================= */
+
+@import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;700;900&family=Exo+2:ital,wght@0,300;0,400;0,600;1,300&display=swap');
+
+/* -----------------------------------------------------------------------------
+   CSS-Variablen
+   ----------------------------------------------------------------------------- */
+:root {
+    /* Farben */
+    --bg-deep:      #050810;
+    --bg-dark:      #0a0e1a;
+    --bg-mid:       #0f1628;
+    --bg-card:      #131c35;
+    --bg-card-hover:#1a2540;
+    --border:       #1e2d50;
+    --border-bright:#2a4080;
+
+    --text-primary: #c8d8f0;
+    --text-dim:     #6a85b0;
+    --text-muted:   #3a4d6a;
+
+    --accent:       #4a9eff;
+    --accent-glow:  rgba(74, 158, 255, 0.25);
+    --accent-dim:   #2a6ab0;
+
+    --gold:         #f0b840;
+    --gold-glow:    rgba(240, 184, 64, 0.2);
+
+    --green:        #2ecc71;
+    --green-dim:    #1a7a44;
+    --red:          #e74c3c;
+    --red-dim:      #8a2a22;
+    --purple:       #8e44ad;
+
+    /* Rassen-Farben */
+    --race-eternal: #4A90D9;
+    --race-ishtar:  #7a8a9e;
+    --race-ktharr:  #a83228;
+    --race-ztahara: #2a7a44;
+
+    /* Server-Typ */
+    --type-prod:    #2ecc71;
+    --type-dev:     #e67e22;
+
+    /* Spacing */
+    --radius:       6px;
+    --radius-lg:    12px;
+
+    /* Fonts */
+    --font-display: 'Orbitron', sans-serif;
+    --font-body:    'Exo 2', sans-serif;
+}
+
+/* -----------------------------------------------------------------------------
+   Reset & Base
+   ----------------------------------------------------------------------------- */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+html { font-size: 16px; scroll-behavior: smooth; }
+
+body {
+    font-family: var(--font-body);
+    font-weight: 300;
+    background-color: var(--bg-deep);
+    color: var(--text-primary);
+    min-height: 100vh;
+    line-height: 1.6;
+    background-image:
+        radial-gradient(ellipse at 20% 0%, rgba(74, 158, 255, 0.04) 0%, transparent 60%),
+        radial-gradient(ellipse at 80% 100%, rgba(142, 68, 173, 0.04) 0%, transparent 60%);
+}
+
+/* Sternen-Hintergrund (statisch via CSS) */
+body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image:
+        radial-gradient(1px 1px at 10% 20%, rgba(255,255,255,0.4) 0%, transparent 100%),
+        radial-gradient(1px 1px at 30% 60%, rgba(255,255,255,0.3) 0%, transparent 100%),
+        radial-gradient(1px 1px at 50% 10%, rgba(255,255,255,0.5) 0%, transparent 100%),
+        radial-gradient(1px 1px at 70% 80%, rgba(255,255,255,0.2) 0%, transparent 100%),
+        radial-gradient(1px 1px at 90% 40%, rgba(255,255,255,0.4) 0%, transparent 100%),
+        radial-gradient(1px 1px at 15% 90%, rgba(255,255,255,0.3) 0%, transparent 100%),
+        radial-gradient(1px 1px at 85% 15%, rgba(255,255,255,0.5) 0%, transparent 100%),
+        radial-gradient(2px 2px at 45% 50%, rgba(74,158,255,0.2) 0%, transparent 100%),
+        radial-gradient(2px 2px at 60% 30%, rgba(142,68,173,0.15) 0%, transparent 100%);
+    pointer-events: none;
+    z-index: 0;
+}
+
+/* -----------------------------------------------------------------------------
+   Navigation
+   ----------------------------------------------------------------------------- */
+.nav {
+    position: sticky;
+    top: 0;
+    z-index: 100;
+    background: rgba(10, 14, 26, 0.92);
+    backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--border);
+    padding: 0 1.5rem;
+}
+
+.nav-inner {
+    max-width: 1280px;
+    margin: 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 2rem;
+    height: 56px;
+}
+
+.nav-logo {
+    font-family: var(--font-display);
+    font-weight: 700;
+    font-size: 1.1rem;
+    color: var(--accent);
+    text-decoration: none;
+    letter-spacing: 0.15em;
+    text-shadow: 0 0 20px var(--accent-glow);
+    white-space: nowrap;
+}
+
+.nav-links {
+    display: flex;
+    gap: 0.25rem;
+    align-items: center;
+    flex: 1;
+}
+
+.nav-link {
+    color: var(--text-dim);
+    text-decoration: none;
+    font-size: 0.85rem;
+    font-weight: 400;
+    letter-spacing: 0.05em;
+    padding: 0.35rem 0.75rem;
+    border-radius: var(--radius);
+    transition: color 0.2s, background 0.2s;
+}
+.nav-link:hover { color: var(--text-primary); background: rgba(255,255,255,0.05); }
+.nav-link.active { color: var(--accent); }
+
+.nav-right {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    margin-left: auto;
+}
+
+.nav-user {
+    font-size: 0.8rem;
+    color: var(--text-dim);
+}
+.nav-user strong { color: var(--text-primary); }
+
+/* -----------------------------------------------------------------------------
+   Layout
+   ----------------------------------------------------------------------------- */
+.container {
+    max-width: 1280px;
+    margin: 0 auto;
+    padding: 2rem 1.5rem;
+    position: relative;
+    z-index: 1;
+}
+
+.page-title {
+    font-family: var(--font-display);
+    font-size: 1.6rem;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    color: var(--text-primary);
+    margin-bottom: 0.5rem;
+}
+
+.page-subtitle {
+    color: var(--text-dim);
+    font-size: 0.9rem;
+    margin-bottom: 2rem;
+}
+
+/* -----------------------------------------------------------------------------
+   Cards
+   ----------------------------------------------------------------------------- */
+.card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 1.5rem;
+    transition: border-color 0.2s, background 0.2s;
+}
+.card:hover { border-color: var(--border-bright); background: var(--bg-card-hover); }
+
+.card-title {
+    font-family: var(--font-display);
+    font-size: 0.85rem;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    color: var(--accent);
+    margin-bottom: 1rem;
+    text-transform: uppercase;
+}
+
+/* Server-Grid */
+.server-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+    gap: 1.25rem;
+}
+
+.server-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 1.5rem;
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    transition: border-color 0.25s, transform 0.2s, box-shadow 0.25s;
+    position: relative;
+    overflow: hidden;
+}
+.server-card::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 2px;
+    background: linear-gradient(90deg, transparent, var(--accent), transparent);
+    opacity: 0;
+    transition: opacity 0.3s;
+}
+.server-card:hover {
+    border-color: var(--border-bright);
+    transform: translateY(-2px);
+    box-shadow: 0 8px 32px rgba(74, 158, 255, 0.1);
+}
+.server-card:hover::before { opacity: 1; }
+
+.server-card.type-dev::before {
+    background: linear-gradient(90deg, transparent, var(--type-dev), transparent);
+}
+
+.server-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+}
+
+.server-name {
+    font-family: var(--font-display);
+    font-size: 1rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    color: var(--text-primary);
+}
+
+.server-galaxy {
+    font-size: 0.8rem;
+    color: var(--text-dim);
+    margin-top: 0.15rem;
+}
+
+.server-badges {
+    display: flex;
+    gap: 0.4rem;
+    flex-shrink: 0;
+}
+
+.server-stats {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.5rem;
+}
+
+.stat-item {
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+}
+.stat-label { font-size: 0.7rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.06em; }
+.stat-value { font-size: 0.9rem; color: var(--text-primary); font-weight: 600; }
+
+.server-actions {
+    display: flex;
+    gap: 0.75rem;
+    margin-top: auto;
+}
+
+/* -----------------------------------------------------------------------------
+   Badges
+   ----------------------------------------------------------------------------- */
+.badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    font-size: 0.65rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    padding: 0.2rem 0.55rem;
+    border-radius: 999px;
+    border: 1px solid currentColor;
+}
+
+.badge-prod     { color: var(--type-prod);  border-color: #2a6e3a;          background: rgba(46,204,113,0.08); }
+.badge-dev      { color: var(--type-dev);   border-color: #8a4a10;          background: rgba(230,126,34,0.10); }
+.badge-active   { color: var(--green);      border-color: #2a6e3a;          background: rgba(46,204,113,0.08); }
+.badge-inactive { color: var(--red);        border-color: #7a2a2a;          background: rgba(231,76,60,0.08);  }
+.badge-maint    { color: var(--gold);       border-color: #7a5a10;          background: rgba(240,184,64,0.08); }
+.badge-closed   { color: var(--red);        border-color: #7a2a2a;          background: rgba(231,76,60,0.08);  }
+.badge-open     { color: var(--green);      border-color: #2a6e3a;          background: rgba(46,204,113,0.08); }
+.badge-invite   { color: var(--gold);       border-color: #7a5a10;          background: rgba(240,184,64,0.08); }
+.badge-member   { color: var(--accent);     border-color: var(--accent-dim);background: var(--accent-glow);   }
+
+button.badge {
+    cursor: pointer;
+    font-family: inherit;
+    -webkit-appearance: none;
+    appearance: none;
+}
+
+/* -----------------------------------------------------------------------------
+   Buttons
+   ----------------------------------------------------------------------------- */
+.btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    font-family: var(--font-body);
+    font-size: 0.82rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-decoration: none;
+    padding: 0.55rem 1.1rem;
+    border-radius: var(--radius);
+    border: 1px solid transparent;
+    cursor: pointer;
+    transition: all 0.2s;
+    white-space: nowrap;
+}
+
+.btn-primary {
+    background: var(--accent);
+    color: var(--bg-deep);
+    border-color: var(--accent);
+}
+.btn-primary:hover {
+    background: #6ab4ff;
+    border-color: #6ab4ff;
+    box-shadow: 0 0 16px var(--accent-glow);
+}
+
+.btn-outline {
+    background: transparent;
+    color: var(--text-primary);
+    border-color: var(--border-bright);
+}
+.btn-outline:hover {
+    background: rgba(255,255,255,0.05);
+    border-color: var(--text-dim);
+}
+
+.btn-ghost {
+    background: transparent;
+    color: var(--text-dim);
+    border-color: transparent;
+}
+.btn-ghost:hover { color: var(--text-primary); background: rgba(255,255,255,0.05); }
+
+.btn-danger {
+    background: transparent;
+    color: var(--red);
+    border-color: var(--red-dim);
+}
+.btn-danger:hover { background: rgba(231,76,60,0.1); }
+
+.btn-sm { padding: 0.35rem 0.75rem; font-size: 0.75rem; }
+.btn-lg { padding: 0.75rem 1.75rem; font-size: 0.95rem; }
+.btn-full { width: 100%; }
+
+/* -----------------------------------------------------------------------------
+   Formulare
+   ----------------------------------------------------------------------------- */
+.form-group { display: flex; flex-direction: column; gap: 0.4rem; margin-bottom: 1.25rem; }
+
+label {
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--text-dim);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+input[type="text"],
+input[type="email"],
+input[type="password"],
+input[type="number"],
+select,
+textarea {
+    background: var(--bg-deep);
+    border: 1px solid var(--border-bright);
+    border-radius: var(--radius);
+    color: var(--text-primary);
+    font-family: var(--font-body);
+    font-size: 0.9rem;
+    font-weight: 300;
+    padding: 0.6rem 0.9rem;
+    transition: border-color 0.2s, box-shadow 0.2s;
+    width: 100%;
+    -webkit-appearance: none;
+}
+input:focus, select:focus, textarea:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-glow);
+}
+
+select option { background: var(--bg-dark); }
+
+.form-hint { font-size: 0.75rem; color: var(--text-muted); }
+
+.form-check {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    cursor: pointer;
+}
+.form-check input[type="checkbox"] {
+    width: 16px; height: 16px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+}
+
+/* Formular-Grid */
+.form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 1.5rem; }
+@media (max-width: 640px) { .form-grid { grid-template-columns: 1fr; } }
+
+/* Section-Trenner */
+.form-section {
+    border-top: 1px solid var(--border);
+    margin: 1.75rem 0 1.25rem;
+    padding-top: 1.25rem;
+}
+.form-section-title {
+    font-family: var(--font-display);
+    font-size: 0.75rem;
+    letter-spacing: 0.12em;
+    color: var(--accent);
+    text-transform: uppercase;
+    margin-bottom: 1rem;
+}
+
+/* -----------------------------------------------------------------------------
+   Alerts
+   ----------------------------------------------------------------------------- */
+.alert {
+    padding: 0.8rem 1rem;
+    border-radius: var(--radius);
+    font-size: 0.875rem;
+    border-left: 3px solid;
+    margin-bottom: 1.25rem;
+}
+.alert-error   { background: rgba(231,76,60,0.1);   border-color: var(--red);   color: #f0a098; }
+.alert-success { background: rgba(46,204,113,0.1);  border-color: var(--green); color: #98e8b8; }
+.alert-info    { background: rgba(74,158,255,0.1);  border-color: var(--accent);color: #98c8ff; }
+
+/* -----------------------------------------------------------------------------
+   Tabellen
+   ----------------------------------------------------------------------------- */
+.table-wrap { overflow-x: auto; }
+
+table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.875rem;
+}
+thead th {
+    font-family: var(--font-display);
+    font-size: 0.7rem;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    padding: 0.75rem 1rem;
+    text-align: left;
+    border-bottom: 1px solid var(--border);
+}
+tbody td {
+    padding: 0.85rem 1rem;
+    border-bottom: 1px solid rgba(30, 45, 80, 0.5);
+    color: var(--text-primary);
+    vertical-align: middle;
+}
+tbody tr:hover td { background: rgba(255,255,255,0.02); }
+tbody tr:last-child td { border-bottom: none; }
+
+/* -----------------------------------------------------------------------------
+   Auth-Seiten
+   ----------------------------------------------------------------------------- */
+.auth-wrapper {
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2rem 1rem;
+    position: relative;
+    z-index: 1;
+}
+
+.auth-box {
+    width: 100%;
+    max-width: 420px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 2.5rem 2rem;
+    box-shadow: 0 24px 64px rgba(0,0,0,0.5);
+}
+
+.auth-logo {
+    text-align: center;
+    margin-bottom: 2rem;
+}
+
+.auth-logo-text {
+    font-family: var(--font-display);
+    font-size: 1.6rem;
+    font-weight: 900;
+    letter-spacing: 0.2em;
+    color: var(--accent);
+    text-shadow: 0 0 30px var(--accent-glow);
+    display: block;
+}
+
+.auth-logo-sub {
+    font-size: 0.75rem;
+    color: var(--text-muted);
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    margin-top: 0.25rem;
+}
+
+.auth-title {
+    font-family: var(--font-display);
+    font-size: 1rem;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    text-align: center;
+    margin-bottom: 1.75rem;
+    color: var(--text-primary);
+}
+
+.auth-footer {
+    text-align: center;
+    margin-top: 1.5rem;
+    font-size: 0.82rem;
+    color: var(--text-muted);
+}
+.auth-footer a { color: var(--accent); text-decoration: none; }
+.auth-footer a:hover { text-decoration: underline; }
+
+/* -----------------------------------------------------------------------------
+   Admin
+   ----------------------------------------------------------------------------- */
+.admin-header {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-bottom: 2rem;
+    flex-wrap: wrap;
+}
+
+.section-title {
+    font-family: var(--font-display);
+    font-size: 0.7rem;
+    font-weight: 600;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    margin-bottom: 1rem;
+}
+
+/* Config-Grid im Admin */
+.config-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 0 1.5rem;
+}
+
+/* -----------------------------------------------------------------------------
+   Utility
+   ----------------------------------------------------------------------------- */
+.text-accent  { color: var(--accent); }
+.text-gold    { color: var(--gold); }
+.text-green   { color: var(--green); }
+.text-red     { color: var(--red); }
+.text-dim     { color: var(--text-dim); }
+.text-muted   { color: var(--text-muted); }
+.text-center  { text-align: center; }
+.text-right   { text-align: right; }
+.text-sm      { font-size: 0.8rem; }
+.text-xs      { font-size: 0.72rem; }
+
+.mt-1 { margin-top: 0.5rem; }
+.mt-2 { margin-top: 1rem; }
+.mt-3 { margin-top: 1.5rem; }
+.mt-4 { margin-top: 2rem; }
+
+.flex         { display: flex; }
+.flex-center  { display: flex; align-items: center; justify-content: center; }
+.gap-1        { gap: 0.5rem; }
+.gap-2        { gap: 1rem; }
+
+.divider {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 1.5rem 0;
+}
+
+/* -----------------------------------------------------------------------------
+   Responsive
+   ----------------------------------------------------------------------------- */
+@media (max-width: 768px) {
+    .nav-inner { gap: 1rem; }
+    .nav-links { display: none; }
+    .container { padding: 1.25rem 1rem; }
+    .server-grid { grid-template-columns: 1fr; }
+    .auth-box { padding: 2rem 1.25rem; }
+}
+
+
+
+/* =============================================================================
+   RASSEN-THEMES – überschreiben CSS-Variablen je nach Rasse
+   ============================================================================= */
+
+/* ── Ewiger: Blau (Standard) ─────────────────────────────────────────────── */
+/* Keine Änderung – :root-Werte gelten */
+
+/* ── K'Tharr: Gedämpftes Dunkelrot ──────────────────────────────────────── */
+body.race-ktharr {
+    --accent:           #a83228;
+    --accent-glow:      rgba(168, 50, 40, 0.22);
+    --accent-dim:       #6b1e18;
+    --bg-deep:          #0c0403;
+    --bg-dark:          #130605;
+    --bg-mid:           #1a0907;
+    --bg-card:          #200b08;
+    --bg-card-hover:    #2a0f0a;
+    --border:           #3d1410;
+    --border-bright:    #5a1e16;
+    --text-primary:     #dcc8c4;
+    --text-dim:         #7a5550;
+    --text-muted:       #7a5550;
+    --gold:             #c8943a;
+    --neon-green:       #c84040;
+    --neon-green-dim:   rgba(200, 64, 64, 0.15);
+}
+
+/* ── Ishtar: Kühles Grau/Silber ─────────────────────────────────────────── */
+body.race-ishtar {
+    --accent:           #7a8a9e;
+    --accent-glow:      rgba(122, 138, 158, 0.22);
+    --accent-dim:       #4a5a6e;
+    --bg-deep:          #070809;
+    --bg-dark:          #0d0f11;
+    --bg-mid:           #121518;
+    --bg-card:          #171a1e;
+    --bg-card-hover:    #1c2024;
+    --border:           #252a30;
+    --border-bright:    #333b44;
+    --text-primary:     #bcc4cc;
+    --text-dim:         #606878;
+    --text-muted:       #606878;
+    --gold:             #b0a080;
+    --neon-green:       #7a9a7a;
+    --neon-green-dim:   rgba(122, 154, 122, 0.15);
+}
+
+/* ── Ztahara: Dunkles Grün ──────────────────────────────────────────────── */
+body.race-ztahara {
+    --accent:           #2a7a44;
+    --accent-glow:      rgba(42, 122, 68, 0.22);
+    --accent-dim:       #1a4e2c;
+    --bg-deep:          #030805;
+    --bg-dark:          #050e07;
+    --bg-mid:           #08140a;
+    --bg-card:          #0b1a0d;
+    --bg-card-hover:    #0e2010;
+    --border:           #163020;
+    --border-bright:    #1e4828;
+    --text-primary:     #b8d4bc;
+    --text-dim:         #507860;
+    --text-muted:       #507860;
+    --gold:             #88c060;
+    --neon-green:       #40c870;
+    --neon-green-dim:   rgba(64, 200, 112, 0.15);
+}

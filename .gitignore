@@ -1,0 +1,25 @@
+# Lokale Konfiguration mit Zugangsdaten – Vorlage: config/portal.example.php
+config/portal.php
+
+# DB-Dumps mit Echtdaten (Accounts, Sessions, Spielstände)
+install/Backup-*.sql
+*.sql.gz
+
+# Laufzeitdateien
+cron/cron.lock
+cron/logs/
+logs/
+*.log
+
+# Arbeitsordner / Scratch
+temp/
+
+# Lokale Tool-Einstellungen
+.claude/settings.local.json
+
+# OS / Editor
+Thumbs.db
+desktop.ini
+.DS_Store
+.vscode/
+.idea/

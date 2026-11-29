@@ -1,0 +1,218 @@
+<?php
+/**
+ * DIE EWIGEN – Standard-Server-Konfiguration
+ */
+
+return [
+
+    // -------------------------------------------------------------------------
+    // Wirtschaftstick (WT) – Kollektoren, Wandler, Forschung, Bau, Tronics
+    // -------------------------------------------------------------------------
+    'wt_interval'               => 3,     // Minuten
+
+    // -------------------------------------------------------------------------
+    // Kampftick (KT) – Flottenbewegungen, Kampf
+    // -------------------------------------------------------------------------
+    'kt_interval'               => 12,    // Minuten
+
+    // -------------------------------------------------------------------------
+    // Geschwindigkeitsfaktor (gilt für beide Ticks und Bauzeiten)
+    // -------------------------------------------------------------------------
+    'speed_factor'              => 1.0,
+
+    // -------------------------------------------------------------------------
+    // Sektor-Struktur
+    // Gesamtspieler = sector_count × systems_per_sector (automatisch)
+    // -------------------------------------------------------------------------
+    'sector_count'              => 25,
+    'systems_per_sector'        => 3,
+    'sector_promotion_points'   => 200000,
+
+    // -------------------------------------------------------------------------
+    // Startressourcen
+    // -------------------------------------------------------------------------
+    'start_multiplex'           => 10000,
+    'start_dyharra'             => 4000,
+    'start_iradium'             => 0,
+    'start_eternium'            => 0,
+    'start_tronic'              => 0,
+
+    // -------------------------------------------------------------------------
+    // Kollektoren
+    // Produzieren Energie pro WT → direkt an Wandler
+    // Baukosten in Multiplex + Dyharra, exponentiell steigend
+    // Formel: floor(base_cost * exponent^anzahl_vorhandener)
+    // -------------------------------------------------------------------------
+    'collector_base_cost_m'     => 100,
+    'collector_base_cost_d'     => 20,
+    'collector_cost_exponent'   => 1.04,  // Kostenwachstum pro Kollektor
+    'collector_max'             => 500,   // Max. baubare Kollektoren (0=unbegrenzt)
+    'collector_energy_per_wt'   => 100,   // Energie pro Kollektor pro WT
+    'collector_build_wt'        => 4,     // Bauzeit Kollektor in Wirtschaftsticks
+
+    // -------------------------------------------------------------------------
+    // Wandler – Energiekosten pro 1 Einheit Ressource
+    // Energie fließt direkt vom Kollektor, ist kein lagerbarer Rohstoff
+    // -------------------------------------------------------------------------
+    'converter_ratio_multiplex'     => 2,
+    'converter_ratio_dyharra'       => 4,
+    'converter_ratio_iradium'       => 6,
+    'converter_ratio_eternium'      => 8,
+
+    // Erweiterter Wandler
+    'converter_adv_ratio_multiplex' => 1,
+    'converter_adv_ratio_dyharra'   => 2,
+    'converter_adv_ratio_iradium'   => 3,
+    'converter_adv_ratio_eternium'  => 4,
+
+    // -------------------------------------------------------------------------
+    // Kampf – Schiffe haben HP, Überlebende kehren zurück
+    // -------------------------------------------------------------------------
+
+    // Wirkungsgrad – Trägersupport für Kleinschiffe (umatrix aus Original)
+    // 1 Kreuzer/Schlachtschiff/Träger supportet X Jäger/Jagdboote/Bomber
+    'wg_uanz'                   => 500,    // Freigrenze: bis hier kein Support nötig
+    'wg_kreuzer'                => 10,     // 1 Kreuzer  supportet 10 Jäger
+    'wg_schlacht'               => 20,     // 1 Schlachter supportet 20 Jäger
+    'wg_traeger'                => 30,     // 1 Träger   supportet 30 Jäger
+
+    // Wirkungsgrad – Jäger-Bedarf großer Schiffe (smatrix aus Original)
+    'wg_sm_kreuzer'             => 5,      // 1 Kreuzer  braucht 8  Jäger
+    'wg_sm_schlacht'            => 10,     // 1 Schlachter braucht 18 Jäger
+    'wg_sm_traeger'             => 15,      // 1 Träger   braucht 8  Jäger
+
+    // -------------------------------------------------------------------------
+    // Grundertrag pro WT (unabhängig von Gebäuden)
+    'base_income_multiplex'  => 1000,
+    'base_income_dyharra'    => 250,
+    'base_income_iradium'    => 0,
+    'base_income_eternium'   => 0,
+    // Bonus mit Planetarer Börse
+    'trade_bonus_boerse_multiplex' => 1000,
+    'trade_bonus_boerse_dyharra'   => 250,
+    'trade_bonus_boerse_iradium'   => 125,
+    'trade_bonus_boerse_eternium'  => 75,
+    // Bonus mit Weltraumhandelsgilde (überschreibt Börse)
+    'trade_bonus_gilde_multiplex'  => 2000,
+    'trade_bonus_gilde_dyharra'    => 500,
+    'trade_bonus_gilde_iradium'    => 125,
+    'trade_bonus_gilde_eternium'   => 75,
+
+    // Kampf
+    'defense_bonus'        => 10,   // % HP-Bonus für Verteidiger
+    'collector_steal_pct'  => 15,   // Max % der Kollektoren die gestohlen werden
+    'attack_point_limit'   => 0.4,  // Min. Punkte-Anteil des Ziels an eigenen Punkten (0.4 = 40%)
+
+    // NPCs
+    'npc_enabled'        => 0,     // 1 = NPCs werden gespawnt + getickt, 0 = aus
+    'npc_count'          => 25,    // Anzahl NPCs
+    'npc_aggression'     => 0,     // 0=passiv (nur bauen), 1=aktiv (auch angreifen)
+    'npc_max_ship_queue' => 5,     // Max. parallele Schiffs-Bauaufträge pro NPC und Tick
+    'npc_max_def_queue'  => 3,     // Max. parallele Verteidigungs-Bauaufträge pro NPC und Tick
+
+    // Siegbedingung
+    'victory_mode'          => 'points',  // 'points' oder 'ticks'
+    'victory_value'         => 666666666,         // Punkte-Grenze ODER Anzahl WT (0=deaktiviert)
+    'victory_erhabener_pts' => 0,         // Punkte die der Erhabene haben muss (0=victory_value)
+    'victory_erhabener_kts' => 1440,        // KT die der Erhabene die Führung halten muss
+
+    // Punktesystem
+    // -------------------------------------------------------------------------
+    'points_per_collector'      => 10000,
+    'points_agent_cap'          => 50000,  // Agenten geben Punkte bis zu dieser Anzahl
+    'points_per_agent'          => 250,
+
+    // -------------------------------------------------------------------------
+    // Geheimdienst
+    // -------------------------------------------------------------------------
+    // Sonden + Agenten: Kosten/Bauzeit kommen aus dem Techtree
+    // (intel/sonde, intel/agent).
+    // Sonden-Entdeckungschance ergibt sich aus den Scanner-Gebäuden des Ziels:
+    // Weltraumscanner 15 %, Tachyonscanner 30 %, Neutronenscanner 45 %.
+    // Agenten – Erfolg & Verlust (bleiben Server-Balancing)
+    'agent_success_max'         => 0.90,
+    'agent_loss_on_fail'        => 0.10,
+    'agent_convert_rate'        => 0.10,
+
+    // -------------------------------------------------------------------------
+    // Tronics (Zufallsvergabe pro Spieler pro WT)
+    // -------------------------------------------------------------------------
+    // Tronic-Menge skaliert log10(WT+10)*2.3, gekappt zwischen min und 10.
+    // tronic_max ist Legacy/Admin-Anzeige — die effektive Obergrenze ergibt sich aus dem Rundenalter.
+    'tronic_chance'             => 0.05,
+    'tronic_min'                => 1,
+    'tronic_max'                => 10,
+
+    // Zusätzliche Zufallsgeschenke (unabhängige Rolls pro Spieler pro WT)
+    'gift_collector_chance'     => 0.01,   // 1% Chance auf Gratis-Kollektor pro WT
+    'gift_collector_min'        => 1,
+    'gift_collector_max'        => 2,
+    'gift_agent_chance'         => 0.005,  // 0.5% Chance auf Gratis-Agent pro WT
+    'gift_agent_min'            => 1,
+    'gift_agent_max'            => 1,
+
+    // Sektorartefakte (springen zwischen Sektoren)
+    'artifact_enabled'              => 0,     // 1 = aktiviert, 0 = aus
+    'artifact_min_round_age'        => 100,   // ab welchem WT die Artefakte spawnen
+    'artifact_min_ticks_in_sector'  => 20,    // Mindestaufenthalt vor Sprungchance
+    'artifact_jump_chance_per_tick' => 0.03,  // wächst linear pro Tick nach Mindestaufenthalt
+
+    // -------------------------------------------------------------------------
+    // Sektorpolitik – Sektorraumschiffe und Sektor-Sonden
+    // Schiffe und Sonden werden aus dem Sektorlager gebaut (BK-Privileg).
+    // -------------------------------------------------------------------------
+    'sector_ship_cost_multiplex'  => 5000,
+    'sector_ship_cost_dyharra'    => 5000,
+    'sector_ship_cost_iradium'    => 1000,
+    'sector_ship_cost_eternium'   => 2000,
+    'sector_ship_cost_tronic'     => 2,
+    'sector_ship_build_wt'        => 8,
+    'sector_ship_travel_kt'       => 12,    // immer 12 KT (siehe Spec)
+
+    'sector_probe_cost_multiplex' => 1000,
+    'sector_probe_cost_dyharra'   => 1000,
+    'sector_probe_cost_iradium'   => 0,
+    'sector_probe_cost_eternium'  => 0,
+    'sector_probe_cost_tronic'    => 0,
+    'sector_probe_build_wt'       => 2,
+    'sector_probe_detect_chance'  => 1.00,  // wie Spieler-Sonde
+
+    // -------------------------------------------------------------------------
+    // Handel
+    // -------------------------------------------------------------------------
+    'trade_enabled'                => 1,        // 0 = Handel komplett deaktiviert (Menüpunkt versteckt)
+    'trade_tax_pct'                => 5,        // Standard-Umsatzsteuer in % (an Sektorlager)
+    // Hinweis: Sektorkommandanten können die Steuer pro Sektor auf 1–10% setzen,
+    // wenn 'sektor_handelszentrum' im Sektor gebaut ist (siehe sectors.tax_pct).
+    'trade_max_deviation_pct'      => 5,        // max. Abweichung vom Marktwert in %
+    'trade_min_value_pts'          => 100,      // Mindest-Tauschwert in Punkten
+    'trade_max_volume_pct'         => 25,       // max. % der Bestände in Summe aller offenen Anbote
+    'trade_min_duration_wt'        => 60,       // Mindestlaufzeit (Anti-Verstecken über Nacht)
+    'trade_max_duration_wt'        => 120,      // Auto-Expire nach X WT
+    'trade_cancel_penalty_pct'     => 10,       // Strafgebühr beim Abbruch (% des Trade-Wertes, an Sektorlager)
+    'trade_ship_delivery_mode'     => 'half',   // half | equal | double  (gekoppelt an Bauzeit)
+
+    // Tauschwerte für Marktpreis-Berechnung (Punkte pro 1 Einheit Ressource)
+    // Schiffe = Σ Baukosten × Tauschwert je Ressource (rassenspezifisch)
+    'trade_value_multiplex'        => 1,
+    'trade_value_dyharra'          => 2,
+    'trade_value_iradium'          => 3,
+    'trade_value_eternium'         => 4,
+
+    // -------------------------------------------------------------------------
+    // Battleround – Werte werden pro Spieler vergeben wenn die Battleround
+    // gestartet wird (manuell oder automatisch nach Rundenende). Im Server-
+    // Edit unter "Battleround & Reset" überschreibbar — was dort eingegeben
+    // wird, persistiert sticky in server_config und greift auch beim Auto-
+    // Trigger durch den Cron.
+    // -------------------------------------------------------------------------
+    'battleround_multiplex'        => 10_000_000_000,
+    'battleround_dyharra'          => 2_500_000_000,
+    'battleround_iradium'          => 750_000_000,
+    'battleround_eternium'         => 500_000_000,
+    'battleround_tronic'           => 10_000,
+    'battleround_collectors'       => 5000,
+    'battleround_include_npc'      => 0,
+    'battleround_include_sector1'  => 0,
+
+];

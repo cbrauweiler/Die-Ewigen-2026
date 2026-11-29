@@ -1,0 +1,1067 @@
+<?php
+
+namespace DieEwigen\Controllers;
+
+use DieEwigen\Core\Auth;
+use DieEwigen\Models\Server;
+
+class AdminController
+{
+    private Auth   $auth;
+    private Server $serverModel;
+
+    public function __construct()
+    {
+        $this->auth        = new Auth();
+        $this->serverModel = new Server();
+    }
+
+    // -------------------------------------------------------------------------
+    // Admin-Dashboard
+    // -------------------------------------------------------------------------
+
+    public function dashboard(array $params): void
+    {
+        $this->auth->requireSuperAdmin();
+        $servers = $this->serverModel->allForAdmin();
+        $auth      = $this->auth;
+
+        require ROOT . '/src/Views/admin/dashboard.php';
+    }
+
+    // -------------------------------------------------------------------------
+    // Server anlegen
+    // -------------------------------------------------------------------------
+
+    public function serverCreate(array $params): void
+    {
+        $this->auth->requireSuperAdmin();
+        $error   = $_SESSION['admin_error'] ?? null;
+        $success = $_SESSION['admin_success'] ?? null;
+        unset($_SESSION['admin_error'], $_SESSION['admin_success']);
+        $defaults = require ROOT . '/config/server_defaults.php';
+        $auth      = $this->auth;
+
+        require ROOT . '/src/Views/admin/server_create.php';
+    }
+
+    public function serverCreatePost(array $params): void
+    {
+        $this->auth->requireSuperAdmin();
+
+        $rawName = trim($_POST['name'] ?? '');
+        // Slug aus Servername generieren: Kleinbuchstaben, nur a-z0-9, Leerzeichen → _
+        $autoSlug = preg_replace('/[^a-z0-9]+/', '_', strtolower(iconv('UTF-8','ASCII//TRANSLIT', $rawName)));
+        $autoSlug = trim($autoSlug, '_');
+
+        $data = [
+            'slug'          => $autoSlug,
+            'name'          => $rawName,
+            'db_name'       => trim($_POST['db_name'] ?? ''),
+            'galaxy_name'   => $_POST['galaxy_name']  ?? '',
+            'type'          => $_POST['type']         ?? 'production',
+            'status'        => $_POST['status']       ?? 'active',
+            'visible'       => isset($_POST['visible'])       ? 1 : 0,
+            'ticks_enabled' => isset($_POST['ticks_enabled']) ? 1 : 0,
+            'registration'  => $_POST['registration'] ?? 'open',
+        ];
+
+        // Config-Werte aus POST sammeln
+        $defaults = require ROOT . '/config/server_defaults.php';
+        $config   = [];
+        foreach (array_keys($defaults) as $key) {
+            if (isset($_POST['cfg_' . $key])) {
+                $config[$key] = $_POST['cfg_' . $key];
+            }
+        }
+
+        $result = $this->serverModel->create($data, $config);
+
+        if ($result['success']) {
+            $_SESSION['admin_success'] = "Server '{$data['name']}' erfolgreich angelegt.";
+            header('Location: ' . url('/admin'));
+        } else {
+            $_SESSION['admin_error'] = $result['error'];
+            header('Location: ' . url('/admin/server/create'));
+        }
+        exit;
+    }
+
+    // -------------------------------------------------------------------------
+    // Spieler-Landing (Server-Auswahl)
+    // -------------------------------------------------------------------------
+
+    public function playerLanding(array $params): void
+    {
+        $this->auth->requireAdminLevel();
+        $portal = \DieEwigen\Core\Database::portal();
+        $auth   = $this->auth;
+
+        if ($this->auth->isSuperAdmin()) {
+            $servers = $this->serverModel->allForAdmin();
+        } else {
+            $accountId = $this->auth->accountId();
+            $servers   = $portal->fetchAll(
+                "SELECT s.* FROM servers s
+                 JOIN admin_roles ar ON ar.server_id = s.id AND ar.account_id = ?
+                 WHERE ar.role IN ('super_admin','server_admin')
+                 ORDER BY s.name ASC",
+                [$accountId]
+            );
+        }
+
+        require ROOT . '/src/Views/admin/players_landing.php';
+    }
+
+    // -------------------------------------------------------------------------
+    // Spielerverwaltung
+    // -------------------------------------------------------------------------
+
+    public function serverPlayers(array $params): void
+    {
+        $server = $this->serverModel->byId((int)$params['id']);
+        if (!$server) { http_response_code(404); return; }
+        $this->auth->requireServerAdmin($server['id']);
+
+        $db = \DieEwigen\Core\Database::named($server['db_name']);
+        $players = $db->fetchAll(
+            "SELECT p.id, p.player_name, p.race, p.points, p.rank_label,
+                    sec.number AS sector_num, sys.system_number
+             FROM players p
+             LEFT JOIN systems sys ON sys.player_id = p.id
+             LEFT JOIN sectors sec ON sec.id = sys.sector_id
+             WHERE COALESCE(p.is_npc, 0) = 0
+             ORDER BY p.player_name ASC"
+        );
+
+        $error   = $_SESSION['admin_error']   ?? null;
+        $success = $_SESSION['admin_success'] ?? null;
+        unset($_SESSION['admin_error'], $_SESSION['admin_success']);
+        $auth = $this->auth;
+        require ROOT . '/src/Views/admin/server_players.php';
+    }
+
+    public function tradeAudit(array $params): void
+    {
+        $server = $this->serverModel->byId((int)$params['id']);
+        if (!$server) { http_response_code(404); return; }
+        $this->auth->requireServerAdmin($server['id']);
+
+        $db = \DieEwigen\Core\Database::named($server['db_name']);
+
+        $filterPid = isset($_GET['pid']) ? (int)$_GET['pid'] : 0;
+        $filterEvt = $_GET['event'] ?? '';
+
+        $where = []; $bind = [];
+        if ($filterPid > 0) {
+            $where[] = "(o.player_id = ? OR o.accepted_by = ? OR l.actor_id = ?)";
+            $bind[] = $filterPid; $bind[] = $filterPid; $bind[] = $filterPid;
+        }
+        if (in_array($filterEvt, ['created','accepted','cancelled','expired','tax_paid','penalty_paid'], true)) {
+            $where[] = "l.event = ?"; $bind[] = $filterEvt;
+        }
+        $whereSql = $where ? 'WHERE ' . implode(' AND ', $where) : '';
+
+        $logs = [];
+        try {
+            $logs = $db->fetchAll(
+                "SELECT l.*, o.offer_type, o.offer_data, o.offer_value,
+                        o.want_type, o.want_data, o.want_value,
+                        o.player_id AS seller_id, o.accepted_by AS buyer_id,
+                        o.status AS offer_status, o.restricted_race,
+                        ps.player_name AS seller_name,
+                        pb.player_name AS buyer_name,
+                        pa.player_name AS actor_name
+                 FROM trade_log l
+                 LEFT JOIN trade_offers o ON o.id  = l.offer_id
+                 LEFT JOIN players ps     ON ps.id = o.player_id
+                 LEFT JOIN players pb     ON pb.id = o.accepted_by
+                 LEFT JOIN players pa     ON pa.id = l.actor_id
+                 {$whereSql}
+                 ORDER BY l.created_at DESC
+                 LIMIT 500",
+                $bind
+            );
+        } catch (\Throwable $e) {
+            // trade_log existiert evtl. noch nicht
+        }
+
+        $playerOpts = $db->fetchAll(
+            "SELECT id, player_name FROM players WHERE COALESCE(is_npc,0)=0 ORDER BY player_name"
+        );
+
+        $error   = $_SESSION['admin_error']   ?? null;
+        $success = $_SESSION['admin_success'] ?? null;
+        unset($_SESSION['admin_error'], $_SESSION['admin_success']);
+        $auth = $this->auth;
+        require ROOT . '/src/Views/admin/trade_audit.php';
+    }
+
+    public function serverPlayerEdit(array $params): void
+    {
+        $server = $this->serverModel->byId((int)$params['id']);
+        if (!$server) { http_response_code(404); return; }
+        $this->auth->requireServerAdmin($server['id']);
+
+        $db     = \DieEwigen\Core\Database::named($server['db_name']);
+        $portal = \DieEwigen\Core\Database::portal();
+        $pid    = (int)$params['pid'];
+
+        $player = $db->fetchOne(
+            "SELECT p.*, sec.number AS sector_num, sys.system_number
+             FROM players p
+             LEFT JOIN systems sys ON sys.player_id = p.id
+             LEFT JOIN sectors sec ON sec.id = sys.sector_id
+             WHERE p.id = ?", [$pid]
+        );
+        if (!$player) { http_response_code(404); return; }
+
+        $resources  = $db->fetchOne("SELECT * FROM resources WHERE player_id=?", [$pid]) ?? [];
+        $collectors = (int)($db->fetchValue("SELECT COALESCE(quantity,0) FROM collectors WHERE player_id=?", [$pid]) ?? 0);
+
+        $race         = $player['race'];
+        $loadCategory = function (string $cat) use ($portal, $race): array {
+            $rows = $portal->fetchAll(
+                "SELECT `key`, general_name, race_names FROM techtree_items
+                 WHERE category=? AND active=1 ORDER BY sort_order",
+                [$cat]
+            );
+            foreach ($rows as &$row) {
+                $names = json_decode($row['race_names'] ?? '{}', true) ?: [];
+                $row['general_name'] = !empty($names[$race]) ? $names[$race] : $row['general_name'];
+                unset($row['race_names']);
+            }
+            return $rows;
+        };
+        $ttShips     = $loadCategory('ships');
+        $ttDefenses  = $loadCategory('defenses');
+        // Sektorgebäude haben jetzt eine eigene Kategorie und tauchen hier
+        // nicht mehr auf — Spieler können sie ohnehin nicht bauen.
+        $ttBuildings = $loadCategory('buildings');
+        $ttResearch  = $loadCategory('research');
+
+        $ships     = array_column($db->fetchAll("SELECT ship_type,     quantity FROM ships     WHERE player_id=?", [$pid]), 'quantity',  'ship_type');
+        $defenses  = array_column($db->fetchAll("SELECT defense_type,  quantity FROM defenses  WHERE player_id=?", [$pid]), 'quantity',  'defense_type');
+        $buildings = array_column($db->fetchAll("SELECT building_type, level    FROM buildings WHERE player_id=?", [$pid]), 'level',     'building_type');
+        $research  = array_column($db->fetchAll("SELECT research_type, level    FROM research  WHERE player_id=?", [$pid]), 'level',     'research_type');
+
+        $fleets = $db->fetchAll(
+            "SELECT f.*, tp.player_name AS target_name,
+                    sec_t.number AS target_sector, sys_t.system_number AS target_system
+             FROM fleets f
+             LEFT JOIN players tp ON tp.id = f.target_player_id
+             LEFT JOIN systems sys_t ON sys_t.player_id = tp.id
+             LEFT JOIN sectors sec_t ON sec_t.id = sys_t.sector_id
+             WHERE f.player_id=? ORDER BY f.slot_number", [$pid]
+        );
+
+        $error   = $_SESSION['admin_error']   ?? null;
+        $success = $_SESSION['admin_success'] ?? null;
+        unset($_SESSION['admin_error'], $_SESSION['admin_success']);
+        $auth = $this->auth;
+        require ROOT . '/src/Views/admin/server_player_edit.php';
+    }
+
+    public function serverPlayerSave(array $params): void
+    {
+        $server = $this->serverModel->byId((int)$params['id']);
+        if (!$server) { http_response_code(404); return; }
+        $this->auth->requireServerAdmin($server['id']);
+
+        $db      = \DieEwigen\Core\Database::named($server['db_name']);
+        $pid     = (int)$params['pid'];
+        $section = $_POST['section'] ?? '';
+
+        if (!$db->fetchOne("SELECT id FROM players WHERE id=?", [$pid])) {
+            http_response_code(404); return;
+        }
+
+        switch ($section) {
+            case 'overview':
+                $races = ['eternal','ishtar','ktharr','ztahara'];
+                $race  = in_array($_POST['race'] ?? '', $races) ? $_POST['race'] : 'eternal';
+                $db->update('players', [
+                    'player_name' => mb_substr(trim($_POST['player_name'] ?? ''), 0, 32),
+                    'race'        => $race,
+                    'rank_label'  => mb_substr(trim($_POST['rank_label'] ?? ''), 0, 64),
+                    'points'      => max(0, (int)($_POST['points'] ?? 0)),
+                ], 'id=?', [$pid]);
+                break;
+
+            case 'resources':
+                $db->execute(
+                    "INSERT INTO resources (player_id, multiplex, dyharra, iradium, eternium, tronic)
+                     VALUES (?,?,?,?,?,?)
+                     ON DUPLICATE KEY UPDATE
+                         multiplex=VALUES(multiplex), dyharra=VALUES(dyharra),
+                         iradium=VALUES(iradium),     eternium=VALUES(eternium), tronic=VALUES(tronic)",
+                    [$pid,
+                     max(0, (float)($_POST['multiplex'] ?? 0)),
+                     max(0, (float)($_POST['dyharra']   ?? 0)),
+                     max(0, (float)($_POST['iradium']   ?? 0)),
+                     max(0, (float)($_POST['eternium']  ?? 0)),
+                     max(0, (int)  ($_POST['tronic']    ?? 0)),
+                    ]
+                );
+                $db->execute(
+                    "INSERT INTO collectors (player_id, quantity) VALUES (?,?)
+                     ON DUPLICATE KEY UPDATE quantity=VALUES(quantity)",
+                    [$pid, max(0, (int)($_POST['collectors'] ?? 0))]
+                );
+                break;
+
+            case 'ships':
+            case 'defenses':
+                $table = $section === 'ships' ? 'ships' : 'defenses';
+                $col   = $section === 'ships' ? 'ship_type' : 'defense_type';
+                foreach (($_POST[$section] ?? []) as $type => $qty) {
+                    $type = preg_replace('/[^a-z0-9_]/', '', (string)$type);
+                    $qty  = max(0, (int)$qty);
+                    if (!$type) continue;
+                    if ($qty > 0) {
+                        $db->execute(
+                            "INSERT INTO {$table} (player_id, {$col}, quantity) VALUES (?,?,?)
+                             ON DUPLICATE KEY UPDATE quantity=VALUES(quantity)",
+                            [$pid, $type, $qty]
+                        );
+                    } else {
+                        $db->execute("DELETE FROM {$table} WHERE player_id=? AND {$col}=?", [$pid, $type]);
+                    }
+                }
+                break;
+
+            case 'buildings':
+            case 'research':
+                $table = $section;
+                $col   = $section === 'buildings' ? 'building_type' : 'research_type';
+                // Sektorgebäude-Keys nicht für Spieler zulassen (gehören dem Sektor).
+                $sectorKeys = [];
+                if ($section === 'buildings') {
+                    $sectorKeys = array_column(\DieEwigen\Core\Database::portal()->fetchAll(
+                        "SELECT `key` FROM techtree_items WHERE category='sector_buildings'"
+                    ), 'key');
+                    $sectorKeys = array_flip($sectorKeys);
+                }
+                foreach (($_POST[$section] ?? []) as $type => $level) {
+                    $type  = preg_replace('/[^a-z0-9_]/', '', (string)$type);
+                    $level = max(0, (int)$level);
+                    if (!$type) continue;
+                    if ($section === 'buildings' && isset($sectorKeys[$type])) continue;
+                    if ($level > 0) {
+                        $db->execute(
+                            "INSERT INTO {$table} (player_id, {$col}, level) VALUES (?,?,?)
+                             ON DUPLICATE KEY UPDATE level=VALUES(level)",
+                            [$pid, $type, $level]
+                        );
+                    } else {
+                        $db->execute("DELETE FROM {$table} WHERE player_id=? AND {$col}=?", [$pid, $type]);
+                    }
+                }
+                break;
+        }
+
+        $_SESSION['admin_success'] = 'Gespeichert.';
+        header('Location: ' . url("/admin/server/{$server['id']}/player/{$pid}?tab={$section}")); exit;
+    }
+
+    /**
+     * Massenaktion: Ressourcen/Kollektoren addieren, Gebäude/Forschungen
+     * gesamt freischalten. Wirkt auf alle echten Spieler (keine NPCs).
+     */
+    public function serverPlayersBulk(array $params): void
+    {
+        $server = $this->serverModel->byId((int)$params['id']);
+        if (!$server) { http_response_code(404); return; }
+        $this->auth->requireServerAdmin($server['id']);
+
+        $db     = \DieEwigen\Core\Database::named($server['db_name']);
+        $portal = \DieEwigen\Core\Database::portal();
+
+        $playerIds = array_column(
+            $db->fetchAll("SELECT id FROM players WHERE COALESCE(is_npc,0)=0"),
+            'id'
+        );
+        if (empty($playerIds)) {
+            $_SESSION['admin_error'] = 'Keine Spieler vorhanden.';
+            header('Location: ' . url("/admin/server/{$server['id']}/players")); exit;
+        }
+
+        $colAdd = max(0, (int)($_POST['add_collectors'] ?? 0));
+        $resAdd = [
+            'multiplex' => max(0, (float)($_POST['add_multiplex'] ?? 0)),
+            'dyharra'   => max(0, (float)($_POST['add_dyharra']   ?? 0)),
+            'iradium'   => max(0, (float)($_POST['add_iradium']   ?? 0)),
+            'eternium'  => max(0, (float)($_POST['add_eternium']  ?? 0)),
+            'tronic'    => max(0, (int)  ($_POST['add_tronic']    ?? 0)),
+        ];
+        $resSum          = array_sum($resAdd);
+        $unlockBuildings = !empty($_POST['unlock_buildings']);
+        $unlockResearch  = !empty($_POST['unlock_research']);
+
+        if ($colAdd === 0 && $resSum == 0 && !$unlockBuildings && !$unlockResearch) {
+            $_SESSION['admin_error'] = 'Nichts ausgewählt.';
+            header('Location: ' . url("/admin/server/{$server['id']}/players")); exit;
+        }
+
+        // Sektorgebäude gehören dem Sektor, nicht dem Spieler → nur 'buildings'.
+        $bldKeys = $unlockBuildings ? array_column($portal->fetchAll(
+            "SELECT `key` FROM techtree_items WHERE category='buildings' AND active=1"
+        ), 'key') : [];
+        $resKeys = $unlockResearch ? array_column($portal->fetchAll(
+            "SELECT `key` FROM techtree_items WHERE category='research' AND active=1"
+        ), 'key') : [];
+
+        $db->beginTransaction();
+        try {
+            foreach ($playerIds as $pid) {
+                if ($colAdd > 0) {
+                    $db->execute(
+                        "INSERT INTO collectors (player_id, quantity) VALUES (?, ?)
+                         ON DUPLICATE KEY UPDATE quantity = quantity + VALUES(quantity)",
+                        [$pid, $colAdd]
+                    );
+                }
+                if ($resSum > 0) {
+                    $db->execute(
+                        "INSERT INTO resources (player_id, multiplex, dyharra, iradium, eternium, tronic)
+                         VALUES (?,?,?,?,?,?)
+                         ON DUPLICATE KEY UPDATE
+                            multiplex = multiplex + VALUES(multiplex),
+                            dyharra   = dyharra   + VALUES(dyharra),
+                            iradium   = iradium   + VALUES(iradium),
+                            eternium  = eternium  + VALUES(eternium),
+                            tronic    = tronic    + VALUES(tronic)",
+                        [$pid, $resAdd['multiplex'], $resAdd['dyharra'],
+                               $resAdd['iradium'],   $resAdd['eternium'], $resAdd['tronic']]
+                    );
+                }
+                foreach ($bldKeys as $key) {
+                    $db->execute(
+                        "INSERT INTO buildings (player_id, building_type, level) VALUES (?, ?, 1)
+                         ON DUPLICATE KEY UPDATE level = GREATEST(level, 1)",
+                        [$pid, $key]
+                    );
+                }
+                foreach ($resKeys as $key) {
+                    $db->execute(
+                        "INSERT INTO research (player_id, research_type, level) VALUES (?, ?, 1)
+                         ON DUPLICATE KEY UPDATE level = GREATEST(level, 1)",
+                        [$pid, $key]
+                    );
+                }
+            }
+            $db->commit();
+        } catch (\Throwable $e) {
+            $db->rollback();
+            $_SESSION['admin_error'] = 'Fehler: ' . $e->getMessage();
+            header('Location: ' . url("/admin/server/{$server['id']}/players")); exit;
+        }
+
+        $bits = [];
+        if ($colAdd > 0)      $bits[] = "+{$colAdd} Kollektoren";
+        if ($resSum > 0)      $bits[] = 'Ressourcen +';
+        if ($unlockBuildings) $bits[] = count($bldKeys) . ' Gebäude freigeschaltet';
+        if ($unlockResearch)  $bits[] = count($resKeys) . ' Forschungen freigeschaltet';
+        $_SESSION['admin_success'] = implode(', ', $bits) . ' für ' . count($playerIds) . ' Spieler.';
+        header('Location: ' . url("/admin/server/{$server['id']}/players")); exit;
+    }
+
+    // -------------------------------------------------------------------------
+    // Sektoradministration
+    // -------------------------------------------------------------------------
+
+    public function sectorLanding(array $params): void
+    {
+        $this->auth->requireAdminLevel();
+        $portal = \DieEwigen\Core\Database::portal();
+        $auth   = $this->auth;
+
+        if ($this->auth->isSuperAdmin()) {
+            $servers = $this->serverModel->allForAdmin();
+        } else {
+            $accountId = $this->auth->accountId();
+            $servers   = $portal->fetchAll(
+                "SELECT s.* FROM servers s
+                 JOIN admin_roles ar ON ar.server_id = s.id AND ar.account_id = ?
+                 WHERE ar.role IN ('super_admin','server_admin')
+                 ORDER BY s.name ASC",
+                [$accountId]
+            );
+        }
+
+        require ROOT . '/src/Views/admin/sectors_landing.php';
+    }
+
+    public function serverSectors(array $params): void
+    {
+        $server = $this->serverModel->byId((int)$params['id']);
+        if (!$server) { http_response_code(404); return; }
+        $this->auth->requireServerAdmin($server['id']);
+
+        $db = \DieEwigen\Core\Database::named($server['db_name']);
+        $sectors = $db->fetchAll(
+            "SELECT s.*,
+                    pc.player_name AS commander_name,
+                    pb.player_name AS bk_name,
+                    (SELECT COUNT(*) FROM sector_buildings sb WHERE sb.sector_id = s.id) AS building_count
+             FROM sectors s
+             LEFT JOIN players pc ON pc.id = s.commander_id
+             LEFT JOIN players pb ON pb.id = s.base_commander_id
+             ORDER BY s.number ASC"
+        );
+
+        $error   = $_SESSION['admin_error']   ?? null;
+        $success = $_SESSION['admin_success'] ?? null;
+        unset($_SESSION['admin_error'], $_SESSION['admin_success']);
+        $auth = $this->auth;
+        require ROOT . '/src/Views/admin/server_sectors.php';
+    }
+
+    public function serverSectorEdit(array $params): void
+    {
+        $server = $this->serverModel->byId((int)$params['id']);
+        if (!$server) { http_response_code(404); return; }
+        $this->auth->requireServerAdmin($server['id']);
+
+        $db     = \DieEwigen\Core\Database::named($server['db_name']);
+        $portal = \DieEwigen\Core\Database::portal();
+        $sid    = (int)$params['sid'];
+
+        $sector = $db->fetchOne("SELECT * FROM sectors WHERE id = ?", [$sid]);
+        if (!$sector) { http_response_code(404); return; }
+
+        $resources = $db->fetchOne("SELECT * FROM sector_resources WHERE sector_id = ?", [$sid])
+                     ?? ['multiplex'=>0,'dyharra'=>0,'iradium'=>0,'eternium'=>0,'tronic'=>0];
+
+        $built = array_flip(array_column(
+            $db->fetchAll("SELECT building_key FROM sector_buildings WHERE sector_id = ?", [$sid]),
+            'building_key'
+        ));
+
+        $sectorBuildings = $portal->fetchAll(
+            "SELECT `key`, general_name FROM techtree_items
+             WHERE category='sector_buildings' AND active=1
+             ORDER BY sort_order"
+        );
+
+        // Spielerliste des Sektors für SK-/BK-Auswahl
+        $sectorPlayers = $db->fetchAll(
+            "SELECT id, player_name FROM players
+             WHERE sector_id = ? AND COALESCE(is_npc,0)=0
+             ORDER BY player_name ASC",
+            [$sid]
+        );
+
+        $error   = $_SESSION['admin_error']   ?? null;
+        $success = $_SESSION['admin_success'] ?? null;
+        unset($_SESSION['admin_error'], $_SESSION['admin_success']);
+        $auth = $this->auth;
+        require ROOT . '/src/Views/admin/server_sector_edit.php';
+    }
+
+    public function serverSectorSave(array $params): void
+    {
+        $server = $this->serverModel->byId((int)$params['id']);
+        if (!$server) { http_response_code(404); return; }
+        $this->auth->requireServerAdmin($server['id']);
+
+        $db     = \DieEwigen\Core\Database::named($server['db_name']);
+        $portal = \DieEwigen\Core\Database::portal();
+        $sid    = (int)$params['sid'];
+        $section = $_POST['section'] ?? '';
+
+        if (!$db->fetchOne("SELECT id FROM sectors WHERE id = ?", [$sid])) {
+            http_response_code(404); return;
+        }
+
+        switch ($section) {
+            case 'overview':
+                $name = mb_substr(trim($_POST['sector_name'] ?? ''), 0, 64);
+                $tax  = max(0, min(10, (int)($_POST['tax_pct'] ?? 0)));
+                $sk   = (int)($_POST['commander_id'] ?? 0)      ?: null;
+                $bk   = (int)($_POST['base_commander_id'] ?? 0) ?: null;
+                // SK und BK müssen Spieler im Sektor sein, sonst wird auf NULL gesetzt.
+                foreach (['sk' => &$sk, 'bk' => &$bk] as $_ => &$cand) {
+                    if ($cand !== null) {
+                        $exists = $db->fetchValue(
+                            "SELECT 1 FROM players WHERE id = ? AND sector_id = ?",
+                            [$cand, $sid]
+                        );
+                        if (!$exists) $cand = null;
+                    }
+                }
+                unset($cand);
+                $db->update('sectors', [
+                    'sector_name'       => $name !== '' ? $name : null,
+                    'tax_pct'           => $tax,
+                    'commander_id'      => $sk,
+                    'base_commander_id' => $bk,
+                ], 'id = ?', [$sid]);
+                break;
+
+            case 'buildings':
+                $valid = array_flip(array_column($portal->fetchAll(
+                    "SELECT `key` FROM techtree_items
+                     WHERE category='sector_buildings' AND active=1"
+                ), 'key'));
+                foreach (($_POST['buildings'] ?? []) as $key => $built) {
+                    $key = preg_replace('/[^a-z0-9_]/', '', (string)$key);
+                    if (!$key || !isset($valid[$key])) continue;
+                    if ((int)$built === 1) {
+                        $db->execute(
+                            "INSERT IGNORE INTO sector_buildings (sector_id, building_key) VALUES (?, ?)",
+                            [$sid, $key]
+                        );
+                    } else {
+                        $db->execute(
+                            "DELETE FROM sector_buildings WHERE sector_id = ? AND building_key = ?",
+                            [$sid, $key]
+                        );
+                    }
+                }
+                break;
+
+            case 'resources':
+                $db->execute(
+                    "INSERT INTO sector_resources (sector_id, multiplex, dyharra, iradium, eternium, tronic)
+                     VALUES (?,?,?,?,?,?)
+                     ON DUPLICATE KEY UPDATE
+                         multiplex=VALUES(multiplex), dyharra=VALUES(dyharra),
+                         iradium=VALUES(iradium),     eternium=VALUES(eternium), tronic=VALUES(tronic)",
+                    [$sid,
+                     max(0, (float)($_POST['multiplex'] ?? 0)),
+                     max(0, (float)($_POST['dyharra']   ?? 0)),
+                     max(0, (float)($_POST['iradium']   ?? 0)),
+                     max(0, (float)($_POST['eternium']  ?? 0)),
+                     max(0, (int)  ($_POST['tronic']    ?? 0)),
+                    ]
+                );
+                break;
+        }
+
+        $_SESSION['admin_success'] = 'Gespeichert.';
+        header('Location: ' . url("/admin/server/{$server['id']}/sector/{$sid}?tab={$section}")); exit;
+    }
+
+    // -------------------------------------------------------------------------
+    // Server bearbeiten
+    // -------------------------------------------------------------------------
+
+    public function serverEdit(array $params): void
+    {
+        $server = $this->serverModel->byId((int) $params['id']);
+        if (!$server) { http_response_code(404); return; }
+
+        $this->auth->requireServerAdmin($server['id']);
+
+        $config  = $this->serverModel->config($server['id']);
+        $error   = $_SESSION['admin_error'] ?? null;
+        $success = $_SESSION['admin_success'] ?? null;
+        unset($_SESSION['admin_error'], $_SESSION['admin_success']);
+        $defaults = require ROOT . '/config/server_defaults.php';
+
+        $auth      = $this->auth;
+
+
+        require ROOT . '/src/Views/admin/server_edit.php';
+    }
+
+    public function serverEditPost(array $params): void
+    {
+        $server = $this->serverModel->byId((int) $params['id']);
+        if (!$server) { http_response_code(404); return; }
+
+        $this->auth->requireServerAdmin($server['id']);
+
+        // Meta-Daten
+        $this->serverModel->updateMeta($server['id'], [
+            'name'          => $_POST['name']         ?? $server['name'],
+            'galaxy_name'   => $_POST['galaxy_name']  ?? $server['galaxy_name'],
+            'type'          => $_POST['type']         ?? $server['type'],
+            'status'        => $_POST['status']       ?? $server['status'],
+            'visible'       => isset($_POST['visible'])       ? 1 : 0,
+            'ticks_enabled' => isset($_POST['ticks_enabled']) ? 1 : 0,
+            'registration'  => $_POST['registration'] ?? $server['registration'],
+        ]);
+
+        // Config
+        $defaults = require ROOT . '/config/server_defaults.php';
+        $config   = [];
+        foreach (array_keys($defaults) as $key) {
+            if (isset($_POST['cfg_' . $key])) {
+                $config[$key] = $_POST['cfg_' . $key];
+            }
+        }
+        $this->serverModel->updateConfig($server['id'], $config);
+
+        $_SESSION['admin_success'] = 'Server aktualisiert.';
+        header('Location: ' . url('/admin/server/' . $server['id'] . '/edit'));
+        exit;
+    }
+
+    // -------------------------------------------------------------------------
+    // Server-Feld per Klick umschalten
+    // -------------------------------------------------------------------------
+
+    public function serverToggle(array $params): void
+    {
+        $this->auth->requireSuperAdmin();
+        $server = $this->serverModel->byId((int)$params['id']);
+        if (!$server) { http_response_code(404); return; }
+
+        switch ($params['field'] ?? '') {
+            case 'status':
+                $next = match($server['status']) {
+                    'active'      => 'maintenance',
+                    'maintenance' => 'closed',
+                    default       => 'active',
+                };
+                $this->serverModel->updateMeta($server['id'], ['status' => $next]);
+                break;
+            case 'registration':
+                $next = match($server['registration']) {
+                    'open'   => 'invite',
+                    'invite' => 'closed',
+                    default  => 'open',
+                };
+                $this->serverModel->updateMeta($server['id'], ['registration' => $next]);
+                break;
+            case 'ticks':
+                $this->serverModel->updateMeta($server['id'], [
+                    'ticks_enabled' => ($server['ticks_enabled'] ?? 1) ? 0 : 1,
+                ]);
+                break;
+        }
+        header('Location: ' . url('/admin')); exit;
+    }
+
+    // -------------------------------------------------------------------------
+    // Server löschen
+    // -------------------------------------------------------------------------
+
+    public function serverDelete(array $params): void
+    {
+        $this->auth->requireSuperAdmin();
+        $result = $this->serverModel->delete((int)$params['id']);
+        if ($result['success']) {
+            $_SESSION['admin_success'] = 'Server wurde gelöscht.';
+        } else {
+            $_SESSION['admin_error'] = $result['error'];
+        }
+        header('Location: ' . url('/admin')); exit;
+    }
+
+    // -------------------------------------------------------------------------
+    // DEV-Server Reset
+    // -------------------------------------------------------------------------
+
+    public function serverReset(array $params): void
+    {
+        $this->auth->requireSuperAdmin();
+        $result = $this->serverModel->reset((int) $params['id']);
+        if ($result['success']) {
+            $_SESSION['admin_success'] = 'Server wurde zurückgesetzt.';
+        } else {
+            $_SESSION['admin_error'] = $result['error'];
+        }
+        header('Location: ' . url('/admin'));
+        exit;
+    }
+
+    // -------------------------------------------------------------------------
+    // Admin-Rollen verwalten (Super-Admin only)
+    // -------------------------------------------------------------------------
+
+    public function admins(array $params): void
+    {
+        $this->auth->requireSuperAdmin();
+        $db      = \DieEwigen\Core\Database::portal();
+        $admins  = $db->fetchAll(
+            "SELECT ar.*, a.username, s.name AS server_name
+             FROM admin_roles ar
+             JOIN accounts a ON a.id = ar.account_id
+             LEFT JOIN servers s ON s.id = ar.server_id
+             ORDER BY ar.role, a.username"
+        );
+        $servers = $this->serverModel->all(true);
+        $error   = $_SESSION['admin_error'] ?? null;
+        $success = $_SESSION['admin_success'] ?? null;
+        unset($_SESSION['admin_error'], $_SESSION['admin_success']);
+        $auth      = $this->auth;
+
+        require ROOT . '/src/Views/admin/admins.php';
+    }
+
+    public function adminGrantPost(array $params): void
+    {
+        $this->auth->requireSuperAdmin();
+        $db        = \DieEwigen\Core\Database::portal();
+        $username  = trim($_POST['username'] ?? '');
+        $role      = $_POST['role'] ?? '';
+        $serverId  = !empty($_POST['server_id']) ? (int) $_POST['server_id'] : null;
+
+        $validRoles = ['super_admin', 'server_admin', 'supporter'];
+        if (!in_array($role, $validRoles)) {
+            $_SESSION['admin_error'] = 'Ungültige Rolle.';
+        } elseif (in_array($role, ['server_admin', 'supporter']) && !$serverId) {
+            $_SESSION['admin_error'] = 'Server-Auswahl erforderlich.';
+        } else {
+            $account = $db->fetchOne("SELECT id FROM accounts WHERE username = ?", [$username]);
+            if (!$account) {
+                $_SESSION['admin_error'] = "Benutzer '$username' nicht gefunden.";
+            } else {
+                $db->insert('admin_roles', [
+                    'account_id' => $account['id'],
+                    'role'       => $role,
+                    'server_id'  => $serverId,
+                    'granted_by' => $this->auth->accountId(),
+                    'granted_at' => date('Y-m-d H:i:s'),
+                ]);
+                $_SESSION['admin_success'] = "Rolle vergeben.";
+            }
+        }
+        header('Location: ' . url('/admin/admins'));
+        exit;
+    }
+
+    public function adminRevokePost(array $params): void
+    {
+        $this->auth->requireSuperAdmin();
+        $db = \DieEwigen\Core\Database::portal();
+        $db->execute("DELETE FROM admin_roles WHERE id = ?", [(int) $params['id']]);
+        $_SESSION['admin_success'] = 'Rolle entzogen.';
+        header('Location: ' . url('/admin/admins'));
+        exit;
+    }
+
+    public function combatSimulator(array $params): void
+    {
+        $this->auth->requireSuperAdmin();
+        $auth = $this->auth;
+        require ROOT . '/src/Views/admin/combat_simulator.php';
+    }
+
+    // -------------------------------------------------------------------------
+    // Kristallpalast-Ankündigungen
+    // -------------------------------------------------------------------------
+
+    public function announcements(array $params): void
+    {
+        $this->auth->requireSuperAdmin();
+        $db = \DieEwigen\Core\Database::portal();
+
+        $announcements = $db->fetchAll(
+            "SELECT a.*, ac.username AS author, s.name AS server_name
+             FROM announcements a
+             LEFT JOIN accounts ac ON ac.id = a.account_id
+             LEFT JOIN servers s ON s.id = a.server_id
+             ORDER BY a.is_pinned DESC, a.created_at DESC"
+        );
+        $servers = $db->fetchAll("SELECT id, name FROM servers ORDER BY name ASC");
+
+        $editItem = null;
+        if (!empty($params['id'])) {
+            $editItem = $db->fetchOne("SELECT * FROM announcements WHERE id=?", [(int)$params['id']]);
+        }
+
+        $error   = $_SESSION['admin_error']   ?? null;
+        $success = $_SESSION['admin_success'] ?? null;
+        unset($_SESSION['admin_error'], $_SESSION['admin_success']);
+
+        $auth = $this->auth;
+        require ROOT . '/src/Views/admin/announcements.php';
+    }
+
+    public function announcementSave(array $params): void
+    {
+        $this->auth->requireSuperAdmin();
+        $db = \DieEwigen\Core\Database::portal();
+
+        $id       = (int)($_POST['id'] ?? 0);
+        $rawSrv   = $_POST['server_id'] ?? '';
+        $serverId = ($rawSrv === '' || $rawSrv === '0') ? null : (int)$rawSrv;
+        $subject  = mb_substr(trim($_POST['subject'] ?? ''), 0, 255);
+        $body     = trim($_POST['body'] ?? '');
+        $isPinned = isset($_POST['is_pinned']) ? 1 : 0;
+
+        if ($subject === '' || $body === '') {
+            $_SESSION['admin_error'] = 'Betreff und Text sind Pflichtfelder.';
+            $back = $id > 0 ? url('/admin/announcements/'.$id.'/edit') : url('/admin/announcements');
+            header('Location: ' . $back); exit;
+        }
+
+        if ($id > 0) {
+            $db->update('announcements', [
+                'server_id' => $serverId,
+                'subject'   => $subject,
+                'body'      => $body,
+                'is_pinned' => $isPinned,
+            ], 'id = ?', [$id]);
+            $_SESSION['admin_success'] = 'Ankündigung aktualisiert.';
+        } else {
+            $db->insert('announcements', [
+                'server_id'  => $serverId,
+                'account_id' => $_SESSION['account_id'] ?? null,
+                'subject'    => $subject,
+                'body'       => $body,
+                'is_pinned'  => $isPinned,
+                'created_at' => date('Y-m-d H:i:s'),
+            ]);
+            $_SESSION['admin_success'] = 'Ankündigung erstellt.';
+        }
+
+        header('Location: ' . url('/admin/announcements')); exit;
+    }
+
+    public function announcementDelete(array $params): void
+    {
+        $this->auth->requireSuperAdmin();
+        $db = \DieEwigen\Core\Database::portal();
+        $db->execute("DELETE FROM announcements WHERE id=?", [(int)$params['id']]);
+        $_SESSION['admin_success'] = 'Ankündigung gelöscht.';
+        header('Location: ' . url('/admin/announcements')); exit;
+    }
+
+    // -------------------------------------------------------------------------
+    // Battleround / Rundenreset (pro Server)
+    // -------------------------------------------------------------------------
+
+    /** Battleround sofort starten — Werte aus dem Form, sticky in server_config. */
+    public function battleroundStart(array $params): void
+    {
+        $this->auth->requireSuperAdmin();
+        $serverId = (int)$params['id'];
+
+        $opts = [
+            'multiplex'       => max(0, (int)($_POST['multiplex']  ?? 0)),
+            'dyharra'         => max(0, (int)($_POST['dyharra']    ?? 0)),
+            'iradium'         => max(0, (int)($_POST['iradium']    ?? 0)),
+            'eternium'        => max(0, (int)($_POST['eternium']   ?? 0)),
+            'tronic'          => max(0, (int)($_POST['tronic']     ?? 0)),
+            'collectors'      => max(0, (int)($_POST['collectors'] ?? 0)),
+            'include_npc'     => isset($_POST['include_npc']),
+            'include_sector1' => isset($_POST['include_sector1']),
+        ];
+
+        // Sticky in server_config schreiben — der Cron-Auto-Trigger liest hier.
+        $portal = \DieEwigen\Core\Database::portal();
+        $cfgMap = [
+            'battleround_multiplex'       => $opts['multiplex'],
+            'battleround_dyharra'         => $opts['dyharra'],
+            'battleround_iradium'         => $opts['iradium'],
+            'battleround_eternium'        => $opts['eternium'],
+            'battleround_tronic'          => $opts['tronic'],
+            'battleround_collectors'      => $opts['collectors'],
+            'battleround_include_npc'     => $opts['include_npc']     ? 1 : 0,
+            'battleround_include_sector1' => $opts['include_sector1'] ? 1 : 0,
+        ];
+        foreach ($cfgMap as $key => $val) {
+            $portal->execute(
+                "INSERT INTO server_config (server_id, config_key, config_value)
+                 VALUES (?, ?, ?)
+                 ON DUPLICATE KEY UPDATE config_value = VALUES(config_value)",
+                [$serverId, $key, (string)$val]
+            );
+        }
+
+        try {
+            (new \DieEwigen\Core\RoundManager())->startBattleround($serverId, $opts);
+            $_SESSION['admin_success'] = 'Battleround gestartet.';
+        } catch (\Throwable $e) {
+            $_SESSION['admin_error'] = 'Battleround-Start fehlgeschlagen: '.$e->getMessage();
+        }
+        header('Location: ' . url('/admin/server/'.$serverId.'/edit')); exit;
+    }
+
+    /** Geplante Battleround/Reset/Restart abbrechen (Timestamps löschen, kein Reset). */
+    public function battleroundCancel(array $params): void
+    {
+        $this->auth->requireSuperAdmin();
+        $serverId = (int)$params['id'];
+        \DieEwigen\Core\Database::portal()->execute(
+            "UPDATE servers
+                SET battleround_start_at = NULL,
+                    battleround_end_at = NULL,
+                    next_round_start_at = NULL
+              WHERE id = ?",
+            [$serverId]
+        );
+        $_SESSION['admin_success'] = 'Geplante Aktionen abgebrochen.';
+        header('Location: ' . url('/admin/server/'.$serverId.'/edit')); exit;
+    }
+
+    /** Datum/Uhrzeit-Pläne setzen (Battleround-End, neue Runde, Auto-After-Hours). */
+    public function battleroundSchedule(array $params): void
+    {
+        $this->auth->requireSuperAdmin();
+        $serverId = (int)$params['id'];
+
+        $endAt   = self::parseDateTime($_POST['battleround_end_at'] ?? '');
+        $nextAt  = self::parseDateTime($_POST['next_round_start_at'] ?? '');
+        $hours   = (int)($_POST['auto_battleround_hours_after_end'] ?? 0);
+        $hours   = $hours > 0 ? $hours : null;
+
+        // Neue Runde muss min. 1h nach Battleround-Ende liegen
+        if ($endAt && $nextAt && strtotime($nextAt) < strtotime($endAt) + 3600) {
+            $_SESSION['admin_error'] = 'Start der neuen Runde muss mindestens eine Stunde nach dem Battleround-Ende liegen.';
+            header('Location: ' . url('/admin/server/'.$serverId.'/edit')); exit;
+        }
+
+        \DieEwigen\Core\Database::portal()->execute(
+            "UPDATE servers
+                SET battleround_end_at = ?,
+                    next_round_start_at = ?,
+                    auto_battleround_hours_after_end = ?
+              WHERE id = ?",
+            [$endAt, $nextAt, $hours, $serverId]
+        );
+        $_SESSION['admin_success'] = 'Zeitplan gespeichert.';
+        header('Location: ' . url('/admin/server/'.$serverId.'/edit')); exit;
+    }
+
+    /** Rundenreset jetzt durchführen — Slug-Confirm Pflicht. */
+    public function roundResetNow(array $params): void
+    {
+        $this->auth->requireSuperAdmin();
+        $serverId = (int)$params['id'];
+        $server   = $this->serverModel->byId($serverId);
+        if (!$server) { http_response_code(404); return; }
+
+        $confirm = trim($_POST['confirm_slug'] ?? '');
+        if ($confirm !== $server['slug']) {
+            $_SESSION['admin_error'] = 'Bestätigung fehlerhaft — Server-Slug exakt eintippen.';
+            header('Location: ' . url('/admin/server/'.$serverId.'/edit')); exit;
+        }
+
+        try {
+            (new \DieEwigen\Core\RoundManager())->endRoundAndReset($serverId);
+            $_SESSION['admin_success'] = 'Rundenreset durchgeführt.';
+        } catch (\Throwable $e) {
+            $_SESSION['admin_error'] = 'Rundenreset fehlgeschlagen: '.$e->getMessage();
+        }
+        header('Location: ' . url('/admin/server/'.$serverId.'/edit')); exit;
+    }
+
+    /** Neue Runde direkt starten (Ticks an, kein automatischer Zeitplan). */
+    public function roundStartNow(array $params): void
+    {
+        $this->auth->requireSuperAdmin();
+        $serverId = (int)$params['id'];
+        try {
+            (new \DieEwigen\Core\RoundManager())->startNewRound($serverId);
+            $_SESSION['admin_success'] = 'Neue Runde gestartet — Ticks laufen.';
+        } catch (\Throwable $e) {
+            $_SESSION['admin_error'] = 'Start fehlgeschlagen: '.$e->getMessage();
+        }
+        header('Location: ' . url('/admin/server/'.$serverId.'/edit')); exit;
+    }
+
+    /** datetime-local Input → MySQL DATETIME oder NULL. */
+    private static function parseDateTime(string $raw): ?string
+    {
+        $raw = trim($raw);
+        if ($raw === '') return null;
+        $ts = strtotime($raw);
+        return $ts ? date('Y-m-d H:i:s', $ts) : null;
+    }
+}
