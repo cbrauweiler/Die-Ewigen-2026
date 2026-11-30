@@ -562,7 +562,7 @@ $fmt        = fn(?string $dt) => $dt ? date('d.m.Y H:i', strtotime($dt)) : '—'
                         </label>
                     </div>
                     <span class="form-hint">Unabhängig davon verteidigen online NPCs immer Spieler und NPCs ihres eigenen Sektors.
-                        (Kampf-KI in Arbeit – aktuell bauen NPCs nur.)</span>
+                        (Angriffe durch NPCs sind noch in Arbeit.)</span>
                 </div>
             </div>
             <?php

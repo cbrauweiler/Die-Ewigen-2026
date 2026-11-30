@@ -31,10 +31,14 @@ register_shutdown_function(function() use ($lockFp) {
     flock($lockFp, LOCK_UN); fclose($lockFp);
 });
 
-require ROOT . '/src/Core/Database.php';
-require ROOT . '/src/Core/RoundManager.php';
-require ROOT . '/src/Core/NpcProfile.php';
+// Autoloader (PSR-4: DieEwigen\... → src/...), wie in index.php
+spl_autoload_register(function (string $class): void {
+    if (!str_starts_with($class, 'DieEwigen\\')) return;
+    $file = ROOT . '/src/' . str_replace('\\', '/', substr($class, strlen('DieEwigen\\'))) . '.php';
+    if (is_file($file)) require $file;
+});
 use DieEwigen\Core\Database;
+use DieEwigen\Core\NpcCommander;
 use DieEwigen\Core\NpcProfile;
 use DieEwigen\Core\RoundManager;
 
@@ -72,12 +76,17 @@ foreach ($servers as $server) {
         passthru("{$phpBin} " . ROOT . "/cron/npc.php " . escapeshellarg($server['slug']) . " 2>&1");
     }
 
-    // NPC-Präsenz: online NPCs (Tagesrhythmus) minütlich als aktiv markieren
+    // NPC-Präsenz (online NPCs minütlich als aktiv markieren) + Kampf-KI
+    // (Sektorverteidigung) – minütlich, damit Verteidiger rechtzeitig starten.
     if ($npcEnabled) {
         try {
-            NpcProfile::touchOnline(Database::server($server['slug']), $cfg);
+            $srvDb = Database::server($server['slug']);
+            NpcProfile::touchOnline($srvDb, $cfg);
+            foreach ((new NpcCommander($srvDb, $server['slug'], $cfg, $portalDb))->run() as $line) {
+                echo "[NPC-KI] {$server['slug']}: {$line}\n";
+            }
         } catch (\Throwable $e) {
-            echo "[CRON] NPC-Präsenz FEHLER {$server['slug']}: " . $e->getMessage() . "\n";
+            echo "[CRON] NPC-KI FEHLER {$server['slug']}: " . $e->getMessage() . "\n";
         }
     }
 

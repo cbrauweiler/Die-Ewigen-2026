@@ -4,6 +4,7 @@ namespace DieEwigen\Controllers;
 
 use DieEwigen\Core\ActionLog;
 use DieEwigen\Core\Database;
+use DieEwigen\Core\FleetDispatcher;
 use DieEwigen\Models\Techtree;
 
 class MilitaryController extends GameController
@@ -185,274 +186,25 @@ class MilitaryController extends GameController
     {
         if (!$this->init($params['slug'])) return;
 
-        $db   = Database::server($this->slug);
-        $pid  = $this->player['id'];
-        $slot = (int)($_POST['slot'] ?? 1);
+        $slot    = (int)($_POST['slot'] ?? 1);
+        $mission = $_POST['mission'] ?? 'attack'; // attack | defend1 | defend2 | defend3
         if ($slot < 1 || $slot > 3) { header('Location: ' . url('/game/'.$this->slug.'/military')); exit; }
 
-        $mission = $_POST['mission'] ?? 'attack'; // attack | defend1 | defend2 | defend3
-        $targetSec   = (int)($_POST['target_sector'] ?? 0);
-        $targetSys   = (int)($_POST['target_system']  ?? 0);
-        $buildings   = $this->playerModel->buildings($pid);
-
-        // Eigener Pause-Status (Urlaubs- oder Löschmodus): keine Flottenbewegungen erlaubt.
-        if (!empty($this->player['vacation_started_at'])
-            || !empty($this->player['deletion_at'])
-            || (!empty($this->player['vacation_until']) && strtotime($this->player['vacation_until']) > time())
-        ) {
-            $_SESSION['game_error'] = 'Im Urlaubs- oder Löschmodus können keine Flotten verschickt werden.';
-            header('Location: ' . url('/game/'.$this->slug.'/military')); exit;
-        }
-
-        // Ziel auflösen
-        $target = $db->fetchOne(
-            "SELECT p.id, p.points FROM players p
-             JOIN systems sys ON sys.player_id = p.id
-             JOIN sectors sec ON sec.id = sys.sector_id
-             WHERE sec.number = ? AND sys.system_number = ?",
-            [$targetSec, $targetSys]
+        // Regeln, Reisezeit, Erkennung, Benachrichtigung: gemeinsam mit den NPCs
+        $dispatcher = new FleetDispatcher(Database::server($this->slug), $this->slug, $this->serverCfg);
+        $result = $dispatcher->send(
+            $this->player, $slot, $mission,
+            (int)($_POST['target_sector'] ?? 0), (int)($_POST['target_system'] ?? 0)
         );
 
-        if (!$target) {
-            $_SESSION['game_error'] = "Ziel {$targetSec}:{$targetSys} nicht gefunden.";
-            header('Location: ' . url('/game/'.$this->slug.'/military')); exit;
-        }
-        if ($target['id'] === $pid) {
-            $_SESSION['game_error'] = 'Du kannst dich nicht selbst angreifen.';
-            header('Location: ' . url('/game/'.$this->slug.'/military')); exit;
-        }
-
-        // Zwangsurlaub / manueller Urlaub / Löschmodus: Ziel kann nicht angegriffen werden
-        if (str_starts_with($mission, 'attack')) {
-            $tStatus = $db->fetchOne(
-                "SELECT vacation_until, vacation_started_at, deletion_at FROM players WHERE id = ?",
-                [$target['id']]
-            ) ?: [];
-            $isPaused =
-                (!empty($tStatus['vacation_until']) && strtotime($tStatus['vacation_until']) > time())
-                || !empty($tStatus['vacation_started_at'])
-                || !empty($tStatus['deletion_at']);
-            if ($isPaused) {
-                $_SESSION['game_error'] = 'Dieser Spieler ist im Urlaubs- oder Löschmodus und kann nicht angegriffen werden.';
-                header('Location: ' . url('/game/'.$this->slug.'/military')); exit;
-            }
-        }
-
-        // Flotte prüfen
-        $fleet = $db->fetchOne("SELECT * FROM fleets WHERE player_id=? AND slot_number=?", [$pid, $slot]);
-        if (!$fleet || empty(json_decode($fleet['ships_json'], true))) {
-            $_SESSION['game_error'] = 'Flotte '.($slot).' ist leer.';
-            header('Location: ' . url('/game/'.$this->slug.'/military')); exit;
-        }
-        if ($fleet['status'] !== 'home') {
-            $_SESSION['game_error'] = 'Flotte '.($slot).' ist bereits unterwegs.';
-            header('Location: ' . url('/game/'.$this->slug.'/military')); exit;
-        }
-
-        // Eigenen Sektor ermitteln
-        $mySystem = $db->fetchOne(
-            "SELECT sys.system_number, sec.number AS sector_number
-             FROM systems sys JOIN sectors sec ON sec.id=sys.sector_id WHERE sys.player_id=?", [$pid]
-        );
-        $mySectorNum = (int)$mySystem['sector_number'];
-
-        // Reisezeit nach Sektor-Distanz:
-        // Nah        (eigener Sektor)        = baseSpeed
-        // Benachbart (±2 Sektoren um eigen)  = baseSpeed + 1
-        // Entfernt   (alles darüber hinaus)  = baseSpeed + 2
-        $secDiff = abs($mySectorNum - $targetSec);
-
-        // Punktegrenze prüfen (nur Angriffsmissionen)
-        if (str_starts_with($mission, 'attack')) {
-            $attackLimit  = (float)($this->serverCfg['attack_point_limit'] ?? 0.4);
-            $myPts        = (int)($this->player['points'] ?? 0);
-            $minTargetPts = (int)floor($myPts * $attackLimit);
-            $targetPts    = (int)$target['points'];
-            if ($myPts > 0 && $targetPts < $minTargetPts) {
-                $_SESSION['game_error'] = sprintf(
-                    'Ziel ist zu schwach (min. %s Punkte erforderlich, Ziel hat %s Punkte).',
-                    number_format($minTargetPts, 0, ',', '.'),
-                    number_format($targetPts, 0, ',', '.')
-                );
-                header('Location: ' . url('/game/'.$this->slug.'/military')); exit;
-            }
-        }
-
-        if ($secDiff === 0) {
-            $distCategory = 'near';
-        } elseif ($secDiff <= 2) {
-            $distCategory = 'adjacent';
+        if (!$result['ok']) {
+            $_SESSION['game_error'] = $result['error'];
         } else {
-            $distCategory = 'far';
+            $missionLabels = ['attack'=>'Angriff','defend1'=>'Verteidigung (1 KT)','defend2'=>'Verteidigung (2 KT)','defend3'=>'Verteidigung (3 KT)'];
+            $missionLabel  = $missionLabels[$mission] ?? 'Mission';
+            $_SESSION['game_success'] = "Flotte {$slot} auf dem Weg zu " . (int)$_POST['target_sector'] . ':' . (int)$_POST['target_system']
+                . " ({$missionLabel}, ETA: {$result['eta']}).";
         }
-
-        // Flottengeschwindigkeit: langsamstes Schiff (gleiche Logik wie Anzeige im Militärmenü)
-        $fleet       = $db->fetchOne("SELECT ships_json FROM fleets WHERE player_id=? AND slot_number=?", [$pid, $slot]);
-        $fShips      = json_decode($fleet['ships_json'] ?? '{}', true) ?? [];
-        $defaultSpds = ['jaeger'=>2,'jagdboot'=>2,'zerstoerer'=>3,'kreuzer'=>3,'schlachtschiff'=>4,'bomber'=>3,'transmitterschiff'=>2,'traeger'=>4];
-        $portalDb    = \DieEwigen\Core\Database::portal();
-
-        // Stats aller eingesetzten Schiffstypen einmalig laden — race_stats mergen,
-        // damit capacity/speed/support rassenspezifisch greift.
-        $shipStats = [];
-        $shipKeys  = array_keys(array_filter($fShips, fn($q) => (int)$q > 0));
-        if ($shipKeys) {
-            $ph   = implode(',', array_fill(0, count($shipKeys), '?'));
-            $rows = $portalDb->fetchAll(
-                "SELECT `key`, stats, race_stats FROM techtree_items WHERE category='ships' AND `key` IN ($ph)",
-                $shipKeys
-            );
-            $myRace = $this->player['race'] ?? 'eternal';
-            $overridable = ['hp','attack','defense','speed','capacity','capacity_needed','support_carries','support_needs'];
-            foreach ($rows as $r) {
-                $s  = json_decode($r['stats']      ?? '{}', true) ?: [];
-                $rs = json_decode($r['race_stats'] ?? '{}', true) ?: [];
-                if (!empty($rs[$myRace]) && is_array($rs[$myRace])) {
-                    foreach ($overridable as $f) {
-                        if (isset($rs[$myRace][$f])) $s[$f] = $rs[$myRace][$f];
-                    }
-                }
-                $shipStats[$r['key']] = $s;
-            }
-        }
-
-        // Trägerkapazität aus stats.capacity (Kreuzer 20, Schlachter 30, Träger 50, …)
-        $carrierCap = 0;
-        foreach ($fShips as $skey => $qty) {
-            if ($qty <= 0) continue;
-            $cap = (int)($shipStats[$skey]['capacity'] ?? 0);
-            if ($cap > 0) $carrierCap += (int)$qty * $cap;
-        }
-        $jaegerCnt = (int)($fShips['jaeger'] ?? 0);
-        $carriedJ  = min($jaegerCnt, $carrierCap);
-
-        $baseSpeed = 0;
-        foreach ($fShips as $skey => $qty) {
-            if ($qty <= 0) continue;
-            if ($skey === 'jaeger' && $carriedJ >= $qty) continue;
-            $spd = (int)($shipStats[$skey]['speed'] ?? 0);
-            if ($spd === 0) $spd = $defaultSpds[$skey] ?? 3;
-            if ($spd > $baseSpeed) $baseSpeed = $spd;
-        }
-        if ($baseSpeed === 0) $baseSpeed = 2;
-
-        $travelTime = match($distCategory) {
-            'near'     => $baseSpeed,
-            'adjacent' => $baseSpeed + 1,
-            default    => $baseSpeed + 2,
-        };
-
-        $dbMission = str_starts_with($mission, 'defend') ? 'defend' : 'attack';
-        $isAttack  = ($dbMission === 'attack');
-
-        $myResSet = array_flip(array_column(
-            $db->fetchAll("SELECT research_type FROM research WHERE player_id=?", [$pid]),
-            'research_type'
-        ));
-        $targetBldSet = array_flip(array_column(
-            $db->fetchAll("SELECT building_type FROM buildings WHERE player_id=?", [$target['id']]),
-            'building_type'
-        ));
-
-        if ($isAttack) {
-            // Sprungfeldbegrenzer beim Ziel: +1 KT.
-            // Sprungfeldfrequenzmodulator beim Angreifer hebt diesen wieder auf.
-            if (isset($targetBldSet['sprungfeldbegrenzer'])
-                && !isset($myResSet['sprungfeldfrequenzmodulator'])) {
-                $travelTime++;
-            }
-            // Sektor-Sprungfeldbegrenzer (Sektorkommandanten-Gebäude im Zielsektor): +1 KT.
-            // Wird nicht durch den Modulator aufgehoben.
-            try {
-                $commanderId = (int) ($db->fetchValue(
-                    "SELECT commander_id FROM sectors WHERE number = ?", [$targetSec]
-                ) ?? 0);
-                if ($commanderId > 0) {
-                    $hasSectorLimiter = (bool) $db->fetchOne(
-                        "SELECT 1 FROM buildings
-                         WHERE player_id = ? AND building_type = 'sektorsprungfeldbegrenzer'",
-                        [$commanderId]
-                    );
-                    if ($hasSectorLimiter) $travelTime++;
-                }
-            } catch (\Throwable $e) {
-                // Sektorpolitik (commander_id / Sektorgebäude) noch nicht eingerichtet → ignorieren
-            }
-        }
-
-        // Verteidigungsdauer aus Mission ableiten
-        $defendTicks = match($mission) {
-            'defend1' => 1,
-            'defend2' => 2,
-            'defend3' => 3,
-            default   => 0,
-        };
-
-        // Scanner-Erkennung beim Ziel (einmalig beim Absenden)
-        $detected = 0;
-        if ($isAttack) {
-            if (isset($targetBldSet['neutronenscanner'])) {
-                $detected = 1; // 100%
-            } elseif (isset($targetBldSet['tachyonscanner'])) {
-                $detected = mt_rand(1,100) <= 66 ? 1 : 0;
-            } elseif (isset($targetBldSet['weltraumscanner'])) {
-                $detected = mt_rand(1,100) <= 33 ? 1 : 0;
-            }
-
-            // Systemnachricht bei Erkennung
-            if ($detected) {
-                $mySys = $db->fetchOne(
-                    "SELECT sec.number AS sn, sys.system_number AS sys_n, p.player_name
-                     FROM players p JOIN systems sys ON sys.player_id=p.id JOIN sectors sec ON sec.id=sys.sector_id
-                     WHERE p.id=?", [$pid]
-                );
-                $origin = "{$mySys['sn']}:{$mySys['sys_n']} ({$mySys['player_name']})";
-                $shipCount = array_sum(array_map('intval', $fShips));
-                $db->insert('messages', [
-                    'player_id' => $target['id'],
-                    'type'      => 'combat',
-                    'subject'   => '⚔ Feindliche Flotte entdeckt',
-                    'body'      => "Eine feindliche Flotte von {$origin} wurde entdeckt!\nSchiffe: {$shipCount} | ETA: {$travelTime}",
-                    'sent_at'   => date('Y-m-d H:i:s'),
-                ]);
-            }
-        } else {
-            $detected = 1; // Verteidiger immer sichtbar
-            // Systemnachricht für verteidigende Flotte
-            $mySys = $db->fetchOne(
-                "SELECT sec.number AS sn, sys.system_number AS sys_n, p.player_name
-                 FROM players p JOIN systems sys ON sys.player_id=p.id JOIN sectors sec ON sec.id=sys.sector_id
-                 WHERE p.id=?", [$pid]
-            );
-            $origin = "{$mySys['sn']}:{$mySys['sys_n']} {$mySys['player_name']}";
-            $db->insert('messages', [
-                'player_id' => $target['id'],
-                'type'      => 'combat',
-                'subject'   => '🛡 Verbündete Flotte entdeckt',
-                'body'      => "Eine Verteidigungsflotte von {$origin} wurde entdeckt.\nETA: {$travelTime}",
-                'sent_at'   => date('Y-m-d H:i:s'),
-            ]);
-        }
-
-        $db->execute(
-            "UPDATE fleets SET status=?, mission=?, target_player_id=?, arrives_in_ticks=?, ticks_total=?, defend_ticks=?, detected=?
-             WHERE player_id=? AND slot_number=?",
-            ['outbound', $dbMission, $target['id'], $travelTime, $travelTime, $defendTicks ?: null, $detected, $pid, $slot]
-        );
-
-        $shipCount = array_sum(array_map('intval', $fShips));
-        ActionLog::player($this->slug, $pid, 'fleet_send', [
-            'slot'             => $slot,
-            'mission'          => $mission,
-            'target_player_id' => (int)$target['id'],
-            'target_coord'     => "{$targetSec}:{$targetSys}",
-            'ships_total'      => $shipCount,
-            'eta_kt'           => $travelTime,
-        ]);
-
-        $missionLabels = ['attack'=>'Angriff','defend1'=>'Verteidigung (1 KT)','defend2'=>'Verteidigung (2 KT)','defend3'=>'Verteidigung (3 KT)'];
-        $missionLabel = $missionLabels[$mission] ?? 'Mission';
-        $_SESSION['game_success'] = "Flotte {$slot} auf dem Weg zu {$targetSec}:{$targetSys} ({$missionLabel}, ETA: {$travelTime}).";
         header('Location: ' . url('/game/'.$this->slug.'/military')); exit;
     }
 

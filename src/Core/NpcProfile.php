@@ -92,7 +92,13 @@ final class NpcProfile
 
     public static function ensureTable(Database $db): void
     {
-        $db->execute(
+        static $done = [];
+        $id = spl_object_id($db);
+        if (isset($done[$id])) return;
+        $done[$id] = true;
+        // Fehler hier nicht werfen: fehlt die Tabelle wirklich, meldet sich das
+        // folgende SELECT mit einer klaren Fehlermeldung.
+        try { $db->execute(
             "CREATE TABLE IF NOT EXISTS `npc_profiles` (
                 `player_id`   INT UNSIGNED     NOT NULL,
                 `archetype`   VARCHAR(16)      NOT NULL,
@@ -106,7 +112,7 @@ final class NpcProfile
                 `created_at`  DATETIME         NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 PRIMARY KEY (`player_id`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
-        );
+        ); } catch (\Throwable) {}
     }
 
     /**

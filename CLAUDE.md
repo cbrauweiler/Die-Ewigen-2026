@@ -267,7 +267,7 @@ Backups zur Referenz: `install/Backup-PortalDB_*.sql`, `install/Backup-ServerDB_
 - Allianz-Verwaltung (nur Grundstruktur vorhanden)
 - Politik (Sektorkommandant, Sektorgebäude)
 - Handel-Seite
-- NPC-Kampf-KI: Sektorverteidigung (Paket B) und Angriffe (Paket C, Settings `npc_attack_players`/`npc_attack_npcs` existieren schon)
+- NPC-Angriffe (Paket C, Settings `npc_attack_players`/`npc_attack_npcs` existieren schon)
 - Commander-XP Mechanik (Spalten in DB noch nicht angelegt)
 
 ---
@@ -294,3 +294,6 @@ Backups zur Referenz: `install/Backup-PortalDB_*.sql`, `install/Backup-ServerDB_
 - **Flottenslots**: `npcAssignFleets` verteilt Heimschiffe auf Slot 1 (Angriff) / 2 (Verteidigung) / 0 (Rest), Jäger nur auf Trägerkapazität. **Wichtig:** Verteidigung im KT zählt nur `fleets.ships_json` (status home/defending), nicht die `ships`-Tabelle.
 - **Präsenz**: `cron.php` ruft minütlich `NpcProfile::touchOnline()` → `players.last_active` für gerade online NPCs (Online-Punkt in Sektoransicht = < 5 min).
 - Admin → Server → Spielregeln → NPCs: Einstellungen + aufklappbare NPC-Übersicht (Archetyp, Rhythmus, heutige Fenster, online).
+- **`src/Core/FleetDispatcher.php`**: EINZIGE Stelle zum Losschicken von Flotten (Regeln, Reisezeit, Scanner-Erkennung, Nachrichten, ActionLog). `MilitaryController::sendFleet` und die NPC-KI nutzen ihn – Regeländerungen nur dort.
+- **`src/Core/NpcCommander.php`** (minütlich aus cron.php): Sektorverteidigung. Online-NPCs reagieren auf entdeckte (`detected=1`) Angriffe auf Mitglieder ihres Sektors, nicht auf sektorinterne. Timing: Verteidiger, die im selben KT wie der Angreifer ankommen, kämpfen mit; `defendN` mit N = eta − travel + 1 (+1 Puffer, max. 3). Slot 2, bei helpfulness ≥ 60 auch Slot 1. Stopp bei Verteidigung ≥ 1,5× Angriffskraft; aussichtslos (< 0,3×) + risk < 40 → bleibt daheim; selbst angegriffen (≤ 4 KT) → bleibt daheim.
+- `cron.php` hat einen PSR-4-Autoloader; wt/kt/relocation/npc bekommen den Server-Slug als Argument.
