@@ -780,8 +780,7 @@ function markPlayersForRelocation(\DieEwigen\Core\Database $db, array $cfg): voi
              JOIN systems sys ON sys.player_id = p.id
              JOIN sectors sec ON sec.id = sys.sector_id
              WHERE sec.number = 1 AND p.points >= ?
-               AND COALESCE(p.relocation_pending, 0) = 0
-               AND COALESCE(p.is_npc, 0) = 0",
+               AND COALESCE(p.relocation_pending, 0) = 0",   // NPCs ziehen genauso um wie Spieler
             [$threshold]
         );
 
