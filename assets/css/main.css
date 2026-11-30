@@ -3,7 +3,24 @@
    Dark Sci-Fi / Space Opera Ästhetik
    ============================================================================= */
 
-@import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;700;900&family=Exo+2:ital,wght@0,300;0,400;0,600;1,300&display=swap');
+/* Schriften lokal gehostet (DSGVO: keine Verbindung zu Google beim Seitenaufruf).
+   Quelle: google-webfonts-helper, Subset latin, Lizenz: SIL Open Font License. */
+@font-face { font-family: 'Orbitron'; font-style: normal; font-weight: 400; font-display: swap;
+    src: url('../fonts/orbitron-400.woff2') format('woff2'); }
+@font-face { font-family: 'Orbitron'; font-style: normal; font-weight: 600; font-display: swap;
+    src: url('../fonts/orbitron-600.woff2') format('woff2'); }
+@font-face { font-family: 'Orbitron'; font-style: normal; font-weight: 700; font-display: swap;
+    src: url('../fonts/orbitron-700.woff2') format('woff2'); }
+@font-face { font-family: 'Orbitron'; font-style: normal; font-weight: 900; font-display: swap;
+    src: url('../fonts/orbitron-900.woff2') format('woff2'); }
+@font-face { font-family: 'Exo 2'; font-style: normal; font-weight: 300; font-display: swap;
+    src: url('../fonts/exo-2-300.woff2') format('woff2'); }
+@font-face { font-family: 'Exo 2'; font-style: italic; font-weight: 300; font-display: swap;
+    src: url('../fonts/exo-2-300-italic.woff2') format('woff2'); }
+@font-face { font-family: 'Exo 2'; font-style: normal; font-weight: 400; font-display: swap;
+    src: url('../fonts/exo-2-400.woff2') format('woff2'); }
+@font-face { font-family: 'Exo 2'; font-style: normal; font-weight: 600; font-display: swap;
+    src: url('../fonts/exo-2-600.woff2') format('woff2'); }
 
 /* -----------------------------------------------------------------------------
    CSS-Variablen

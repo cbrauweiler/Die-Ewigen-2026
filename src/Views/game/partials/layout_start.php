@@ -11,8 +11,9 @@ $pageTitle ??= 'Spiel';
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title><?= htmlspecialchars($pageTitle) ?> – <?= htmlspecialchars($server['name']) ?></title>
-    <link rel="stylesheet" href="<?= url('/assets/css/main.css') ?>">
-    <link rel="stylesheet" href="<?= url('/assets/css/game.css') ?>">
+    <link rel="stylesheet" href="<?= url('/assets/css/main.css') ?>?v=<?= \DieEwigen\Core\Updater::currentVersion() ?>">
+    <link rel="stylesheet" href="<?= url('/assets/css/game.css') ?>?v=<?= \DieEwigen\Core\Updater::currentVersion() ?>">
+    <link rel="stylesheet" href="<?= url('/assets/css/theme.css') ?>?v=<?= \DieEwigen\Core\Updater::currentVersion() ?>">
 </head>
 <body class="game-body race-<?= $player['race'] ?? 'eternal' ?>">
 <div id="nav-overlay" class="nav-overlay" onclick="toggleNav()"></div>

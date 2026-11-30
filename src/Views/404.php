@@ -4,7 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>404 – Die Ewigen</title>
-    <link rel="stylesheet" href="<?= url('/assets/css/main.css') ?>">
+    <link rel="stylesheet" href="<?= url('/assets/css/main.css') ?>?v=<?= \DieEwigen\Core\Updater::currentVersion() ?>">
+    <link rel="stylesheet" href="<?= url('/assets/css/theme.css') ?>?v=<?= \DieEwigen\Core\Updater::currentVersion() ?>">
 </head>
 <body>
 <div class="flex-center" style="min-height:100vh; flex-direction:column; gap:1rem; position:relative; z-index:1;">

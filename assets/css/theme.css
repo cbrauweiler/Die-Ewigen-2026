@@ -1,0 +1,224 @@
+/* =============================================================================
+   DIE EWIGEN – Theme-Schicht (wird nach main.css/game.css geladen)
+
+   1. Kontraste: Textfarben und Akzente je Rasse auf ≥ 4,5:1 (WCAG AA)
+      gegen die Kartenfläche angehoben (vorher teils ~2:1).
+   2. Glas: halbtransparente, weichgezeichnete Flächen mit Lichtkante und
+      Tiefenschatten, darunter ein dezenter Nebel in der Rassenfarbe.
+
+   Pro Theme gibt es RGB-Tripel (--accent-rgb, --glass-rgb, --deep-rgb), damit
+   Transparenzen ohne hart codierte Farben funktionieren.
+   ============================================================================= */
+
+/* ── Ewiger (Standard, Blau) ──────────────────────────────────────────────── */
+:root,
+body.race-eternal {
+    --text-primary:  #e2ecfb;
+    --text-dim:      #9fb4d6;
+    --text-muted:    #7d93b8;
+    --accent:        #5aa8ff;
+    --accent-dim:    #2f6fb8;
+    --accent-glow:   rgba(90, 168, 255, 0.28);
+    --border:        #22345c;
+    --border-bright: #33508c;
+
+    --accent-rgb:    90, 168, 255;
+    --glass-rgb:     19, 28, 53;
+    --deep-rgb:      5, 8, 16;
+    --nebula-a:      rgba(64, 120, 255, 0.30);
+    --nebula-b:      rgba(142, 68, 173, 0.24);
+}
+
+/* ── K'Tharr (Rot) ────────────────────────────────────────────────────────── */
+body.race-ktharr {
+    --text-primary:  #f2e2de;
+    --text-dim:      #c9a29b;
+    --text-muted:    #a8807a;
+    --accent:        #e2584a;
+    --accent-dim:    #8a2a20;
+    --accent-glow:   rgba(226, 88, 74, 0.28);
+    --border:        #4a1a14;
+    --border-bright: #6e2a20;
+
+    --accent-rgb:    226, 88, 74;
+    --glass-rgb:     32, 11, 8;
+    --deep-rgb:      12, 4, 3;
+    --nebula-a:      rgba(210, 60, 40, 0.30);
+    --nebula-b:      rgba(240, 130, 50, 0.14);
+}
+
+/* ── Ishtar (Silber) ──────────────────────────────────────────────────────── */
+body.race-ishtar {
+    --text-primary:  #e6ebf0;
+    --text-dim:      #a9b3bf;
+    --text-muted:    #8a95a3;
+    --accent:        #a9b9cc;
+    --accent-dim:    #5a6a80;
+    --accent-glow:   rgba(169, 185, 204, 0.25);
+    --border:        #2c323a;
+    --border-bright: #434c58;
+
+    --accent-rgb:    169, 185, 204;
+    --glass-rgb:     23, 26, 30;
+    --deep-rgb:      7, 8, 9;
+    --nebula-a:      rgba(150, 175, 210, 0.22);
+    --nebula-b:      rgba(120, 110, 180, 0.14);
+}
+
+/* ── Z'tah-ara (Grün) ─────────────────────────────────────────────────────── */
+body.race-ztahara {
+    --text-primary:  #ddf0e0;
+    --text-dim:      #9cc4a6;
+    --text-muted:    #7fa88a;
+    --accent:        #4cc274;
+    --accent-dim:    #22693a;
+    --accent-glow:   rgba(76, 194, 116, 0.26);
+    --border:        #1b3a25;
+    --border-bright: #2a5a38;
+
+    --accent-rgb:    76, 194, 116;
+    --glass-rgb:     11, 26, 13;
+    --deep-rgb:      3, 8, 5;
+    --nebula-a:      rgba(60, 190, 100, 0.26);
+    --nebula-b:      rgba(40, 160, 170, 0.14);
+}
+
+/* ── Hintergrund: Nebel in der Rassenfarbe (gibt dem Glas Tiefe) ──────────── */
+body {
+    background-color: var(--bg-deep);
+    background-image:
+        radial-gradient(ellipse 55% 45% at 22% 8%,   var(--nebula-a) 0%, transparent 70%),
+        radial-gradient(ellipse 50% 45% at 92% 95%,  var(--nebula-b) 0%, transparent 70%),
+        radial-gradient(ellipse 35% 28% at 70% 35%,  rgba(var(--accent-rgb), 0.10) 0%, transparent 75%),
+        radial-gradient(ellipse 30% 25% at 40% 80%,  rgba(var(--accent-rgb), 0.07) 0%, transparent 75%);
+    background-attachment: fixed;
+}
+
+/* ── Glasflächen ──────────────────────────────────────────────────────────── */
+.card,
+.gh-wrap,
+.server-card,
+.auth-box,
+.join-box,
+.stat-box,
+.item-card {
+    position: relative;
+    background:
+        linear-gradient(135deg, rgba(255, 255, 255, 0.07) 0%, rgba(255, 255, 255, 0.015) 35%, rgba(255, 255, 255, 0) 60%),
+        rgba(var(--glass-rgb), 0.48);
+    border: 1px solid rgba(var(--accent-rgb), 0.2);
+    border-top-color: rgba(255, 255, 255, 0.14);           /* Lichtkante */
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.08),
+        inset 0 0 40px rgba(var(--accent-rgb), 0.035),     /* Innenleuchten */
+        0 12px 36px rgba(0, 0, 0, 0.42);
+    -webkit-backdrop-filter: blur(18px) saturate(160%);
+            backdrop-filter: blur(18px) saturate(160%);
+}
+
+.card:hover,
+.server-card:hover,
+.item-card:hover {
+    background:
+        linear-gradient(135deg, rgba(255, 255, 255, 0.09) 0%, rgba(255, 255, 255, 0.02) 35%, rgba(255, 255, 255, 0) 60%),
+        rgba(var(--glass-rgb), 0.56);
+    border-color: rgba(var(--accent-rgb), 0.34);
+    border-top-color: rgba(255, 255, 255, 0.18);
+}
+.server-card:hover { box-shadow: inset 0 1px 0 rgba(255,255,255,0.1), 0 14px 40px rgba(var(--accent-rgb), 0.18); }
+
+/* Karten in Karten (Admin, Tabs): kein doppelter Weichzeichner, nur Tönung */
+.card .card,
+.card .stat-box,
+.card .item-card {
+    -webkit-backdrop-filter: none;
+            backdrop-filter: none;
+    background: rgba(255, 255, 255, 0.025);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+/* Login/Registrierung: etwas kräftiger */
+.auth-box {
+    background:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.06) 0%, rgba(255, 255, 255, 0) 45%),
+        rgba(var(--glass-rgb), 0.5);
+    border-color: rgba(var(--accent-rgb), 0.26);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.09),
+        0 30px 80px rgba(0, 0, 0, 0.55),
+        0 0 60px rgba(var(--accent-rgb), 0.08);
+}
+
+/* ── Navigation ───────────────────────────────────────────────────────────── */
+.nav {
+    background: rgba(var(--deep-rgb), 0.62);
+    border-bottom-color: rgba(var(--accent-rgb), 0.14);
+    -webkit-backdrop-filter: blur(16px) saturate(150%);
+            backdrop-filter: blur(16px) saturate(150%);
+}
+
+.game-nav {
+    background:
+        linear-gradient(180deg, rgba(var(--accent-rgb), 0.05) 0%, transparent 30%),
+        rgba(var(--deep-rgb), 0.55);
+    border-right: 1px solid rgba(var(--accent-rgb), 0.14);
+    box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.03);
+    -webkit-backdrop-filter: blur(18px) saturate(150%);
+            backdrop-filter: blur(18px) saturate(150%);
+}
+
+.gnl { color: var(--text-dim); }
+.gnl:hover  { color: var(--text-primary); background: rgba(var(--accent-rgb), 0.07); }
+.gnl.active { color: var(--accent); background: rgba(var(--accent-rgb), 0.14); }
+
+/* ── Spiel-Header ─────────────────────────────────────────────────────────── */
+.gh-row1,
+.gh-row2 { border-color: rgba(var(--accent-rgb), 0.12); }
+
+.gh-res-block {
+    background: rgba(255, 255, 255, 0.035);
+    border-color: rgba(var(--accent-rgb), 0.14);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+.gh-res-block:hover { border-color: rgba(var(--accent-rgb), 0.3); }
+
+.gh-fleet-label,
+.gh-msg-label { color: var(--text-dim); }
+
+/* ── Tabellen, Zeilen, Formulare ──────────────────────────────────────────── */
+thead th       { color: var(--text-dim); border-bottom-color: rgba(var(--accent-rgb), 0.16); }
+tbody td       { border-bottom-color: rgba(var(--accent-rgb), 0.08); }
+tbody tr:hover td { background: rgba(var(--accent-rgb), 0.04); }
+.ov-row        { border-bottom-color: rgba(var(--accent-rgb), 0.09); }
+
+input[type="text"],
+input[type="email"],
+input[type="password"],
+input[type="number"],
+input[type="datetime-local"],
+select,
+textarea {
+    background: rgba(var(--deep-rgb), 0.55);
+    border-color: rgba(var(--accent-rgb), 0.22);
+}
+input:focus, select:focus, textarea:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-glow);
+}
+
+/* Primär-Button: dunkler Text auf hellem Akzent bleibt in allen Themes lesbar */
+.btn-primary       { background: var(--accent); border-color: var(--accent); color: rgb(var(--deep-rgb)); }
+.btn-primary:hover { filter: brightness(1.12); box-shadow: 0 0 18px var(--accent-glow); }
+.btn-outline       { border-color: rgba(var(--accent-rgb), 0.35); }
+.btn-outline:hover { background: rgba(var(--accent-rgb), 0.08); border-color: rgba(var(--accent-rgb), 0.6); }
+
+/* Kartentitel mit leichtem Leuchten */
+.card-title { text-shadow: 0 0 14px rgba(var(--accent-rgb), 0.25); }
+
+/* Browser ohne backdrop-filter: Flächen deckender, damit Text lesbar bleibt */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .card, .gh-wrap, .server-card, .auth-box, .join-box, .stat-box, .item-card {
+        background: rgba(var(--glass-rgb), 0.94);
+    }
+    .game-nav, .nav { background: rgba(var(--deep-rgb), 0.95); }
+}
