@@ -192,6 +192,7 @@ class RoundManager
             'sector_resources', 'sector_fleets',
             'trade_offers', 'trade_ship_deliveries', 'trade_log',
             'erhabener', 'sector_artifacts',
+            'npc_profiles',   // NPCs bekommen in jeder Runde eine neue Persönlichkeit
             'tick_log',   // Rundenalter (WT-Zähler) beginnt wieder bei 0 – Siegmodus 'ticks', Artefakte, Tronic-Skalierung
         ];
         foreach ($tables as $t) {

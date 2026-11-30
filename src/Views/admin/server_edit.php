@@ -535,13 +535,100 @@ $fmt        = fn(?string $dt) => $dt ? date('d.m.Y H:i', strtotime($dt)) : '—'
                     <span class="form-hint">Zählen zur Gesamtkapazität des Servers</span>
                 </div>
                 <div class="form-group">
-                    <label>Verhalten</label>
-                    <select name="cfg_npc_aggression">
-                        <option value="0" <?= $val('npc_aggression') == '0' ? 'selected' : '' ?>>Passiv (nur bauen &amp; forschen)</option>
-                        <option value="1" <?= $val('npc_aggression') == '1' ? 'selected' : '' ?>>Aktiv (auch angreifen)</option>
+                    <label>Tagesrhythmus</label>
+                    <select name="cfg_npc_schedule">
+                        <option value="1" <?= $val('npc_schedule') != '0' ? 'selected' : '' ?>>An – feste Online-Zeiten pro NPC</option>
+                        <option value="0" <?= $val('npc_schedule') == '0' ? 'selected' : '' ?>>Aus – immer aktiv</option>
                     </select>
+                    <span class="form-hint">Jeder NPC hat eigene Online-Fenster (Feierabend, Nachteule, …) und handelt nur dann.</span>
+                </div>
+                <div class="form-group">
+                    <label>Online-Dauer (%)</label>
+                    <input type="number" name="cfg_npc_activity" value="<?= $val('npc_activity') ?>" min="10" max="500" step="10">
+                    <span class="form-hint">100 = normal, 200 = doppelt so lange online</span>
+                </div>
+                <div class="form-group" style="grid-column:span 2;">
+                    <label>NPC-Angriffe</label>
+                    <div style="display:flex; gap:1.5rem; margin-top:0.3rem; flex-wrap:wrap;">
+                        <input type="hidden" name="cfg_npc_attack_players" value="0">
+                        <label style="display:flex; align-items:center; gap:0.4rem; cursor:pointer;">
+                            <input type="checkbox" name="cfg_npc_attack_players" value="1" <?= $val('npc_attack_players') == '1' ? 'checked' : '' ?>>
+                            NPCs greifen Spieler an
+                        </label>
+                        <input type="hidden" name="cfg_npc_attack_npcs" value="0">
+                        <label style="display:flex; align-items:center; gap:0.4rem; cursor:pointer;">
+                            <input type="checkbox" name="cfg_npc_attack_npcs" value="1" <?= $val('npc_attack_npcs') == '1' ? 'checked' : '' ?>>
+                            NPCs greifen andere NPCs an
+                        </label>
+                    </div>
+                    <span class="form-hint">Unabhängig davon verteidigen online NPCs immer Spieler und NPCs ihres eigenen Sektors.
+                        (Kampf-KI in Arbeit – aktuell bauen NPCs nur.)</span>
                 </div>
             </div>
+            <?php
+            // NPC-Übersicht: Persönlichkeit, Rhythmus und heutige Online-Fenster
+            $npcList = []; $npcProfiles = [];
+            if ($val('npc_enabled') == '1') {
+                try {
+                    $npcDb       = \DieEwigen\Core\Database::named($server['db_name']);
+                    $npcProfiles = \DieEwigen\Core\NpcProfile::all($npcDb);
+                    $npcList     = $npcDb->fetchAll(
+                        "SELECT p.id, p.player_name, p.race, p.points, p.last_active,
+                                sec.number AS sector_num, sys.system_number
+                           FROM players p
+                           LEFT JOIN systems sys ON sys.player_id = p.id
+                           LEFT JOIN sectors sec ON sec.id = sys.sector_id
+                          WHERE p.is_npc = 1
+                          ORDER BY p.points DESC"
+                    );
+                } catch (\Throwable) { $npcList = []; }
+            }
+            $npcActivity = (int)$val('npc_activity', 100);
+            $npcSchedule = $val('npc_schedule', 1) != '0';
+            ?>
+            <?php if ($npcList): ?>
+            <details style="margin-top:1rem;">
+                <summary style="cursor:pointer; color:var(--accent);">
+                    NPC-Übersicht (<?= count($npcList) ?>, davon
+                    <?= count(array_filter($npcList, fn($n) => $n['last_active'] && strtotime($n['last_active']) > time() - 300)) ?> online)
+                </summary>
+                <div style="overflow-x:auto; margin-top:0.75rem;">
+                <table class="table" style="font-size:0.8rem;">
+                    <thead><tr>
+                        <th>Name</th><th>Rasse</th><th>Koord.</th><th style="text-align:right;">Punkte</th>
+                        <th>Archetyp</th><th>Rhythmus</th><th>Online heute</th><th title="Effizienz / Aggression / Hilfsbereitschaft / Risiko">Eff / Agg / Hilfe / Risiko</th><th>Status</th>
+                    </tr></thead>
+                    <tbody>
+                    <?php foreach ($npcList as $n):
+                        $np   = $npcProfiles[(int)$n['id']] ?? null;
+                        $arch = $np ? (\DieEwigen\Core\NpcProfile::ARCHETYPES[$np['archetype']] ?? null) : null;
+                        $rhy  = $np ? (\DieEwigen\Core\NpcProfile::RHYTHMS[$np['rhythm']]['label'] ?? $np['rhythm']) : '—';
+                        $wins = [];
+                        if ($np && $npcSchedule) {
+                            foreach (\DieEwigen\Core\NpcProfile::sessionsForDay($np, date('Y-m-d'), $npcActivity) as [$s, $e]) {
+                                $wins[] = date('H:i', $s) . '–' . date('H:i', $e);
+                            }
+                        }
+                        $isOn = $n['last_active'] && strtotime($n['last_active']) > time() - 300;
+                    ?>
+                        <tr>
+                            <td><?= htmlspecialchars($n['player_name']) ?></td>
+                            <td style="color:var(--race-<?= htmlspecialchars($n['race']) ?>);"><?= htmlspecialchars($n['race']) ?></td>
+                            <td><?= (int)$n['sector_num'] ?>:<?= (int)$n['system_number'] ?></td>
+                            <td style="text-align:right;"><?= number_format((float)$n['points'], 0, ',', '.') ?></td>
+                            <td title="<?= htmlspecialchars($arch['desc'] ?? '') ?>"><?= htmlspecialchars($arch['label'] ?? '—') ?></td>
+                            <td><?= htmlspecialchars($rhy) ?></td>
+                            <td><?= !$npcSchedule ? 'immer' : ($wins ? implode(', ', $wins) : '<span style="color:var(--text-muted);">freier Tag</span>') ?></td>
+                            <td><?= $np ? (int)$np['efficiency'] . ' / ' . (int)$np['aggression'] . ' / ' . (int)$np['helpfulness'] . ' / ' . (int)$np['risk'] : '—' ?></td>
+                            <td style="color:<?= $isOn ? 'var(--neon-green)' : 'var(--text-muted)' ?>;"><?= $isOn ? '● online' : 'offline' ?></td>
+                        </tr>
+                    <?php endforeach; ?>
+                    </tbody>
+                </table>
+                </div>
+                <span class="form-hint">Persönlichkeiten werden bei jedem Rundenreset neu gewürfelt.</span>
+            </details>
+            <?php endif; ?>
         </div>
 
         <!-- Siegbedingung -->

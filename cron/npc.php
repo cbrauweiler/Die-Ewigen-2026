@@ -1,21 +1,29 @@
 <?php
 /**
- * NPC-Tick – läuft nach dem WT
- * Lässt NPCs selbstständig Gebäude/Forschungen/Kollektoren/Schiffe/Verteidigung bauen
+ * NPC-Tick – läuft nach dem WT (vom Master-Cron pro Server mit dessen Slug aufgerufen)
+ *
+ * Jeder NPC hat ein Profil (src/Core/NpcProfile.php): Archetyp, Tagesrhythmus,
+ * Effizienz. Gehandelt wird nur, wenn der NPC seit dem letzten WT online war.
+ * Dann baut er in der Reihenfolge seines Archetyps, stellt Schiffe nach seiner
+ * Doktrin zusammen und verteilt sie auf die Flottenslots.
  */
 define('ROOT', dirname(__DIR__));
 require ROOT . '/src/Core/Database.php';
-require ROOT . '/config/server_defaults.php';
+require ROOT . '/src/Core/NpcProfile.php';
 
 $portalCfg = require ROOT . '/config/portal.php';
 date_default_timezone_set($portalCfg['app']['timezone'] ?? 'Europe/Berlin');
 
 use DieEwigen\Core\Database;
+use DieEwigen\Core\NpcProfile;
+
+$onlySlug = $argv[1] ?? null;   // cron.php übergibt den Slug, damit jeder Server nur einmal tickt
 
 $portalDb = Database::portal();
 $servers  = $portalDb->fetchAll("SELECT * FROM servers WHERE status IN ('active','relocation') AND ticks_enabled = 1");
 
 foreach ($servers as $server) {
+    if ($onlySlug !== null && $server['slug'] !== $onlySlug) continue;
     $cfg = loadServerCfg($portalDb, $server['id']);
     if (empty($cfg['npc_enabled']) || $cfg['npc_enabled'] != '1') continue;
 
@@ -25,15 +33,6 @@ foreach ($servers as $server) {
     } catch (\Throwable $e) {
         echo "[NPC] FEHLER {$server['slug']}: " . $e->getMessage() . "\n";
     }
-}
-
-// =============================================================================
-// Deterministische "Persönlichkeit" pro NPC — gleiche pid + aspect liefert
-// immer den gleichen Wert in [0.0, 1.0). Damit verhalten sich NPCs unterscheidbar,
-// ohne dass Persistenz nötig wäre.
-function npcSeed(int $pid, string $aspect): float
-{
-    return (hexdec(substr(md5($aspect . ':' . $pid), 0, 8)) % 10000) / 10000.0;
 }
 
 // =============================================================================
@@ -48,6 +47,89 @@ function loadServerCfg(Database $portalDb, int $serverId): array
 }
 
 // =============================================================================
+// Techtree-Hilfen
+function npcReqsMet(array $item, array $buildings, array $researched): bool
+{
+    foreach (json_decode($item['requires'] ?? '[]', true) ?: [] as $req) {
+        if ($req['type'] === 'building' && !isset($buildings[$req['key']])) return false;
+        if ($req['type'] === 'research' && !isset($researched[$req['key']])) return false;
+    }
+    return true;
+}
+
+function npcUnitCost(array $item, string $race): array
+{
+    $base      = json_decode($item['base_cost']  ?? '{}', true) ?: [];
+    $raceCosts = json_decode($item['race_costs'] ?? '{}', true) ?: [];
+    return !empty($raceCosts[$race]) ? array_merge($base, $raceCosts[$race]) : $base;
+}
+
+/** Ressourcenwert einer Kostenliste (knappe Ressourcen zählen mehr). */
+function npcCostValue(array $cost): float
+{
+    $w = ['multiplex' => 1.0, 'dyharra' => 1.5, 'iradium' => 3.0, 'eternium' => 4.0, 'tronic' => 2000.0];
+    $v = 0.0;
+    foreach ($cost as $k => $amount) $v += (float)$amount * ($w[$k] ?? 1.0);
+    return $v;
+}
+
+/** Schiffswerte inkl. rassenspezifischer Überschreibungen (wie MilitaryController). */
+function npcShipStats(array $item, string $race): array
+{
+    $s  = json_decode($item['stats']      ?? '{}', true) ?: [];
+    $rs = json_decode($item['race_stats'] ?? '{}', true) ?: [];
+    if (!empty($rs[$race]) && is_array($rs[$race])) {
+        foreach (['hp','attack','defense','speed','capacity','capacity_needed','support_carries','support_needs'] as $f) {
+            if (isset($rs[$race][$f])) $s[$f] = $rs[$race][$f];
+        }
+    }
+    return $s;
+}
+
+/**
+ * Wie gut ist dieses Schiff für diese Rasse im Vergleich zu den anderen Rassen?
+ * Kampfkraft pro Ressourcenwert, relativ zum Rassen-Durchschnitt, [0.75, 1.35].
+ */
+function npcRaceFactor(array $item, string $race): float
+{
+    $ratios = [];
+    foreach (['eternal', 'ishtar', 'ktharr', 'ztahara'] as $r) {
+        $s     = npcShipStats($item, $r);
+        $power = sqrt(max(1.0, (float)($s['attack'] ?? 0) + 0.5 * (float)($s['defense'] ?? 0)) * max(1.0, (float)($s['hp'] ?? 1)));
+        $value = npcCostValue(npcUnitCost($item, $r));
+        if ($value > 0) $ratios[$r] = $power / $value;
+    }
+    if (!isset($ratios[$race]) || !$ratios) return 1.0;
+    $avg = array_sum($ratios) / count($ratios);
+    return $avg > 0 ? max(0.75, min(1.35, $ratios[$race] / $avg)) : 1.0;
+}
+
+function npcBuildTicks(array $item, string $race, float $speedFactor, int $fallback = 0): int
+{
+    $raceTicks = json_decode($item['race_ticks'] ?? '{}', true) ?: [];
+    $base      = (int)($raceTicks[$race] ?? $item['build_ticks'] ?? $fallback);
+    return $base <= 0 ? 0 : max(1, (int)ceil($base / $speedFactor));
+}
+
+function npcPay(Database $db, int $pid, array $cost): void
+{
+    if (!$cost) return;
+    $sets = implode(', ', array_map(fn($r) => "`{$r}` = `{$r}` - ?", array_keys($cost)));
+    $db->execute("UPDATE resources SET {$sets} WHERE player_id=?", [...array_values($cost), $pid]);
+}
+
+function npcEnqueue(Database $db, int $pid, string $type, string $key, int $qty, int $ticks, ?int $level = 1): void
+{
+    $db->insert('build_queue', [
+        'player_id' => $pid, 'type' => $type, 'item_type' => $key,
+        'level_target' => $level, 'quantity' => $qty,
+        'ticks_total' => $ticks, 'ticks_remaining' => $ticks,
+        'started_at' => date('Y-m-d H:i:s'),
+        'finishes_at' => date('Y-m-d H:i:s', strtotime("+{$ticks} hours")),
+    ]);
+}
+
+// =============================================================================
 // Versucht ein Gebäude oder eine Forschung aus dem Techtree zu bauen.
 // Gibt true zurück wenn ein Bauauftrag erstellt wurde.
 function npcQueueItem(
@@ -59,210 +141,202 @@ function npcQueueItem(
 
     if ($cat === 'buildings' && isset($buildings[$key])) return false;
     if ($cat === 'research'  && isset($researched[$key])) return false;
+    if (!npcReqsMet($item, $buildings, $researched)) return false;
 
-    $reqs = json_decode($item['requires'] ?? '[]', true) ?? [];
-    foreach ($reqs as $req) {
-        if ($req['type'] === 'building' && !isset($buildings[$req['key']])) return false;
-        if ($req['type'] === 'research' && !isset($researched[$req['key']])) return false;
-    }
-
-    $raceCosts = json_decode($item['race_costs'] ?? '{}', true) ?? [];
-    $costs = !empty($raceCosts[$race])
-        ? array_merge(json_decode($item['base_cost'] ?? '{}', true) ?: [], $raceCosts[$race])
-        : (json_decode($item['base_cost'] ?? '{}', true) ?: []);
-
+    $costs = npcUnitCost($item, $race);
     foreach ($costs as $resKey => $amount) {
         if ((float)($res[$resKey] ?? 0) < (float)$amount) return false;
     }
+    npcPay($db, $pid, $costs);
 
-    if (!empty($costs)) {
-        $sets = implode(', ', array_map(fn($r) => "`{$r}` = `{$r}` - ?", array_keys($costs)));
-        $db->execute("UPDATE resources SET {$sets} WHERE player_id=?", [...array_values($costs), $pid]);
-    }
-
-    $raceTicks = json_decode($item['race_ticks'] ?? '{}', true) ?? [];
-    $ticks = max(1, (int)ceil((int)($raceTicks[$race] ?? $item['build_ticks'] ?? 4) / $speedFactor));
-
-    $type = $cat === 'buildings' ? 'building' : 'research';
-    $db->insert('build_queue', [
-        'player_id' => $pid, 'type' => $type, 'item_type' => $key,
-        'level_target' => 1, 'quantity' => 1,
-        'ticks_total' => $ticks, 'ticks_remaining' => $ticks,
-        'started_at' => date('Y-m-d H:i:s'),
-        'finishes_at' => date('Y-m-d H:i:s', strtotime("+{$ticks} hours")),
-    ]);
+    $ticks = npcBuildTicks($item, $race, $speedFactor, 4);
+    $type  = $cat === 'buildings' ? 'building' : 'research';
+    npcEnqueue($db, $pid, $type, $key, 1, $ticks);
     echo "[NPC] #{$pid}: {$key} ({$type}) in Queue ({$ticks} WT)\n";
     return true;
 }
 
 // =============================================================================
-// Baut Schiffe. Phase 1: unter Mindestziel → dringend aufbauen.
-// Phase 2: Ziele erfüllt → Wartungsmodus, immer weiterbauen (kontinuierlich).
-// Gibt true zurück wenn ein Bauauftrag erstellt wurde.
+// Schiffsbau nach Doktrin des Archetyps.
+//
+// Die Doktrin gibt Anteile am Flottenwert vor (nicht an der Stückzahl), gewichtet
+// mit der Stärke des Schiffs für die eigene Rasse. Gebaut wird das Schiff mit dem
+// größten Rückstand auf seinen Anteil. Jäger (capacity_needed > 0) werden nur so
+// weit gebaut, wie Kreuzer/Schlachtschiffe/Träger sie tragen können – ungetragene
+// Jäger fliegen mit Geschwindigkeit 9 und machen die ganze Flotte unbrauchbar langsam.
 function npcBuildShip(
-    Database $db, int $pid, string $race, array $cfg, array $res,
-    array $buildings, array $researched, Database $portalDb
+    Database $db, int $pid, string $race, array $res, array $buildings, array $researched,
+    array $shipItems, array $profile, float $speedFactor
 ): bool {
     if (!isset($buildings['raumwerft'])) return false;
 
-    // Mindestbestand (Phase 1)
-    $minTargets = [
-        'jaeger'            => (int)($cfg['npc_ship_target_jaeger']        ?? 300),
-        'jagdboot'          => (int)($cfg['npc_ship_target_jagdboot']       ?? 80),
-        'zerstoerer'        => (int)($cfg['npc_ship_target_zerstoerer']     ?? 80),
-        'kreuzer'           => (int)($cfg['npc_ship_target_kreuzer']        ?? 40),
-        'schlachtschiff'    => (int)($cfg['npc_ship_target_schlachtschiff'] ?? 20),
-        'bomber'            => (int)($cfg['npc_ship_target_bomber']         ?? 20),
-        'transmitterschiff' => (int)($cfg['npc_ship_target_transmitter']    ?? 15),
-        'traeger'           => (int)($cfg['npc_ship_target_traeger']        ?? 8),
-    ];
+    $arch     = NpcProfile::archetype($profile);
+    $doctrine = NpcProfile::DOCTRINES[$arch['doctrine']] ?? NpcProfile::DOCTRINES['balanced'];
+    $eff      = (int)$profile['efficiency'] / 100;
 
-    // Rassenspezifische Batch-Gewichtung (Faktor auf Batchgröße)
-    $raceWeights = [
-        'eternal'  => ['jaeger'=>1.0,'jagdboot'=>1.0,'zerstoerer'=>1.0,'kreuzer'=>1.0,'schlachtschiff'=>1.0,'bomber'=>1.0,'transmitterschiff'=>1.0,'traeger'=>1.0],
-        'ishtar'   => ['jaeger'=>1.3,'jagdboot'=>1.5,'zerstoerer'=>0.7,'kreuzer'=>1.5,'schlachtschiff'=>0.7,'bomber'=>0.7,'transmitterschiff'=>1.0,'traeger'=>0.8],
-        'ktharr'   => ['jaeger'=>1.3,'jagdboot'=>0.7,'zerstoerer'=>0.7,'kreuzer'=>1.5,'schlachtschiff'=>1.5,'bomber'=>0.7,'transmitterschiff'=>1.0,'traeger'=>0.8],
-        'ztahara'  => ['jaeger'=>1.3,'jagdboot'=>0.7,'zerstoerer'=>1.5,'kreuzer'=>1.5,'schlachtschiff'=>0.7,'bomber'=>0.7,'transmitterschiff'=>1.0,'traeger'=>0.8],
-    ];
-    $weights = $raceWeights[$race] ?? array_fill_keys(array_keys($minTargets), 1.0);
-
-    // Persönlichkeit: jeder NPC bekommt einen eigenen Batch-Multiplier und
-    // Schiffstyp-Präferenzen, damit Doktrinen sichtbar unterschiedlich werden.
-    $batchMult = 0.7 + npcSeed($pid, 'ship_batch') * 0.8; // [0.7, 1.5]
-    foreach ($weights as $sk => $w) {
-        $weights[$sk] = $w * (0.75 + npcSeed($pid, 'pref_' . $sk) * 0.5); // ±25 %
+    // Baubare Schiffe
+    $avail = [];
+    foreach ($shipItems as $key => $item) {
+        if (!npcReqsMet($item, $buildings, $researched)) continue;
+        $unit = npcUnitCost($item, $race);
+        if (!$unit || npcBuildTicks($item, $race, $speedFactor) <= 0) continue;
+        $avail[$key] = ['item' => $item, 'unit' => $unit, 'value' => npcCostValue($unit), 'stats' => npcShipStats($item, $race)];
     }
+    if (!$avail) return false;
 
-    $currentShips = [];
-    foreach ($db->fetchAll("SELECT ship_type, quantity FROM ships WHERE player_id=?", [$pid]) as $sr) {
-        $currentShips[$sr['ship_type']] = (int)$sr['quantity'];
+    // Zielanteile: Doktrin × Rassenfaktor, nur baubare Schiffe
+    $shares = [];
+    foreach ($doctrine as $key => $share) {
+        if (isset($avail[$key])) $shares[$key] = $share * npcRaceFactor($avail[$key]['item'], $race);
     }
-    // In-Bau Schiffe mitzählen, sonst werden bei parallelen Orders die Quoten falsch berechnet
-    // und der NPC würde mehrfach hintereinander denselben Typ queuen.
+    if (!$shares) {
+        // Noch keine Doktrin-Schiffe erforscht → günstige Kampfschiffe als Übergang
+        foreach ($avail as $key => $a) {
+            if ((float)($a['stats']['attack'] ?? 0) > 0) $shares[$key] = 1 / max(1.0, $a['value']);
+        }
+    }
+    if (!$shares) return false;
+    $sum = array_sum($shares);
+    foreach ($shares as $k => $v) $shares[$k] = $v / $sum;
+
+    // Bestand inkl. Bauaufträgen
+    $count = [];
+    foreach ($db->fetchAll("SELECT ship_type, quantity FROM ships WHERE player_id=?", [$pid]) as $r) {
+        $count[$r['ship_type']] = (int)$r['quantity'];
+    }
     foreach ($db->fetchAll(
-        "SELECT item_type, SUM(quantity) qty FROM build_queue
-         WHERE player_id=? AND type='ship' GROUP BY item_type", [$pid]
-    ) as $qr) {
-        $currentShips[$qr['item_type']] = ($currentShips[$qr['item_type']] ?? 0) + (int)$qr['qty'];
+        "SELECT item_type, SUM(quantity) qty FROM build_queue WHERE player_id=? AND type='ship' GROUP BY item_type", [$pid]
+    ) as $r) {
+        $count[$r['item_type']] = ($count[$r['item_type']] ?? 0) + (int)$r['qty'];
     }
 
-    $shipItems = $portalDb->fetchAll(
-        "SELECT `key`, base_cost, race_costs, build_ticks, race_ticks, requires
-         FROM techtree_items WHERE category='ships' AND active=1 ORDER BY sort_order ASC"
-    );
-    $shipByKey = array_column($shipItems, null, 'key');
+    $totalValue = 0.0; $carrierCap = 0; $carriedLoad = 0;
+    foreach ($count as $key => $n) {
+        $a = $avail[$key] ?? null;
+        $stats = $a['stats'] ?? (isset($shipItems[$key]) ? npcShipStats($shipItems[$key], $race) : []);
+        $totalValue  += $n * ($a['value'] ?? (isset($shipItems[$key]) ? npcCostValue(npcUnitCost($shipItems[$key], $race)) : 0));
+        $carrierCap  += $n * (int)($stats['capacity'] ?? 0);
+        $carriedLoad += $n * (int)($stats['capacity_needed'] ?? 0);
+    }
 
-    $batch       = max(1, (int)round((int)($cfg['npc_ship_batch'] ?? 20) * $batchMult));
-    $speedFactor = max(0.1, (float)($cfg['speed_factor'] ?? 1.0));
+    // Rückstand je Typ: Sollanteil − Istanteil
+    $deficit = [];
+    foreach ($shares as $key => $share) {
+        $cur = $totalValue > 0 ? ($count[$key] ?? 0) * $avail[$key]['value'] / $totalValue : 0.0;
+        $deficit[$key] = $share - $cur;
+    }
+    arsort($deficit);
 
-    // Prüft Voraussetzungen + Kosten und reiht ggf. Schiff in Queue ein
-    $tryBuildShip = function(string $shipKey, int $qty) use (
-        $db, $pid, $race, $res, $buildings, $researched, $shipByKey, $speedFactor
-    ): bool {
-        $item = $shipByKey[$shipKey] ?? null;
-        if (!$item || $qty <= 0) return false;
+    // Anteil der Ressourcen, den der NPC pro Auftrag einsetzt (Effizienz)
+    $spend = 0.15 + 0.3 * $eff;
 
-        $reqs = json_decode($item['requires'] ?? '[]', true) ?? [];
-        foreach ($reqs as $req) {
-            if ($req['type'] === 'building' && !isset($buildings[$req['key']])) return false;
-            if ($req['type'] === 'research' && !isset($researched[$req['key']])) return false;
+    foreach (array_keys($deficit) as $key) {
+        $a = $avail[$key];
+        $afford = PHP_INT_MAX;
+        foreach ($a['unit'] as $rk => $c) {
+            if ($c > 0) $afford = min($afford, (int)floor((float)($res[$rk] ?? 0) / $c));
+        }
+        if ($afford < 1 || $afford === PHP_INT_MAX) continue;
+
+        $qty = max(1, (int)floor($afford * $spend));
+        $needs = (int)($a['stats']['capacity_needed'] ?? 0);
+        if ($needs > 0) {
+            $free = intdiv(max(0, $carrierCap - $carriedLoad), $needs);
+            if ($free < 1) continue;          // erst Träger bauen
+            $qty = min($qty, $free);
         }
 
-        $base      = json_decode($item['base_cost']  ?? '{}', true) ?: [];
-        $raceCosts = json_decode($item['race_costs'] ?? '{}', true) ?: [];
-        $unitCost  = !empty($raceCosts[$race]) ? array_merge($base, $raceCosts[$race]) : $base;
-        $totalCost = array_map(fn($c) => (int)ceil($c * $qty), $unitCost);
-
-        foreach ($totalCost as $resKey => $amount) {
-            if ((float)($res[$resKey] ?? 0) < $amount) return false;
-        }
-
-        if (!empty($totalCost)) {
-            $sets = implode(', ', array_map(fn($r) => "`{$r}` = `{$r}` - ?", array_keys($totalCost)));
-            $db->execute("UPDATE resources SET {$sets} WHERE player_id=?", [...array_values($totalCost), $pid]);
-        }
-
-        // Bauzeit kommt aus dem Techtree (race_ticks bevorzugt, sonst build_ticks).
-        // Kein magischer Fallback — fehlt der Wert, ist es ein Datenfehler im Techtree.
-        $raceTicks = json_decode($item['race_ticks'] ?? '{}', true) ?: [];
-        $baseTicks = (int)($raceTicks[$race] ?? $item['build_ticks'] ?? 0);
-        if ($baseTicks <= 0) return false;
-        $ticks     = max(1, (int)ceil($baseTicks / $speedFactor));
-
-        $db->insert('build_queue', [
-            'player_id' => $pid, 'type' => 'ship', 'item_type' => $shipKey,
-            'level_target' => 1, 'quantity' => $qty,
-            'ticks_total' => $ticks, 'ticks_remaining' => $ticks,
-            'started_at' => date('Y-m-d H:i:s'),
-            'finishes_at' => date('Y-m-d H:i:s', strtotime("+{$ticks} hours")),
-        ]);
+        $cost = array_map(fn($c) => (int)ceil($c * $qty), $a['unit']);
+        npcPay($db, $pid, $cost);
+        $ticks = npcBuildTicks($a['item'], $race, $speedFactor);
+        npcEnqueue($db, $pid, 'ship', $key, $qty, $ticks);
+        echo "[NPC] #{$pid}: {$qty}x {$key} (Doktrin {$arch['doctrine']}, Soll "
+            . round($shares[$key] * 100) . "%)\n";
         return true;
-    };
-
-    // Phase 1: Mindestbestand auffüllen
-    foreach ($minTargets as $shipKey => $target) {
-        $current = $currentShips[$shipKey] ?? 0;
-        if ($current >= $target) continue;
-        $w   = $weights[$shipKey] ?? 1.0;
-        $qty = min((int)ceil($batch * $w), $target - $current);
-        if ($tryBuildShip($shipKey, $qty)) {
-            echo "[NPC] #{$pid}: {$qty}x {$shipKey} aufbauen ({$current}/{$target})\n";
-            return true;
-        }
     }
-
-    // Phase 2: Wartungsmodus – Flottenzusammensetzung nach idealen Quoten halten
-    // Das Schiff mit dem größten Defizit zur Zielquote bekommt Priorität.
-    $idealRatios = [
-        'jaeger'         => 0.42,
-        'jagdboot'       => 0.16,
-        'zerstoerer'     => 0.16,
-        'kreuzer'        => 0.12,
-        'schlachtschiff' => 0.07,
-        'bomber'         => 0.05,
-        'traeger'        => 0.02,
-    ];
-    // NPC-Persönlichkeit: Idealquoten jittern (±20 %) und renormalisieren,
-    // damit nicht jeder NPC die identische Flottenstruktur anstrebt.
-    foreach ($idealRatios as $sk => $r) {
-        $idealRatios[$sk] = $r * (0.8 + npcSeed($pid, 'ratio_' . $sk) * 0.4);
-    }
-    $sumR = array_sum($idealRatios) ?: 1.0;
-    foreach ($idealRatios as $sk => $r) $idealRatios[$sk] = $r / $sumR;
-
-    $totalFleet = max(1, array_sum($currentShips));
-    $bestShip   = null;
-    $bestDeficit = -1.0;
-
-    foreach ($idealRatios as $shipKey => $ratio) {
-        $current = $currentShips[$shipKey] ?? 0;
-        $ideal   = max(1, (int)round($totalFleet * $ratio));
-        $deficit = ($ideal - $current) / $ideal;
-        if ($deficit > $bestDeficit) {
-            $bestDeficit = $deficit;
-            $bestShip    = $shipKey;
-        }
-    }
-
-    if ($bestShip !== null) {
-        $w   = $weights[$bestShip] ?? 1.0;
-        $qty = max(1, (int)ceil($batch * $w));
-        if ($tryBuildShip($bestShip, $qty)) {
-            echo "[NPC] #{$pid}: {$qty}x {$bestShip} Wartung (" . number_format($bestDeficit * 100, 0) . "% Defizit)\n";
-            return true;
-        }
-    }
-
-    // Fallback: irgendein erschwingliches Schiff aus der Prioritätsliste
-    foreach (array_keys($minTargets) as $shipKey) {
-        $qty = max(1, (int)ceil($batch * ($weights[$shipKey] ?? 1.0) * 0.5));
-        if ($tryBuildShip($shipKey, $qty)) {
-            echo "[NPC] #{$pid}: {$qty}x {$shipKey} (Fallback)\n";
-            return true;
-        }
-    }
-
     return false;
+}
+
+// =============================================================================
+// Verteilt die Schiffe im Heimatsystem auf die Flottenslots:
+// Slot 1 = Angriff, Slot 2 = Verteidigung, Slot 0 = Heimatflotte, Slot 3 = Reserve (leer).
+// Jäger kommen nur in Slots, deren Träger sie aufnehmen können. Slots, die
+// unterwegs sind, bleiben unangetastet.
+function npcAssignFleets(Database $db, int $pid, string $race, array $profile, array $shipItems): void
+{
+    $fleets = [];
+    foreach ($db->fetchAll("SELECT slot_number, status, ships_json FROM fleets WHERE player_id=?", [$pid]) as $f) {
+        $fleets[(int)$f['slot_number']] = $f;
+    }
+    for ($slot = 0; $slot <= 3; $slot++) {
+        if (!isset($fleets[$slot])) {
+            $db->insert('fleets', ['player_id' => $pid, 'slot_number' => $slot, 'ships_json' => '{}', 'status' => 'home']);
+            $fleets[$slot] = ['slot_number' => $slot, 'status' => 'home', 'ships_json' => '{}'];
+        }
+    }
+
+    $total = [];
+    foreach ($db->fetchAll("SELECT ship_type, quantity FROM ships WHERE player_id=?", [$pid]) as $r) {
+        $total[$r['ship_type']] = (int)$r['quantity'];
+    }
+    $homeSlots = [];
+    foreach ($fleets as $slot => $f) {
+        if ($f['status'] !== 'home') {
+            foreach (json_decode($f['ships_json'] ?? '{}', true) ?: [] as $k => $q) {
+                $total[$k] = ($total[$k] ?? 0) - (int)$q;
+            }
+        } else {
+            $homeSlots[$slot] = true;
+        }
+    }
+    if (!isset($homeSlots[0])) return;   // sollte nie passieren (Slot 0 fliegt nicht)
+
+    $split = NpcProfile::archetype($profile)['fleet_split'];
+    $share = [
+        1 => isset($homeSlots[1]) ? (float)($split[1] ?? 0) : 0.0,
+        2 => isset($homeSlots[2]) ? (float)($split[2] ?? 0) : 0.0,
+    ];
+
+    $new   = [0 => [], 1 => [], 2 => [], 3 => []];
+    $cap   = [0 => 0, 1 => 0, 2 => 0];
+    $stats = [];
+    foreach ($total as $k => $n) {
+        $stats[$k] = isset($shipItems[$k]) ? npcShipStats($shipItems[$k], $race) : [];
+    }
+
+    // 1) Schiffe ohne Trägerbedarf anteilig verteilen
+    foreach ($total as $k => $n) {
+        if ($n <= 0 || (int)($stats[$k]['capacity_needed'] ?? 0) > 0) continue;
+        $s1 = (int)floor($n * $share[1]);
+        $s2 = (int)floor($n * $share[2]);
+        $parts = [0 => $n - $s1 - $s2, 1 => $s1, 2 => $s2];
+        foreach ($parts as $slot => $q) {
+            if ($q <= 0) continue;
+            $new[$slot][$k] = $q;
+            $cap[$slot] += $q * (int)($stats[$k]['capacity'] ?? 0);
+        }
+    }
+    // 2) Jäger & Co. auf die Trägerkapazität der Angriffs- und Verteidigungsflotte, Rest daheim
+    foreach ($total as $k => $n) {
+        $needs = (int)($stats[$k]['capacity_needed'] ?? 0);
+        if ($n <= 0 || $needs === 0) continue;
+        foreach ([1, 2] as $slot) {
+            $q = min($n, intdiv($cap[$slot], $needs));
+            if ($q > 0) {
+                $new[$slot][$k] = $q;
+                $cap[$slot] -= $q * $needs;
+                $n -= $q;
+            }
+        }
+        if ($n > 0) $new[0][$k] = $n;
+    }
+
+    foreach (array_keys($homeSlots) as $slot) {
+        $json = json_encode((object)$new[$slot]);
+        if ($json !== ($fleets[$slot]['ships_json'] ?? '')) {
+            $db->execute("UPDATE fleets SET ships_json=? WHERE player_id=? AND slot_number=?", [$json, $pid, $slot]);
+        }
+    }
 }
 
 // =============================================================================
@@ -310,38 +384,14 @@ function npcBuildDefense(
     ): bool {
         $item = $defByKey[$defKey] ?? null;
         if (!$item || $qty <= 0) return false;
+        if (!npcReqsMet($item, $buildings, $researched)) return false;
 
-        $reqs = json_decode($item['requires'] ?? '[]', true) ?? [];
-        foreach ($reqs as $req) {
-            if ($req['type'] === 'building' && !isset($buildings[$req['key']])) return false;
-            if ($req['type'] === 'research' && !isset($researched[$req['key']])) return false;
-        }
-
-        $base      = json_decode($item['base_cost']  ?? '{}', true) ?: [];
-        $raceCosts = json_decode($item['race_costs'] ?? '{}', true) ?: [];
-        $unitCost  = !empty($raceCosts[$race]) ? array_merge($base, $raceCosts[$race]) : $base;
-        $totalCost = array_map(fn($c) => (int)ceil($c * $qty), $unitCost);
-
+        $totalCost = array_map(fn($c) => (int)ceil($c * $qty), npcUnitCost($item, $race));
         foreach ($totalCost as $resKey => $amount) {
             if ((float)($res[$resKey] ?? 0) < $amount) return false;
         }
-
-        if (!empty($totalCost)) {
-            $sets = implode(', ', array_map(fn($r) => "`{$r}` = `{$r}` - ?", array_keys($totalCost)));
-            $db->execute("UPDATE resources SET {$sets} WHERE player_id=?", [...array_values($totalCost), $pid]);
-        }
-
-        $raceTicks = json_decode($item['race_ticks'] ?? '{}', true) ?: [];
-        $baseTicks = (int)($raceTicks[$race] ?? $item['build_ticks'] ?? 20);
-        $ticks     = max(1, (int)ceil($baseTicks / $speedFactor));
-
-        $db->insert('build_queue', [
-            'player_id' => $pid, 'type' => 'defense', 'item_type' => $defKey,
-            'level_target' => null, 'quantity' => $qty,
-            'ticks_total' => $ticks, 'ticks_remaining' => $ticks,
-            'started_at' => date('Y-m-d H:i:s'),
-            'finishes_at' => date('Y-m-d H:i:s', strtotime("+{$ticks} hours")),
-        ]);
+        npcPay($db, $pid, $totalCost);
+        npcEnqueue($db, $pid, 'defense', $defKey, $qty, npcBuildTicks($item, $race, $speedFactor, 20), null);
         return true;
     };
 
@@ -369,8 +419,8 @@ function npcBuildDefense(
 
 // =============================================================================
 // Setzt den Ressourcenschlüssel (energy_share) aller Wandler neu.
-// Wird jeden Tick aufgerufen, damit nach dem Bau weiterer Wandler die Anteile
-// automatisch korrekt verteilt werden (WT setzt neue Wandler auf 0%).
+// Wird bei jedem aktiven Tick aufgerufen, damit nach dem Bau weiterer Wandler die
+// Anteile automatisch korrekt verteilt werden (WT setzt neue Wandler auf 0%).
 function npcUpdateConverters(Database $db, int $pid, array $buildings): void
 {
     // Welche Ressource wird von welchem Wandler produziert?
@@ -428,41 +478,65 @@ function runNpcTick(Database $db, array $server, array $cfg, Database $portalDb)
     $npcCount = (int)($cfg['npc_count'] ?? 10);
     ensureNpcs($db, $server, $cfg, $portalDb, $npcCount);
 
-    $npcs = $db->fetchAll("SELECT * FROM players WHERE is_npc = 1");
+    $profiles = NpcProfile::all($db);
+    $schedule = (int)($cfg['npc_schedule'] ?? 1) === 1;
+    $activity = (int)($cfg['npc_activity'] ?? 100);
+    $now      = time();
+    $window   = max(1, (int)($cfg['wt_interval'] ?? 60)) * 60;
+
+    // Techtree einmal pro Server laden
+    $ttItems = $portalDb->fetchAll(
+        "SELECT * FROM techtree_items WHERE category IN ('buildings','research') AND active=1 ORDER BY sort_order ASC"
+    );
+    $shipItems = array_column($portalDb->fetchAll(
+        "SELECT `key`, base_cost, race_costs, build_ticks, race_ticks, requires, stats, race_stats
+         FROM techtree_items WHERE category='ships' AND active=1 ORDER BY sort_order ASC"
+    ), null, 'key');
+
+    $npcs   = $db->fetchAll("SELECT * FROM players WHERE is_npc = 1");
+    $active = 0;
     foreach ($npcs as $npc) {
+        $profile = $profiles[(int)$npc['id']] ?? null;
+        if (!$profile) continue;
+        // Nur handeln, wenn der NPC seit dem letzten WT online war
+        if ($schedule && !NpcProfile::onlineBetween($profile, $now - $window + 1, $now, $activity)) continue;
+        $active++;
         try {
-            tickNpc($db, $npc, $cfg, $portalDb, $server);
+            tickNpc($db, $npc, $cfg, $portalDb, $profile, $ttItems, $shipItems);
         } catch (\Throwable $e) {
             echo "[NPC] Fehler NPC #{$npc['id']}: " . $e->getMessage() . "\n";
         }
     }
-    echo "[NPC] " . count($npcs) . " NPCs getickt.\n";
+    echo "[NPC] {$active}/" . count($npcs) . " NPCs aktiv.\n";
 }
 
 // =============================================================================
-function tickNpc(Database $db, array $npc, array $cfg, Database $portalDb, array $server): void
-{
-    $pid  = $npc['id'];
+function tickNpc(
+    Database $db, array $npc, array $cfg, Database $portalDb,
+    array $profile, array $ttItems, array $shipItems
+): void {
+    $pid  = (int)$npc['id'];
     $race = $npc['race'];
+    $arch = NpcProfile::archetype($profile);
+    $eff  = (int)$profile['efficiency'];
 
-    // Gebäude immer laden – Wandler-Schlüssel wird jedes Tick neu gesetzt,
-    // damit nach dem Bau weiterer Wandler die Anteile sofort korrekt sind.
+    // Würfelt, ob der NPC sich in diesem Tick um einen Bereich kümmert –
+    // weniger effiziente NPCs lassen öfter etwas liegen.
+    $bothers = fn(): bool => random_int(1, 100) <= $eff;
+
     $bldRows   = $db->fetchAll("SELECT building_type FROM buildings WHERE player_id=?", [$pid]);
     $buildings = array_flip(array_column($bldRows, 'building_type'));
     npcUpdateConverters($db, $pid, $buildings);
 
-    // Bauwarteschlange pro Typ: menschliche Spieler haben 5 unabhängige Slots
-    // (building/research/ship/defense/collector). Für NPCs entsprechend abbilden,
-    // sonst legt der Tick nur ein einziges Item parallel auf — und Reiche NPCs
-    // dümpeln mit vollen Lagern und wenig Schiffen vor sich hin.
+    // Bauwarteschlangen: building/research/collector je 1, Schiffe/Verteidigung mehrere
     $busy = [];
     foreach ($db->fetchAll(
         "SELECT type, COUNT(*) cnt FROM build_queue WHERE player_id=? GROUP BY type", [$pid]
     ) as $r) {
         $busy[$r['type']] = (int)$r['cnt'];
     }
-    $maxShipQ = max(1, (int)($cfg['npc_max_ship_queue'] ?? 5));
-    $maxDefQ  = max(1, (int)($cfg['npc_max_def_queue']  ?? 3));
+    $maxShipQ = max(1, (int)round((int)($cfg['npc_max_ship_queue'] ?? 5) * $arch['ship_queue']));
+    $maxDefQ  = max(1, (int)round((int)($cfg['npc_max_def_queue']  ?? 3) * $arch['def_queue']));
 
     $bldFree  = ($busy['building']  ?? 0) === 0;
     $resFree  = ($busy['research']  ?? 0) === 0;
@@ -470,10 +544,7 @@ function tickNpc(Database $db, array $npc, array $cfg, Database $portalDb, array
     $shipOpen = max(0, $maxShipQ - ($busy['ship']    ?? 0));
     $defOpen  = max(0, $maxDefQ  - ($busy['defense'] ?? 0));
 
-    // Wenn alle Slots dicht sind, gibt's diese Runde nichts zu tun
-    if (!$bldFree && !$resFree && !$colFree && $shipOpen === 0 && $defOpen === 0) return;
-
-    $res        = $db->fetchOne("SELECT * FROM resources WHERE player_id=?", [$pid]);
+    $res = $db->fetchOne("SELECT * FROM resources WHERE player_id=?", [$pid]);
     if (!$res) return;
     $resRows    = $db->fetchAll("SELECT research_type FROM research WHERE player_id=?", [$pid]);
     $researched = array_flip(array_column($resRows, 'research_type'));
@@ -481,19 +552,14 @@ function tickNpc(Database $db, array $npc, array $cfg, Database $portalDb, array
     $colMax     = (int)($cfg['collector_max'] ?? 0);
 
     $speedFactor = max(0.1, (float)($cfg['speed_factor'] ?? 1.0));
+    $ttByKey     = array_column($ttItems, null, 'key');
+    $reload      = function () use ($db, $pid, &$res) {
+        $res = $db->fetchOne("SELECT * FROM resources WHERE player_id=?", [$pid]);
+    };
 
-    // Techtree (Gebäude + Forschung) laden
-    $ttItems = $portalDb->fetchAll(
-        "SELECT * FROM techtree_items WHERE category IN ('buildings','research') AND active=1 ORDER BY sort_order ASC"
-    );
-    $ttByKey = array_column($ttItems, null, 'key');
-
-    // Hilfsfunktion: versucht einen Techtree-Eintrag zu bauen. Respektiert die
-    // jeweils freie Queue für Gebäude/Forschung und aktualisiert die Slot-Flags
-    // sowie die in-memory Ressourcen nach erfolgreicher Order.
     $tryBuild = function(string $key) use (
         $db, $pid, $race, &$res, $buildings, $researched, $ttByKey, $speedFactor,
-        &$bldFree, &$resFree
+        &$bldFree, &$resFree, $reload
     ): bool {
         $item = $ttByKey[$key] ?? null;
         if (!$item) return false;
@@ -501,115 +567,123 @@ function tickNpc(Database $db, array $npc, array $cfg, Database $portalDb, array
         if ($cat === 'buildings' && !$bldFree) return false;
         if ($cat === 'research'  && !$resFree) return false;
         if (!npcQueueItem($db, $pid, $race, $res, $buildings, $researched, $item, $speedFactor)) return false;
-        $res = $db->fetchOne("SELECT * FROM resources WHERE player_id=?", [$pid]);
+        $reload();
         if ($cat === 'buildings') $bldFree = false; else $resFree = false;
         return true;
     };
 
-    // Kollektor-Order (Slot „collector")
-    $tryCollector = function() use (
-        $db, $pid, $cfg, &$res, &$colFree, $colCount
-    ): bool {
+    $tryCollector = function() use ($db, $pid, $cfg, &$res, &$colFree, $colCount, $reload): bool {
         if (!$colFree) return false;
-        $costM = (float)($cfg['collector_base_cost_m'] ?? 300) * pow((float)($cfg['collector_cost_exponent'] ?? 1.12), $colCount);
-        $costD = (float)($cfg['collector_base_cost_d'] ?? 300) * pow((float)($cfg['collector_cost_exponent'] ?? 1.12), $colCount);
+        $exp   = (float)($cfg['collector_cost_exponent'] ?? 1.12);
+        $costM = (float)($cfg['collector_base_cost_m'] ?? 300) * pow($exp, $colCount);
+        $costD = (float)($cfg['collector_base_cost_d'] ?? 300) * pow($exp, $colCount);
         if ((float)$res['multiplex'] < $costM || (float)$res['dyharra'] < $costD) return false;
         $buildTicks = (int)($cfg['collector_build_wt'] ?? 4);
         $db->execute("UPDATE resources SET multiplex=multiplex-?, dyharra=dyharra-? WHERE player_id=?",
             [ceil($costM), ceil($costD), $pid]);
-        $db->insert('build_queue', [
-            'player_id' => $pid, 'type' => 'collector', 'item_type' => 'collector',
-            'quantity' => 1, 'ticks_total' => $buildTicks, 'ticks_remaining' => $buildTicks,
-            'started_at' => date('Y-m-d H:i:s'),
-            'finishes_at' => date('Y-m-d H:i:s', strtotime("+{$buildTicks} hours")),
-        ]);
+        npcEnqueue($db, $pid, 'collector', 'collector', 1, $buildTicks, null);
         $colFree = false;
-        $res = $db->fetchOne("SELECT * FROM resources WHERE player_id=?", [$pid]);
+        $reload();
         return true;
     };
 
-    // ── Stufe 1: Kerninfrastruktur (ohne diese geht nichts) ──────────────────
-    foreach (['konstruktionszentrum', 'kollektorfabrik', 'umwandler_m', 'umwandler_d'] as $key) {
+    // ── Kerninfrastruktur (ohne diese geht nichts) – immer ───────────────────
+    foreach (['konstruktionszentrum', 'kollektorfabrik', 'umwandler_m', 'umwandler_d',
+              'forschungszentrum', 'raumwerft', 'verteidigungszentrum'] as $key) {
         if (!$bldFree) break;
         if (!isset($buildings[$key])) $tryBuild($key);
     }
 
-    // ── Stufe 2: Forschung-Hub + militärische Schlüsselgebäude ───────────────
-    foreach (['forschungszentrum', 'raumwerft', 'verteidigungszentrum'] as $key) {
-        if (!$bldFree) break;
-        if (!isset($buildings[$key])) $tryBuild($key);
-    }
-
-    // ── Stufe 3: Frühe Kollektoren (bei sehr niedrigem Bestand) ─────────────
     $hasWandler = isset($buildings['umwandler_m']) || isset($buildings['umwandler_d']);
-    $colTarget  = $colMax > 0 ? min($colMax, max(50, (int)($colMax * 0.4))) : 100;
+    $baseTarget = $colMax > 0 ? min($colMax, max(50, (int)($colMax * 0.4))) : 100;
+    $colTarget  = (int)round($baseTarget * $arch['collector_factor']);
+    if ($colMax > 0) $colTarget = min($colMax, $colTarget);
+    $canCollect = isset($buildings['kollektorfabrik']) && $hasWandler;
 
-    if (isset($buildings['kollektorfabrik']) && $hasWandler && $colCount < (int)($colTarget * 0.3)) {
-        if ($tryCollector()) {
-            echo "[NPC] #{$pid}: Kollektor (Notaufbau, {$colCount} vorhanden)\n";
-        }
+    // ── Notkollektoren bei sehr niedrigem Bestand – immer ────────────────────
+    if ($canCollect && $colCount < (int)($colTarget * 0.3) && $tryCollector()) {
+        echo "[NPC] #{$pid}: Kollektor (Notaufbau, {$colCount} vorhanden)\n";
     }
 
-    // ── Stufe 4: Flotte parallel queuen ──────────────────────────────────────
-    // Mehrere Bauaufträge gleichzeitig auflegen, solange Ressourcen reichen und
-    // die Queue Plätze frei hat. Ressourcen werden zwischen den Aufrufen neu
-    // geladen, damit der nächste Aufruf den aktuellen Stand sieht.
-    if (isset($buildings['raumwerft'])) {
-        while ($shipOpen > 0) {
-            if (!npcBuildShip($db, $pid, $race, $cfg, $res, $buildings, $researched, $portalDb)) break;
-            $shipOpen--;
-            $res = $db->fetchOne("SELECT * FROM resources WHERE player_id=?", [$pid]);
-        }
-    }
-
-    // ── Stufe 5: Weitere Prioritätsgebäude ───────────────────────────────────
     $expandPrio = [
-        'hochleistungsumwandler_m',
-        'hochleistungsumwandler_d',
-        'recyclotron',
-        'umwandler_i',
-        'umwandler_e',
-        'planetarschild',
-        'planetare_schilderweiterung',
+        'hochleistungsumwandler_m', 'hochleistungsumwandler_d', 'recyclotron',
+        'umwandler_i', 'umwandler_e', 'planetarschild', 'planetare_schilderweiterung',
     ];
-    foreach ($expandPrio as $key) {
-        if (!$bldFree) break;
-        if (!isset($buildings[$key])) $tryBuild($key);
-    }
+    $core = ['konstruktionszentrum','kollektorfabrik','umwandler_m','umwandler_d',
+             'forschungszentrum','raumwerft','verteidigungszentrum'];
 
-    // ── Stufe 6: Kollektoren bis Normziel ────────────────────────────────────
-    if (isset($buildings['kollektorfabrik']) && $hasWandler && $colCount < $colTarget) {
-        if ($tryCollector()) {
-            echo "[NPC] #{$pid}: Kollektor ({$colCount}/{$colTarget})\n";
+    // ── Optionale Schritte in der Reihenfolge des Archetyps ──────────────────
+    foreach ($arch['order'] as $step) {
+        if (!$bothers()) continue;
+        switch ($step) {
+            case 'collectors':
+                if ($canCollect && $colCount < $colTarget && $tryCollector()) {
+                    echo "[NPC] #{$pid}: Kollektor ({$colCount}/{$colTarget})\n";
+                }
+                break;
+
+            case 'ships':
+                if (!isset($buildings['raumwerft'])) break;
+                if ($colCount < (int)($colTarget * $arch['military_gate'])) break;
+                while ($shipOpen > 0
+                    && npcBuildShip($db, $pid, $race, $res, $buildings, $researched, $shipItems, $profile, $speedFactor)) {
+                    $shipOpen--;
+                    $reload();
+                }
+                break;
+
+            case 'expand':
+                foreach ($expandPrio as $key) {
+                    if (!$bldFree) break;
+                    if (!isset($buildings[$key])) $tryBuild($key);
+                }
+                break;
+
+            case 'techtree':
+                foreach ($ttItems as $it) {
+                    if (!$bldFree && !$resFree) break;
+                    if (in_array($it['key'], $core, true) || in_array($it['key'], $expandPrio, true)) continue;
+                    $tryBuild($it['key']);
+                }
+                break;
+
+            case 'defense':
+                if (!isset($buildings['verteidigungszentrum'])) break;
+                while ($defOpen > 0
+                    && npcBuildDefense($db, $pid, $race, $cfg, $res, $buildings, $researched, $portalDb)) {
+                    $defOpen--;
+                    $reload();
+                }
+                break;
         }
     }
 
-    // ── Stufe 7: Rest des Techtrees (Gebäude + Forschung in Reihenfolge) ─────
-    $skip = ['konstruktionszentrum','kollektorfabrik','umwandler_m','umwandler_d',
-            'forschungszentrum','raumwerft','verteidigungszentrum',
-            'hochleistungsumwandler_m','hochleistungsumwandler_d','recyclotron',
-            'umwandler_i','umwandler_e','planetarschild','planetare_schilderweiterung'];
-    foreach ($ttItems as $it) {
-        if (!$bldFree && !$resFree) break;
-        if (in_array($it['key'], $skip, true)) continue;
-        $tryBuild($it['key']);
-    }
-
-    // ── Stufe 8: Verteidigung parallel queuen ────────────────────────────────
-    if (isset($buildings['verteidigungszentrum'])) {
-        while ($defOpen > 0) {
-            if (!npcBuildDefense($db, $pid, $race, $cfg, $res, $buildings, $researched, $portalDb)) break;
-            $defOpen--;
-            $res = $db->fetchOne("SELECT * FROM resources WHERE player_id=?", [$pid]);
-        }
-    }
-
-    // Bewusst keine Stufe für „Kollektoren über Normziel": die Kosten wachsen
-    // exponentiell (cost_exponent), ab ~colTarget lohnt der nächste Kollektor
-    // nicht mehr — überschüssige Ressourcen sollen in Schiffe/Verteidigung fließen.
+    // ── Flottenaufstellung ───────────────────────────────────────────────────
+    npcAssignFleets($db, $pid, $race, $profile, $shipItems);
 }
 
 // =============================================================================
+function npcRandomName(): string
+{
+    $first = ['Aurel','Kaeto','Vexa','Torin','Lyra','Dorn','Sirius','Nyx','Orion','Kael','Mira','Zarek',
+              'Thalos','Ilka','Ragnar','Selene','Corvin','Juna','Varek','Eris','Talon','Ysra','Brann','Calyx',
+              'Daro','Fenna','Garrik','Hesper','Ivo','Jorah','Kesh','Lenya','Malek','Noor','Oskan','Pyra'];
+    $second = ['Varn','Solis','Krat','Morrow','Veyl','Draxis','Halden','Strand','Rook','Quill','Asch',
+               'Dunkelbach','Sternfall','Eisenhart','Weltenbruch','Nachtmahr','Graufels','Lichtweber'];
+    $tags = ['SFC','NOVA','VOID','IRON','ECHO','TITAN','RIFT','ZERO'];
+
+    $a = $first[array_rand($first)];
+    $b = $second[array_rand($second)];
+    return match (random_int(0, 5)) {
+        0       => $a,
+        1       => $a . ' ' . $b,
+        2       => '[' . $tags[array_rand($tags)] . '] ' . $a,
+        3       => $a . random_int(7, 99),
+        4       => strtolower($a) . '_' . strtolower(substr($b, 0, 4)),
+        default => $b,
+    };
+}
+
 function ensureNpcs(Database $db, array $server, array $cfg, Database $portalDb, int $target): void
 {
     $existing = (int)$db->fetchValue("SELECT COUNT(*) FROM players WHERE is_npc = 1");
@@ -630,7 +704,6 @@ function ensureNpcs(Database $db, array $server, array $cfg, Database $portalDb,
         "SELECT COUNT(*) FROM systems WHERE sector_id=? AND player_id IS NULL",
         [$startSector['id']]
     ) ?? 0);
-    echo "[NPC] Freie Systeme: {$freeSystems}, MaxSysNum: {$maxSysNum}\n";
 
     while ($freeSystems < $needed) {
         $maxSysNum++;
@@ -645,26 +718,39 @@ function ensureNpcs(Database $db, array $server, array $cfg, Database $portalDb,
          ORDER BY s.system_number ASC LIMIT ?",
         [$startSector['id'], (int)$needed]
     );
-
-    $adjectives = ['Alpha','Beta','Gamma','Delta','Zeta','Omega','Nova','Helix','Quantum','Stellar',
-                   'Dark','Iron','Silver','Gold','Cyber','Nano','Proto','Ultra','Hyper','Mega'];
-    $nouns = ['Wolf','Eagle','Fox','Bear','Lion','Shark','Drake','Viper','Hawk','Falcon',
-              'Storm','Blade','Fire','Ice','Void','Star','Rock','Stone','Steel','Titan'];
-
     if (empty($systems)) {
         echo "[NPC] Keine freien Systeme in Sektor 1 gefunden!\n";
         return;
     }
-    echo "[NPC] Erstelle " . count($systems) . " NPCs...\n";
+
+    // Startressourcen wie bei menschlichen Spielern
+    $start = [
+        'multiplex' => (float)($cfg['start_multiplex'] ?? 10000),
+        'dyharra'   => (float)($cfg['start_dyharra']   ?? 4000),
+        'iradium'   => (float)($cfg['start_iradium']   ?? 0),
+        'eternium'  => (float)($cfg['start_eternium']  ?? 0),
+        'tronic'    => (float)($cfg['start_tronic']    ?? 0),
+    ];
 
     foreach ($systems as $sys) {
-        $name = $adjectives[array_rand($adjectives)] . $nouns[array_rand($nouns)] . rand(100,999);
+        // Eindeutigen Namen finden (Spielername case-insensitive, Account-Name global)
+        $name = null;
+        for ($try = 0; $try < 20; $try++) {
+            $cand = mb_substr(npcRandomName(), 0, 28);
+            $username = 'NPC_' . preg_replace('/[^A-Za-z0-9_]/', '', $cand) . random_int(10, 99);
+            if ((int)$db->fetchValue("SELECT COUNT(*) FROM players WHERE LOWER(player_name)=LOWER(?)", [$cand]) === 0
+                && (int)$portalDb->fetchValue("SELECT COUNT(*) FROM accounts WHERE username=?", [$username]) === 0) {
+                $name = $cand;
+                break;
+            }
+        }
+        if ($name === null) continue;
         $race = $races[array_rand($races)];
 
         try {
             $accountId = $portalDb->insert('accounts', [
-                'username'      => 'NPC_'.$name,
-                'email'         => 'npc_'.strtolower($name).'@npc.internal',
+                'username'      => $username,
+                'email'         => strtolower($username) . '.' . $server['slug'] . '@npc.internal',
                 'password_hash' => password_hash(bin2hex(random_bytes(16)), PASSWORD_BCRYPT),
                 'created_at'    => date('Y-m-d H:i:s'),
             ]);
@@ -678,12 +764,7 @@ function ensureNpcs(Database $db, array $server, array $cfg, Database $portalDb,
             ]);
 
             $db->execute("UPDATE systems SET player_id=? WHERE id=?", [$pid, $sys['id']]);
-
-            $db->insert('resources', [
-                'player_id' => $pid,
-                'multiplex' => 5000, 'dyharra' => 2000,
-                'iradium' => 500, 'eternium' => 200, 'tronic' => 0,
-            ]);
+            $db->insert('resources', ['player_id' => $pid] + $start);
 
             for ($slot = 0; $slot <= 3; $slot++) {
                 $db->insert('fleets', ['player_id' => $pid, 'slot_number' => $slot,

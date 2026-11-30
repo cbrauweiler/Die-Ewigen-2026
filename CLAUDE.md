@@ -267,7 +267,7 @@ Backups zur Referenz: `install/Backup-PortalDB_*.sql`, `install/Backup-ServerDB_
 - Allianz-Verwaltung (nur Grundstruktur vorhanden)
 - Politik (Sektorkommandant, Sektorgebäude)
 - Handel-Seite
-- NPC-Aggression (aktiv angreifen) nicht implementiert
+- NPC-Kampf-KI: Sektorverteidigung (Paket B) und Angriffe (Paket C, Settings `npc_attack_players`/`npc_attack_npcs` existieren schon)
 - Commander-XP Mechanik (Spalten in DB noch nicht angelegt)
 
 ---
@@ -287,3 +287,10 @@ Backups zur Referenz: `install/Backup-PortalDB_*.sql`, `install/Backup-ServerDB_
 - `RoundManager::moveAllPlayersToStartSector()`: alle Spieler (inkl. NPCs) → Sektor 1, Systemnummern 1..N nach players.id, player_count neu, relocation_pending=0, leere Platzhalter-Systeme gelöscht. Wird von `endRoundAndReset()` UND `startNewRound()` (manuell + Cron) aufgerufen.
 - `endRoundAndReset()` legt resources (start_* aus server_config), collectors und intel_agents pro Spieler neu an.
 - Geplanter Rundenstart muss ≥ 1 h nach `battleround_end_at` liegen (Validierung in beide Richtungen).
+
+## NPCs (Stand: 30.11.2026)
+- **`src/Core/NpcProfile.php`**: Profil pro NPC in `npc_profiles` (Server-DB, wird bei Reset geleert → neue Persönlichkeit pro Runde; `ensureTable` legt sie selbst an). Archetypen (`ARCHETYPES`: Bau-Reihenfolge, Kollektorfaktor, Queue-Anteile, Militär-Schwelle, Doktrin, Slot-Aufteilung), Doktrinen (`DOCTRINES`: Anteile am Flotten*wert*), Rhythmen (`RHYTHMS`: Online-Fenster, + Versatz, ±20 min/Tag, freie Tage via `skip_pct`, deterministisch per md5).
+- **`cron/npc.php`** (vom Master-Cron mit Server-Slug aufgerufen): NPC handelt nur, wenn er seit dem letzten WT online war (`npc_schedule`, `npc_activity`). Kerninfrastruktur + Notkollektoren immer, Rest in Archetyp-Reihenfolge, jeder Schritt mit Effizienz-Wahrscheinlichkeit. Schiffe: größter Rückstand zum Doktrin-Anteil × Rassenfaktor (Kampfkraft/Kosten vs. andere Rassen); Jäger (`capacity_needed`) nur bis zur Trägerkapazität (ungetragen Speed 9!).
+- **Flottenslots**: `npcAssignFleets` verteilt Heimschiffe auf Slot 1 (Angriff) / 2 (Verteidigung) / 0 (Rest), Jäger nur auf Trägerkapazität. **Wichtig:** Verteidigung im KT zählt nur `fleets.ships_json` (status home/defending), nicht die `ships`-Tabelle.
+- **Präsenz**: `cron.php` ruft minütlich `NpcProfile::touchOnline()` → `players.last_active` für gerade online NPCs (Online-Punkt in Sektoransicht = < 5 min).
+- Admin → Server → Spielregeln → NPCs: Einstellungen + aufklappbare NPC-Übersicht (Archetyp, Rhythmus, heutige Fenster, online).

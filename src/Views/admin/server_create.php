@@ -401,11 +401,34 @@ $d = fn(string $key, mixed $fallback = '') =>
                     <span class="form-hint">Zählen zur Gesamtkapazität des Servers</span>
                 </div>
                 <div class="form-group">
-                    <label>Verhalten</label>
-                    <select name="cfg_npc_aggression">
-                        <option value="0" <?= $d('npc_aggression') == '0' ? 'selected' : '' ?>>Passiv (nur bauen & forschen)</option>
-                        <option value="1" <?= $d('npc_aggression') == '1' ? 'selected' : '' ?>>Aktiv (auch angreifen)</option>
+                    <label>Tagesrhythmus</label>
+                    <select name="cfg_npc_schedule">
+                        <option value="1" <?= $d('npc_schedule') != '0' ? 'selected' : '' ?>>An – feste Online-Zeiten pro NPC</option>
+                        <option value="0" <?= $d('npc_schedule') == '0' ? 'selected' : '' ?>>Aus – immer aktiv</option>
                     </select>
+                    <span class="form-hint">Jeder NPC hat eigene Online-Fenster (Feierabend, Nachteule, …) und handelt nur dann.</span>
+                </div>
+                <div class="form-group">
+                    <label>Online-Dauer (%)</label>
+                    <input type="number" name="cfg_npc_activity" value="<?= $d('npc_activity') ?>" min="10" max="500" step="10">
+                    <span class="form-hint">100 = normal, 200 = doppelt so lange online</span>
+                </div>
+                <div class="form-group" style="grid-column:span 2;">
+                    <label>NPC-Angriffe</label>
+                    <div style="display:flex; gap:1.5rem; margin-top:0.3rem; flex-wrap:wrap;">
+                        <input type="hidden" name="cfg_npc_attack_players" value="0">
+                        <label style="display:flex; align-items:center; gap:0.4rem; cursor:pointer;">
+                            <input type="checkbox" name="cfg_npc_attack_players" value="1" <?= $d('npc_attack_players') == '1' ? 'checked' : '' ?>>
+                            NPCs greifen Spieler an
+                        </label>
+                        <input type="hidden" name="cfg_npc_attack_npcs" value="0">
+                        <label style="display:flex; align-items:center; gap:0.4rem; cursor:pointer;">
+                            <input type="checkbox" name="cfg_npc_attack_npcs" value="1" <?= $d('npc_attack_npcs') == '1' ? 'checked' : '' ?>>
+                            NPCs greifen andere NPCs an
+                        </label>
+                    </div>
+                    <span class="form-hint">Unabhängig davon verteidigen online NPCs immer Spieler und NPCs ihres eigenen Sektors.
+                        (Kampf-KI in Arbeit – aktuell bauen NPCs nur.)</span>
                 </div>
             </div>
         </div>

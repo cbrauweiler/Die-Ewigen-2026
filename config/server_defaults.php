@@ -106,7 +106,10 @@ return [
     // NPCs
     'npc_enabled'        => 0,     // 1 = NPCs werden gespawnt + getickt, 0 = aus
     'npc_count'          => 25,    // Anzahl NPCs
-    'npc_aggression'     => 0,     // 0=passiv (nur bauen), 1=aktiv (auch angreifen)
+    'npc_schedule'       => 1,     // 1 = Tagesrhythmus (NPCs nur in ihren Online-Fenstern aktiv), 0 = immer aktiv
+    'npc_activity'       => 100,   // Länge der Online-Fenster in % (50 = halb so lang, 200 = doppelt)
+    'npc_attack_players' => 0,     // 1 = NPCs dürfen menschliche Spieler angreifen
+    'npc_attack_npcs'    => 0,     // 1 = NPCs dürfen andere NPCs angreifen
     'npc_max_ship_queue' => 5,     // Max. parallele Schiffs-Bauaufträge pro NPC und Tick
     'npc_max_def_queue'  => 3,     // Max. parallele Verteidigungs-Bauaufträge pro NPC und Tick
 

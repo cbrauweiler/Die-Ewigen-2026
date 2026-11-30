@@ -30,7 +30,9 @@ register_shutdown_function(function() use ($lockFp) {
 
 require ROOT . '/src/Core/Database.php';
 require ROOT . '/src/Core/RoundManager.php';
+require ROOT . '/src/Core/NpcProfile.php';
 use DieEwigen\Core\Database;
+use DieEwigen\Core\NpcProfile;
 use DieEwigen\Core\RoundManager;
 
 // PHP-Binary des aktuell laufenden Prozesses
@@ -64,7 +66,16 @@ foreach ($servers as $server) {
 
     if ($npcEnabled && $minute % $wtInterval === 0) {
         echo "[CRON] NPC: {$server['slug']}\n";
-        passthru("{$phpBin} " . ROOT . "/cron/npc.php 2>&1");
+        passthru("{$phpBin} " . ROOT . "/cron/npc.php " . escapeshellarg($server['slug']) . " 2>&1");
+    }
+
+    // NPC-Präsenz: online NPCs (Tagesrhythmus) minütlich als aktiv markieren
+    if ($npcEnabled) {
+        try {
+            NpcProfile::touchOnline(Database::server($server['slug']), $cfg);
+        } catch (\Throwable $e) {
+            echo "[CRON] NPC-Präsenz FEHLER {$server['slug']}: " . $e->getMessage() . "\n";
+        }
     }
 
     if ($minute % 10 === 0) {
