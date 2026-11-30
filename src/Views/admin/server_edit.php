@@ -574,6 +574,13 @@ $fmt        = fn(?string $dt) => $dt ? date('d.m.Y H:i', strtotime($dt)) : '—'
                     <input type="number" name="cfg_npc_newbie_protection_hours" value="<?= $val('npc_newbie_protection_hours') ?>" min="0" max="720">
                     <span class="form-hint">So lange nach Beitritt wird ein Spieler nicht von NPCs angegriffen</span>
                 </div>
+                <div class="form-group">
+                    <label>NPC-Hyperfunk</label>
+                    <select name="cfg_npc_chatter">
+                        <option value="1" <?= $val('npc_chatter') != '0' ? 'selected' : '' ?>>An – NPCs funken (Verstärkung, Spott, Dank, Hilferufe)</option>
+                        <option value="0" <?= $val('npc_chatter') == '0' ? 'selected' : '' ?>>Aus – NPCs schweigen</option>
+                    </select>
+                </div>
             </div>
             <?php
             // NPC-Übersicht: Persönlichkeit, Rhythmus und heutige Online-Fenster
@@ -606,7 +613,7 @@ $fmt        = fn(?string $dt) => $dt ? date('d.m.Y H:i', strtotime($dt)) : '—'
                 <table class="table" style="font-size:0.8rem;">
                     <thead><tr>
                         <th>Name</th><th>Rasse</th><th>Koord.</th><th style="text-align:right;">Punkte</th>
-                        <th>Archetyp</th><th>Rhythmus</th><th>Online heute</th><th title="Effizienz / Aggression / Hilfsbereitschaft / Risiko">Eff / Agg / Hilfe / Risiko</th><th>Status</th>
+                        <th>Archetyp</th><th>Rhythmus</th><th>Online heute</th><th title="Effizienz / Aggression / Hilfsbereitschaft / Risiko">Eff / Agg / Hilfe / Risiko</th><th>Letzter Angriff</th><th>Status</th>
                     </tr></thead>
                     <tbody>
                     <?php foreach ($npcList as $n):
@@ -630,6 +637,7 @@ $fmt        = fn(?string $dt) => $dt ? date('d.m.Y H:i', strtotime($dt)) : '—'
                             <td><?= htmlspecialchars($rhy) ?></td>
                             <td><?= !$npcSchedule ? 'immer' : ($wins ? implode(', ', $wins) : '<span style="color:var(--text-muted);">freier Tag</span>') ?></td>
                             <td><?= $np ? (int)$np['efficiency'] . ' / ' . (int)$np['aggression'] . ' / ' . (int)$np['helpfulness'] . ' / ' . (int)$np['risk'] : '—' ?></td>
+                            <td><?= !empty($np['last_attack_at']) ? date('d.m. H:i', strtotime($np['last_attack_at'])) : '—' ?></td>
                             <td style="color:<?= $isOn ? 'var(--neon-green)' : 'var(--text-muted)' ?>;"><?= $isOn ? '● online' : 'offline' ?></td>
                         </tr>
                     <?php endforeach; ?>

@@ -36,6 +36,9 @@ final class NpcCommander
     /** Ein online NPC denkt im Schnitt alle N Minuten über einen Angriff nach. */
     public int $thinkEvery = 20;
 
+    /** Hyperfunk der NPCs; null = abgeschaltet. Für Tests vor run() setzbar. */
+    public ?NpcChatter $chatter = null;
+
     /** @var array<int,int> NPC-Angriffe je Ziel in den letzten 24 h (inkl. laufender), pro Lauf gecacht */
     private array $attacksToday = [];
 
@@ -43,8 +46,22 @@ final class NpcCommander
     public function run(): array
     {
         $this->profiles = NpcProfile::all($this->db);
+        $log = [];
+
+        if ($this->chatter === null && (int)($this->cfg['npc_chatter'] ?? 1) === 1) {
+            $this->chatter = new NpcChatter($this->db, $this->slug, $this->profiles);
+        }
+        if ($this->chatter) {
+            try {
+                $n = $this->chatter->reactToBattles();
+                if ($n) $log[] = "{$n} Funkspruch/-sprüche zu Kämpfen";
+            } catch (\Throwable $e) {
+                $log[] = 'Hyperfunk-Fehler: ' . $e->getMessage();
+            }
+        }
+
         // Erst den eigenen Sektor schützen, dann (falls erlaubt) angreifen
-        return array_merge($this->defendSector(), $this->attack());
+        return array_merge($log, $this->defendSector(), $this->attack());
     }
 
     // ─── Angriffe ────────────────────────────────────────────────────────────
@@ -230,7 +247,9 @@ final class NpcCommander
     {
         $out = [];
         foreach ($this->db->fetchAll(
-            "SELECT p.*, sys.sector_id AS sector_id FROM players p JOIN systems sys ON sys.player_id = p.id WHERE p.is_npc = 1"
+            "SELECT p.*, sys.sector_id AS sector_id, sec.number AS sector_num, sys.system_number AS system_num
+               FROM players p JOIN systems sys ON sys.player_id = p.id JOIN sectors sec ON sec.id = sys.sector_id
+              WHERE p.is_npc = 1"
         ) as $n) {
             $out[(int)$n['id']] = $n;
         }
@@ -295,7 +314,8 @@ final class NpcCommander
                 // Selbst bald angegriffen → Flotte bleibt daheim
                 if ($this->underThreat($pid)) continue;
 
-                $slots = (int)$profile['helpfulness'] >= 60 ? [2, 1] : [2];
+                $slots   = (int)$profile['helpfulness'] >= 60 ? [2, 1] : [2];
+                $radioed = false;
                 foreach ($slots as $slot) {
                     $fleet = $this->db->fetchOne(
                         "SELECT status, ships_json FROM fleets WHERE player_id=? AND slot_number=?", [$pid, $slot]
@@ -319,6 +339,15 @@ final class NpcCommander
                     $res = $this->dispatcher->send($npc, $slot, 'defend' . $hold, (int)$w['sector_num'], (int)$w['system_num']);
                     if ($res['ok']) {
                         $defPower += $myPower;
+                        if ($this->chatter && !$radioed) {
+                            $radioed = true;
+                            try {   // Funkspruch ist Kosmetik – darf die Verteidigung nie stoppen
+                                $tName = (string)$this->db->fetchValue("SELECT player_name FROM players WHERE id = ?", [$targetId]);
+                                $this->chatter->defending($npc, [
+                                    'player_name' => $tName, 'coord' => $w['sector_num'] . ':' . $w['system_num'],
+                                ], $slot, $travel);
+                            } catch (\Throwable) {}
+                        }
                         $log[] = "#{$pid} verteidigt #{$targetId} mit Flotte {$slot} (ETA {$travel}, Angriff in {$eta} KT, hält {$hold} KT)";
                     }
                 }

@@ -440,6 +440,13 @@ $d = fn(string $key, mixed $fallback = '') =>
                     <input type="number" name="cfg_npc_newbie_protection_hours" value="<?= $d('npc_newbie_protection_hours') ?>" min="0" max="720">
                     <span class="form-hint">So lange nach Beitritt wird ein Spieler nicht von NPCs angegriffen</span>
                 </div>
+                <div class="form-group">
+                    <label>NPC-Hyperfunk</label>
+                    <select name="cfg_npc_chatter">
+                        <option value="1" <?= $d('npc_chatter') != '0' ? 'selected' : '' ?>>An – NPCs funken (Verstärkung, Spott, Dank, Hilferufe)</option>
+                        <option value="0" <?= $d('npc_chatter') == '0' ? 'selected' : '' ?>>Aus – NPCs schweigen</option>
+                    </select>
+                </div>
             </div>
         </div>
 
