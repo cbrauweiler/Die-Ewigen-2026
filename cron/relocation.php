@@ -15,7 +15,10 @@ use DieEwigen\Core\Database;
 $portalDb = Database::portal();
 $servers  = $portalDb->fetchAll("SELECT * FROM servers WHERE status IN ('active','relocation') AND ticks_enabled = 1");
 
+$onlySlug = $argv[1] ?? null;   // von cron.php pro Server übergeben
+
 foreach ($servers as $server) {
+    if ($onlySlug !== null && $server['slug'] !== $onlySlug) continue;
     try {
         $db = Database::server($server['slug']);
         runRelocation($db, $server, $portalDb);

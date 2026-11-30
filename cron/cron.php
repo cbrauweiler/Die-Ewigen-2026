@@ -13,6 +13,9 @@ $portalCfg = require ROOT . '/config/portal.php';
 date_default_timezone_set($portalCfg['app']['timezone'] ?? 'Europe/Berlin');
 
 $minute = (int)date('i');
+// Minuten seit Epoch: damit funktionieren auch Intervalle > 60 min (z. B. 120),
+// bei denen „Minute der Stunde % Intervall“ nie oder zu oft 0 ergäbe.
+$epochMinute = intdiv(time(), 60);
 
 // Wartungsmodus (Update läuft) → keine Ticks
 if (is_file(ROOT . '/storage/maintenance.flag')) {
@@ -54,17 +57,17 @@ foreach ($servers as $server) {
     $ktInterval = max(1, (int)($cfg['kt_interval'] ?? 3));
     $npcEnabled = (int)($cfg['npc_enabled'] ?? 0);
 
-    if ($minute % $wtInterval === 0) {
+    if ($epochMinute % $wtInterval === 0) {
         echo "[CRON] WT: {$server['slug']}\n";
-        passthru("{$phpBin} " . ROOT . "/cron/wt.php 2>&1");
+        passthru("{$phpBin} " . ROOT . "/cron/wt.php " . escapeshellarg($server['slug']) . " 2>&1");
     }
 
-    if ($minute % $ktInterval === 0) {
+    if ($epochMinute % $ktInterval === 0) {
         echo "[CRON] KT: {$server['slug']}\n";
-        passthru("{$phpBin} " . ROOT . "/cron/kt.php 2>&1");
+        passthru("{$phpBin} " . ROOT . "/cron/kt.php " . escapeshellarg($server['slug']) . " 2>&1");
     }
 
-    if ($npcEnabled && $minute % $wtInterval === 0) {
+    if ($npcEnabled && $epochMinute % $wtInterval === 0) {
         echo "[CRON] NPC: {$server['slug']}\n";
         passthru("{$phpBin} " . ROOT . "/cron/npc.php " . escapeshellarg($server['slug']) . " 2>&1");
     }
@@ -80,7 +83,7 @@ foreach ($servers as $server) {
 
     if ($minute % 10 === 0) {
         echo "[CRON] Relocation: {$server['slug']}\n";
-        passthru("{$phpBin} " . ROOT . "/cron/relocation.php 2>&1");
+        passthru("{$phpBin} " . ROOT . "/cron/relocation.php " . escapeshellarg($server['slug']) . " 2>&1");
     }
 }
 

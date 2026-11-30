@@ -28,7 +28,12 @@ $servers  = $portalDb->fetchAll(
      WHERE s.status IN ('active','relocation') AND s.ticks_enabled = 1"
 );
 
+// cron.php übergibt den Slug des fälligen Servers – sonst bekämen alle Server
+// bei jedem Aufruf einen WT (mehrfach pro Intervall bzw. im falschen Takt).
+$onlySlug = $argv[1] ?? null;
+
 foreach ($servers as $server) {
+    if ($onlySlug !== null && $server['slug'] !== $onlySlug) continue;
     $wtMinutes = max(1, (int)($server['wt_interval'] ?? 60));
     $db = Database::named($server['db_name']);
 

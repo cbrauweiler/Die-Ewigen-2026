@@ -17,7 +17,7 @@ $portalCfg = require ROOT . '/config/portal.php';
 date_default_timezone_set($portalCfg['app']['timezone'] ?? 'Europe/Berlin');
 
 // Nur zur richtigen Minute ausführen (Cron läuft jede Minute, wir filtern hier)
-$currentMinute = (int)date('i');
+$currentMinute = intdiv(time(), 60);   // Epoch-Minute, wie cron.php (auch Intervalle > 60 min)
 
 $portalDb = Database::portal();
 $servers  = $portalDb->fetchAll(
@@ -27,7 +27,11 @@ $servers  = $portalDb->fetchAll(
      WHERE s.status IN ('active','relocation') AND s.ticks_enabled = 1"
 );
 
+// cron.php übergibt den Slug des fälligen Servers (sonst KT mehrfach pro Minute)
+$onlySlug = $argv[1] ?? null;
+
 foreach ($servers as $server) {
+    if ($onlySlug !== null && $server['slug'] !== $onlySlug) continue;
     $ktInterval = max(1, (int)($server['kt_interval'] ?? 3));
 
     // Nur wenn Minute ein Vielfaches des Intervalls ist (0, 3, 6, 9 ...)
