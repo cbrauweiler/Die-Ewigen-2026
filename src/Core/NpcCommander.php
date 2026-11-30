@@ -33,11 +33,208 @@ final class NpcCommander
         $this->activity   = (int)($cfg['npc_activity'] ?? 100);
     }
 
+    /** Ein online NPC denkt im Schnitt alle N Minuten über einen Angriff nach. */
+    public int $thinkEvery = 20;
+
+    /** @var array<int,int> NPC-Angriffe je Ziel in den letzten 24 h (inkl. laufender), pro Lauf gecacht */
+    private array $attacksToday = [];
+
     /** @return string[] Protokollzeilen */
     public function run(): array
     {
         $this->profiles = NpcProfile::all($this->db);
-        return $this->defendSector();
+        // Erst den eigenen Sektor schützen, dann (falls erlaubt) angreifen
+        return array_merge($this->defendSector(), $this->attack());
+    }
+
+    // ─── Angriffe ────────────────────────────────────────────────────────────
+
+    /**
+     * Online-NPCs greifen mit Flotte 1 an, wenn die Server-Einstellungen das Ziel
+     * erlauben (npc_attack_players / npc_attack_npcs). Nie im eigenen Sektor und
+     * nie, solange dem eigenen Sektor ein Angriff droht. Menschen sind durch
+     * Neulingsschutz und eine Tagesobergrenze an NPC-Angriffen geschützt.
+     */
+    public function attack(): array
+    {
+        $vsPlayers = (int)($this->cfg['npc_attack_players'] ?? 0) === 1;
+        $vsNpcs    = (int)($this->cfg['npc_attack_npcs']    ?? 0) === 1;
+        if (!$vsPlayers && !$vsNpcs) return [];
+
+        $log       = [];
+        $now       = time();
+        $maxPerDay = max(0, (int)($this->cfg['npc_attack_max_per_target_day'] ?? 2));
+        $newbieSec = max(0, (int)($this->cfg['npc_newbie_protection_hours'] ?? 48)) * 3600;
+        $limit     = (float)($this->cfg['attack_point_limit'] ?? 0.4);
+        $targets   = null;
+
+        foreach ($this->npcRows() as $pid => $npc) {
+            $profile = $this->profiles[$pid] ?? null;
+            if (!$profile || FleetDispatcher::isPaused($npc)) continue;
+            if ($this->schedule && !NpcProfile::isOnline($profile, $now, $this->activity)) continue;
+            if (random_int(1, max(1, $this->thinkEvery)) !== 1) continue;
+
+            // Abklingzeit: 2 h (Aggression 100) bis 24 h (Aggression 0)
+            $cooldown = (int)((2 + (100 - (int)$profile['aggression']) / 100 * 22) * 3600);
+            if (!empty($profile['last_attack_at']) && strtotime($profile['last_attack_at']) > $now - $cooldown) continue;
+
+            // Höchstes Gut: droht dem eigenen Sektor etwas, bleibt die Flotte daheim
+            if ($this->sectorThreatened((int)$npc['sector_id'])) continue;
+
+            $fleet = $this->db->fetchOne("SELECT status, ships_json FROM fleets WHERE player_id=? AND slot_number=1", [$pid]);
+            $ships = $fleet ? array_filter(json_decode($fleet['ships_json'] ?? '{}', true) ?: [], fn($q) => (int)$q > 0) : [];
+            if (!$fleet || $fleet['status'] !== 'home' || !$ships) continue;
+            $myPower = $this->power($ships, $npc['race']);
+            if ($myPower <= 0) continue;
+
+            $targets ??= $this->loadTargets();
+            $grudges = $this->grudges($pid);
+            $margin  = 2.0 - (int)$profile['risk'] / 100;     // Risiko 100 → 1,0×, Risiko 0 → 2,0×
+            $myPts   = (int)$npc['points'];
+
+            $best = null; $bestScore = 0.0;
+            foreach ($targets as $tid => $t) {
+                if ($tid === $pid || (int)$t['sector_id'] === (int)$npc['sector_id']) continue;
+                if ((int)$t['is_npc'] === 1 ? !$vsNpcs : !$vsPlayers) continue;
+                if (FleetDispatcher::isPaused($t)) continue;
+                if ($myPts > 0 && (int)$t['points'] < (int)floor($myPts * $limit)) continue;
+                if ((int)$t['is_npc'] === 0) {
+                    if ($newbieSec > 0 && !empty($t['created_at']) && strtotime($t['created_at']) > $now - $newbieSec) continue;
+                    if ($maxPerDay > 0 && $this->attacksOnToday($tid) >= $maxPerDay) continue;
+                }
+
+                // Aufklärung ist nie perfekt: ±30 % Schätzfehler, stündlich neu
+                $est = $t['def_power'] * (0.7 + NpcProfile::roll($pid, "est:$tid:" . date('YmdH', $now)) * 0.6);
+                if ($myPower < $est * $margin) continue;
+
+                $travel = $this->dispatcher->travelTime($npc, $ships, $tid, (int)$t['sector_num'], true);
+                $score  = sqrt((int)$t['collectors'] + 5)
+                        * (1 + 2 * ($grudges[$tid] ?? 0))
+                        * min($myPower / max(1.0, $est), 3.0)
+                        / max(1, $travel);
+                if ($score > $bestScore) { $bestScore = $score; $best = $t; }
+            }
+            if (!$best) continue;
+
+            $res = $this->dispatcher->send($npc, 1, 'attack', (int)$best['sector_num'], (int)$best['system_num']);
+            if (!$res['ok']) continue;
+
+            $this->db->execute("UPDATE npc_profiles SET last_attack_at = ? WHERE player_id = ?", [date('Y-m-d H:i:s', $now), $pid]);
+            $this->profiles[$pid]['last_attack_at'] = date('Y-m-d H:i:s', $now);
+            $this->attacksToday[(int)$best['id']] = $this->attacksOnToday((int)$best['id']) + 1;
+            $why = isset($grudges[(int)$best['id']]) ? ' (Vergeltung)' : '';
+            $log[] = "#{$pid} greift #{$best['id']} an{$why} (ETA {$res['eta']} KT, Kraft "
+                   . round($myPower) . " vs. ~" . round($best['def_power']) . ")";
+        }
+        return $log;
+    }
+
+    /** Alle möglichen Ziele mit Sektor, Koordinaten, Kollektoren und Verteidigungskraft. */
+    private function loadTargets(): array
+    {
+        $targets = [];
+        foreach ($this->db->fetchAll(
+            "SELECT p.id, p.race, p.points, p.is_npc, p.created_at,
+                    p.vacation_until, p.vacation_started_at, p.deletion_at,
+                    sys.sector_id, sec.number AS sector_num, sys.system_number AS system_num,
+                    COALESCE(c.quantity, 0) AS collectors
+               FROM players p
+               JOIN systems sys ON sys.player_id = p.id
+               JOIN sectors sec ON sec.id = sys.sector_id
+               LEFT JOIN collectors c ON c.player_id = p.id"
+        ) as $t) {
+            $t['id'] = (int)$t['id'];
+            $t['units'] = [];   // [[ships|defenses, race, units], …]
+            $targets[$t['id']] = $t;
+        }
+
+        // Eigene Flotten daheim/verteidigend + verbündete Verteidiger beim Ziel
+        foreach ($this->db->fetchAll(
+            "SELECT f.player_id, f.target_player_id, f.status, f.ships_json, p.race
+               FROM fleets f JOIN players p ON p.id = f.player_id
+              WHERE f.status IN ('home','defending')"
+        ) as $f) {
+            $at = $f['status'] === 'defending' && $f['target_player_id'] ? (int)$f['target_player_id'] : (int)$f['player_id'];
+            if (isset($targets[$at])) {
+                $targets[$at]['units'][] = ['ships', $f['race'], json_decode($f['ships_json'] ?? '{}', true) ?: []];
+            }
+        }
+        $defs = [];
+        foreach ($this->db->fetchAll("SELECT player_id, defense_type, quantity FROM defenses") as $d) {
+            $defs[(int)$d['player_id']][$d['defense_type']] = (int)$d['quantity'];
+        }
+        foreach ($defs as $tid => $units) {
+            if (isset($targets[$tid])) $targets[$tid]['units'][] = ['defenses', $targets[$tid]['race'], $units];
+        }
+
+        foreach ($targets as $tid => $t) {
+            $att = 0.0; $hp = 0.0;
+            foreach ($t['units'] as [$cat, $race, $units]) {
+                [$a, $h] = $this->attHp($units, $race, $cat);
+                $att += $a; $hp += $h;
+            }
+            $targets[$tid]['def_power'] = sqrt($att * $hp);
+            unset($targets[$tid]['units']);
+        }
+        return $targets;
+    }
+
+    /** Wie oft haben NPCs dieses Ziel in den letzten 24 h angegriffen (inkl. laufender Angriffe)? */
+    private function attacksOnToday(int $targetId): int
+    {
+        if (isset($this->attacksToday[$targetId])) return $this->attacksToday[$targetId];
+        $since = date('Y-m-d H:i:s', time() - 86400);
+        $done = (int)$this->db->fetchValue(
+            "SELECT COUNT(*) FROM battle_reports br JOIN players a ON a.id = br.attacker_id
+              WHERE a.is_npc = 1 AND br.defender_id = ? AND br.happened_at > ?",
+            [$targetId, $since]
+        );
+        $flying = (int)$this->db->fetchValue(
+            "SELECT COUNT(*) FROM fleets f JOIN players a ON a.id = f.player_id
+              WHERE a.is_npc = 1 AND f.mission = 'attack' AND f.status = 'outbound' AND f.target_player_id = ?",
+            [$targetId]
+        );
+        return $this->attacksToday[$targetId] = $done + $flying;
+    }
+
+    /** Gedächtnis: wer hat diesen NPC in den letzten 72 h angegriffen? attacker_id => Anzahl */
+    private function grudges(int $pid): array
+    {
+        $out = [];
+        foreach ($this->db->fetchAll(
+            "SELECT attacker_id, COUNT(*) AS n FROM battle_reports
+              WHERE defender_id = ? AND happened_at > ? GROUP BY attacker_id",
+            [$pid, date('Y-m-d H:i:s', time() - 72 * 3600)]
+        ) as $r) {
+            $out[(int)$r['attacker_id']] = (int)$r['n'];
+        }
+        return $out;
+    }
+
+    /** Fliegt ein entdeckter Angriff von außen auf ein Mitglied dieses Sektors (≤ 6 KT)? */
+    private function sectorThreatened(int $sectorId): bool
+    {
+        return (bool)$this->db->fetchValue(
+            "SELECT 1 FROM fleets f
+               JOIN systems t ON t.player_id = f.target_player_id
+               JOIN systems a ON a.player_id = f.player_id
+              WHERE f.mission = 'attack' AND f.status = 'outbound' AND f.detected = 1
+                AND f.arrives_in_ticks <= 6 AND t.sector_id = ? AND a.sector_id <> t.sector_id
+              LIMIT 1",
+            [$sectorId]
+        );
+    }
+
+    /** NPC-Zeilen inkl. Sektor (player_id => Zeile). */
+    private function npcRows(): array
+    {
+        $out = [];
+        foreach ($this->db->fetchAll(
+            "SELECT p.*, sys.sector_id AS sector_id FROM players p JOIN systems sys ON sys.player_id = p.id WHERE p.is_npc = 1"
+        ) as $n) {
+            $out[(int)$n['id']] = $n;
+        }
+        return $out;
     }
 
     // ─── Sektorverteidigung ──────────────────────────────────────────────────
@@ -76,12 +273,7 @@ final class NpcCommander
             $waves[$key]['att_power'] += $this->power($ships, $t['attacker_race']);
         }
 
-        $npcs = [];
-        foreach ($this->db->fetchAll(
-            "SELECT p.*, sys.sector_id AS sector_id FROM players p JOIN systems sys ON sys.player_id = p.id WHERE p.is_npc = 1"
-        ) as $n) {
-            $npcs[(int)$n['id']] = $n;
-        }
+        $npcs = $this->npcRows();
 
         foreach ($waves as $w) {
             $targetId = (int)$w['target_id'];
@@ -143,15 +335,21 @@ final class NpcCommander
      */
     public function power(array $ships, string $race): float
     {
-        $stats = $this->dispatcher->shipStats(array_keys(array_filter($ships, fn($q) => (int)$q > 0)), $race);
-        $att = 0.0; $hp = 0.0;
-        foreach ($ships as $k => $q) {
-            $q = (int)$q;
-            if ($q <= 0) continue;
-            $att += $q * ((float)($stats[$k]['attack'] ?? 0) + 0.5 * (float)($stats[$k]['defense'] ?? 0));
-            $hp  += $q * (float)($stats[$k]['hp'] ?? 0);
-        }
+        [$att, $hp] = $this->attHp($ships, $race, 'ships');
         return sqrt(max(0.0, $att * $hp));
+    }
+
+    /** Summe aus Angriff (+ halbe Verteidigung) und HP einer Einheitenliste. */
+    private function attHp(array $units, string $race, string $category): array
+    {
+        $units = array_filter($units, fn($q) => (int)$q > 0);
+        $stats = $this->dispatcher->unitStats(array_keys($units), $race, $category);
+        $att = 0.0; $hp = 0.0;
+        foreach ($units as $k => $q) {
+            $att += (int)$q * ((float)($stats[$k]['attack'] ?? 0) + 0.5 * (float)($stats[$k]['defense'] ?? 0));
+            $hp  += (int)$q * (float)($stats[$k]['hp'] ?? 0);
+        }
+        return [$att, $hp];
     }
 
     /** Kampfkraft, die beim Ziel steht oder unterwegs ist, um es zu verteidigen. */

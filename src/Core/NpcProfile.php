@@ -109,10 +109,14 @@ final class NpcProfile
                 `aggression`  TINYINT UNSIGNED NOT NULL DEFAULT 50,
                 `helpfulness` TINYINT UNSIGNED NOT NULL DEFAULT 50,
                 `risk`        TINYINT UNSIGNED NOT NULL DEFAULT 50,
+                `last_attack_at` DATETIME      DEFAULT NULL,
                 `created_at`  DATETIME         NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 PRIMARY KEY (`player_id`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
         ); } catch (\Throwable) {}
+        // Spalte aus Paket C (Tabelle kann aus Paket A schon ohne sie existieren)
+        try { $db->execute("ALTER TABLE `npc_profiles` ADD COLUMN IF NOT EXISTS `last_attack_at` DATETIME DEFAULT NULL"); }
+        catch (\Throwable) {}
     }
 
     /**

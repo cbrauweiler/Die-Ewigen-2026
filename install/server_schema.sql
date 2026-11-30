@@ -567,6 +567,7 @@ CREATE TABLE IF NOT EXISTS `npc_profiles` (
     `aggression`  TINYINT UNSIGNED NOT NULL DEFAULT 50,
     `helpfulness` TINYINT UNSIGNED NOT NULL DEFAULT 50,
     `risk`        TINYINT UNSIGNED NOT NULL DEFAULT 50,
+    `last_attack_at` DATETIME      DEFAULT NULL,
     `created_at`  DATETIME         NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (`player_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

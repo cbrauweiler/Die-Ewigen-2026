@@ -562,7 +562,17 @@ $fmt        = fn(?string $dt) => $dt ? date('d.m.Y H:i', strtotime($dt)) : '—'
                         </label>
                     </div>
                     <span class="form-hint">Unabhängig davon verteidigen online NPCs immer Spieler und NPCs ihres eigenen Sektors.
-                        (Angriffe durch NPCs sind noch in Arbeit.)</span>
+                        Angegriffen wird nie im eigenen Sektor und nie, solange dem eigenen Sektor ein Angriff droht.</span>
+                </div>
+                <div class="form-group">
+                    <label>Max. NPC-Angriffe pro Spieler / 24 h</label>
+                    <input type="number" name="cfg_npc_attack_max_per_target_day" value="<?= $val('npc_attack_max_per_target_day') ?>" min="0" max="50">
+                    <span class="form-hint">Schutz für menschliche Spieler (0 = unbegrenzt)</span>
+                </div>
+                <div class="form-group">
+                    <label>Neulingsschutz vor NPCs (Stunden)</label>
+                    <input type="number" name="cfg_npc_newbie_protection_hours" value="<?= $val('npc_newbie_protection_hours') ?>" min="0" max="720">
+                    <span class="form-hint">So lange nach Beitritt wird ein Spieler nicht von NPCs angegriffen</span>
                 </div>
             </div>
             <?php

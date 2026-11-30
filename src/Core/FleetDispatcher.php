@@ -20,6 +20,7 @@ final class FleetDispatcher
     private const DEFAULT_SPEEDS = ['jaeger'=>2,'jagdboot'=>2,'zerstoerer'=>3,'kreuzer'=>3,'schlachtschiff'=>4,'bomber'=>3,'transmitterschiff'=>2,'traeger'=>4];
 
     private Database $portal;
+    private array $statsCache = [];
 
     public function __construct(
         private Database $db,
@@ -210,10 +211,28 @@ final class FleetDispatcher
     /** Schiffswerte inkl. rassenspezifischer Überschreibungen. */
     public function shipStats(array $keys, string $race): array
     {
-        if (!$keys) return [];
+        return $this->unitStats($keys, $race, 'ships');
+    }
+
+    /** Werte von Schiffen oder Verteidigungsanlagen ($category 'ships'|'defenses'), gecacht. */
+    public function unitStats(array $keys, string $race, string $category): array
+    {
+        $out = [];
+        $missing = [];
+        foreach ($keys as $k) {
+            $ck = "$category|$race|$k";
+            if (array_key_exists($ck, $this->statsCache)) {
+                if ($this->statsCache[$ck] !== null) $out[$k] = $this->statsCache[$ck];
+            } else {
+                $missing[] = $k;
+            }
+        }
+        if (!$missing) return $out;
+        $keys = $missing;
         $ph   = implode(',', array_fill(0, count($keys), '?'));
         $rows = $this->portal->fetchAll(
-            "SELECT `key`, stats, race_stats FROM techtree_items WHERE category='ships' AND `key` IN ($ph)", array_values($keys)
+            "SELECT `key`, stats, race_stats FROM techtree_items WHERE category=? AND `key` IN ($ph)",
+            [$category, ...array_values($keys)]
         );
         $out = [];
         foreach ($rows as $r) {
@@ -225,6 +244,10 @@ final class FleetDispatcher
                 }
             }
             $out[$r['key']] = $s;
+            $this->statsCache["$category|$race|{$r['key']}"] = $s;
+        }
+        foreach ($keys as $k) {
+            $this->statsCache["$category|$race|$k"] ??= null;   // unbekannt → nicht erneut abfragen
         }
         return $out;
     }

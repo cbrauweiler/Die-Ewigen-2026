@@ -267,7 +267,6 @@ Backups zur Referenz: `install/Backup-PortalDB_*.sql`, `install/Backup-ServerDB_
 - Allianz-Verwaltung (nur Grundstruktur vorhanden)
 - Politik (Sektorkommandant, Sektorgebäude)
 - Handel-Seite
-- NPC-Angriffe (Paket C, Settings `npc_attack_players`/`npc_attack_npcs` existieren schon)
 - Commander-XP Mechanik (Spalten in DB noch nicht angelegt)
 
 ---
@@ -297,3 +296,4 @@ Backups zur Referenz: `install/Backup-PortalDB_*.sql`, `install/Backup-ServerDB_
 - **`src/Core/FleetDispatcher.php`**: EINZIGE Stelle zum Losschicken von Flotten (Regeln, Reisezeit, Scanner-Erkennung, Nachrichten, ActionLog). `MilitaryController::sendFleet` und die NPC-KI nutzen ihn – Regeländerungen nur dort.
 - **`src/Core/NpcCommander.php`** (minütlich aus cron.php): Sektorverteidigung. Online-NPCs reagieren auf entdeckte (`detected=1`) Angriffe auf Mitglieder ihres Sektors, nicht auf sektorinterne. Timing: Verteidiger, die im selben KT wie der Angreifer ankommen, kämpfen mit; `defendN` mit N = eta − travel + 1 (+1 Puffer, max. 3). Slot 2, bei helpfulness ≥ 60 auch Slot 1. Stopp bei Verteidigung ≥ 1,5× Angriffskraft; aussichtslos (< 0,3×) + risk < 40 → bleibt daheim; selbst angegriffen (≤ 4 KT) → bleibt daheim.
 - `cron.php` hat einen PSR-4-Autoloader; wt/kt/relocation/npc bekommen den Server-Slug als Argument.
+- **NPC-Angriffe** (`NpcCommander::attack`, nach der Verteidigung): nur wenn `npc_attack_players`/`npc_attack_npcs` das Ziel erlauben; nie im eigenen Sektor, nie solange dem eigenen Sektor ein entdeckter Angriff von außen (≤ 6 KT) droht. Online-NPC denkt ~alle `thinkEvery` (20) Minuten nach; Abklingzeit 2–24 h je nach Aggression (`npc_profiles.last_attack_at`). Menschen: Neulingsschutz `npc_newbie_protection_hours` (players.created_at), max. `npc_attack_max_per_target_day` NPC-Angriffe/24 h (battle_reports + fliegende). Ziel nur wenn eigene Kraft ≥ geschätzte Verteidigung (±30 %) × (2 − risk/100); Score = √(Kollektoren+5) × (1 + 2×Groll) × Überlegenheit / Reisezeit. Groll = Angriffe des Ziels auf den NPC in 72 h (battle_reports).

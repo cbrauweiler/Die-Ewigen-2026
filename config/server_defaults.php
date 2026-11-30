@@ -110,6 +110,8 @@ return [
     'npc_activity'       => 100,   // Länge der Online-Fenster in % (50 = halb so lang, 200 = doppelt)
     'npc_attack_players' => 0,     // 1 = NPCs dürfen menschliche Spieler angreifen
     'npc_attack_npcs'    => 0,     // 1 = NPCs dürfen andere NPCs angreifen
+    'npc_attack_max_per_target_day' => 2,  // Max. NPC-Angriffe pro menschlichem Spieler in 24 h (0 = unbegrenzt)
+    'npc_newbie_protection_hours'   => 48, // So lange nach Beitritt greifen NPCs einen Spieler nicht an
     'npc_max_ship_queue' => 5,     // Max. parallele Schiffs-Bauaufträge pro NPC und Tick
     'npc_max_def_queue'  => 3,     // Max. parallele Verteidigungs-Bauaufträge pro NPC und Tick
 
