@@ -357,6 +357,11 @@ $d = fn(string $key, mixed $fallback = '') =>
                     <input type="number" name="cfg_collector_steal_pct" value="<?= $d('collector_steal_pct') ?>" min="0" max="100">
                     <span class="form-hint">Maximal % der Kollektoren die gestohlen werden können (1 Transmitter pro Kollektor)</span>
                 </div>
+                <div class="form-group">
+                    <label>Recyclotron (%)</label>
+                    <input type="number" name="cfg_recyclotron_rate" value="<?= $d('recyclotron_rate') ?>" min="0" max="100">
+                    <span class="form-hint">Angegriffenes Ziel mit Recyclotron erhält diesen Anteil der Baukosten seiner zerstörten Schiffe/Anlagen zurück (ohne Tronic)</span>
+                </div>
             </div>
 
             <!-- Wirkungsgrad – nur globale Freigrenze, Support-Werte stehen rassenspezifisch im Techtree -->

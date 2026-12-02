@@ -43,15 +43,6 @@ if ($catTypes !== null) {
     $typeArgs  = $catTypes;
 }
 
-// Systembenachrichtigungen – nur nicht gelöschte, gefiltert nach Kategorie
-$msgs = $db->fetchAll(
-    "SELECT *
-     FROM messages
-     WHERE player_id = ? AND deleted_at IS NULL{$typeWhere}
-     ORDER BY sent_at DESC",
-    array_merge([$player['id']], $typeArgs)
-);
-
 // Ungelesene pro Kategorie zählen (für Badges)
 $unreadCounts = ['all' => 0, 'build' => 0, 'combat' => 0, 'intel' => 0, 'system' => 0];
 if ($hasTypeColumn) {
@@ -78,6 +69,20 @@ if ($hasTypeColumn) {
     );
 }
 
+// Gibt es in der aktuellen Kategorie Ungelesenes, zeigt der erste Aufruf nur
+// die neuen Nachrichten; ?all=1 (Link über der Liste) zeigt wieder alles.
+$unreadHere = (int)($unreadCounts[$cat] ?? 0);
+$onlyNew    = $unreadHere > 0 && !isset($_GET['all']);
+
+// Systembenachrichtigungen – nur nicht gelöschte, gefiltert nach Kategorie
+$msgs = $db->fetchAll(
+    "SELECT *
+     FROM messages
+     WHERE player_id = ? AND deleted_at IS NULL{$typeWhere}" . ($onlyNew ? " AND is_read = 0" : "") . "
+     ORDER BY sent_at DESC, id DESC",
+    array_merge([$player['id']], $typeArgs)
+);
+
 // Sichtbare Nachrichten als gelesen markieren (nur die der aktuellen Kategorie)
 $db->execute(
     "UPDATE messages SET is_read = 1
@@ -92,6 +97,7 @@ $icons = [
     'Flotte'              => '⚔',
     'Geheimdienst'        => '◉',
     'Kampfbericht'        => '⚔',
+    'Recyclotron'         => '♻',
     'Sonde'               => '◎',
     'Agent'               => '◉',
     '[System]'            => '⚙',
@@ -140,6 +146,14 @@ $totalMsgs = (int)$db->fetchValue(
 </div>
 <?php endif; ?>
 
+<?php if ($onlyNew): ?>
+<div class="alert alert-info" style="display:flex; justify-content:space-between; align-items:center; gap:1rem; flex-wrap:wrap;">
+    <span><?= $unreadHere === 1 ? 'Du siehst deine neue Nachricht.' : "Du siehst deine {$unreadHere} neuen Nachrichten." ?></span>
+    <a href="<?= url('/game/'.$slug.'/messages?'.($cat === 'all' ? '' : 'cat='.$cat.'&').'all=1') ?>"
+       class="btn btn-outline btn-sm">Alle Nachrichten anzeigen</a>
+</div>
+<?php endif; ?>
+
 <?php if (empty($msgs)): ?>
 <div class="card" style="text-align:center; padding:3rem;">
     <div style="font-size:2rem; margin-bottom:0.75rem; opacity:0.3;">✉</div>
@@ -174,6 +188,7 @@ $totalMsgs = (int)$db->fetchValue(
                 str_starts_with($subj, '🛡'))             $color = 'var(--neon-green)';
             if (str_contains($subj, 'Sonde') ||
                 str_contains($subj, 'Agent'))              $color = 'var(--purple)';
+            if (str_contains($subj, 'Recyclotron'))        $color = 'var(--green)';
             if (str_contains($subj, 'Erhabene') ||
                 str_starts_with($subj, '👑'))             $color = 'var(--gold)';
         ?>

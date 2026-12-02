@@ -255,10 +255,12 @@ class BattleReportRenderer
 
         // Recyclotron
         if (array_sum($recycled) > 0) {
-            $rn = ['m'=>'Multiplex','d'=>'Dyharra','i'=>'Iradium','e'=>'Eternium','t'=>'Tronic'];
+            // Kurz- (alte Berichte) und Langschlüssel (ab 1.3.0)
+            $rn = ['m'=>'Multiplex','d'=>'Dyharra','i'=>'Iradium','e'=>'Eternium','t'=>'Tronic',
+                   'multiplex'=>'Multiplex','dyharra'=>'Dyharra','iradium'=>'Iradium','eternium'=>'Eternium','tronic'=>'Tronic'];
             $b .= "<div class='br-rec'>♻ Recyclotron: ";
             foreach ($recycled as $k => $v) {
-                if ($v > 0) $b .= $rn[$k] . ': ' . number_format((int)$v) . '&nbsp; ';
+                if ($v > 0) $b .= ($rn[$k] ?? $k) . ': ' . number_format((int)$v) . '&nbsp; ';
             }
             $b .= "</div>";
         }

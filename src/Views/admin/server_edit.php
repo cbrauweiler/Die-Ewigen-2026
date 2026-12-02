@@ -477,6 +477,11 @@ $fmt        = fn(?string $dt) => $dt ? date('d.m.Y H:i', strtotime($dt)) : '—'
                     <span class="form-hint">Maximal % der Kollektoren die gestohlen werden können (1 Transmitter pro Kollektor)</span>
                 </div>
                 <div class="form-group">
+                    <label>Recyclotron (%)</label>
+                    <input type="number" name="cfg_recyclotron_rate" value="<?= $val('recyclotron_rate') ?>" min="0" max="100">
+                    <span class="form-hint">Angegriffenes Ziel mit Recyclotron erhält diesen Anteil der Baukosten seiner zerstörten Schiffe/Anlagen zurück (ohne Tronic)</span>
+                </div>
+                <div class="form-group">
                     <label>Angriffs-Punktelimit</label>
                     <input type="number" name="cfg_attack_point_limit" value="<?= $val('attack_point_limit') ?>" min="0" max="1" step="0.05">
                     <span class="form-hint">Ziel muss mind. X × eigene Punkte haben (0.4 = 40 % – schützt schwächere Spieler)</span>

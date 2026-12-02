@@ -304,3 +304,8 @@ Backups zur Referenz: `install/Backup-PortalDB_*.sql`, `install/Backup-ServerDB_
 - **`assets/css/theme.css`** wird überall NACH main.css/game.css geladen: Kontrast-Farben je Rasse (Text ≥ 5:1, Akzent ≥ 5:1 gegen die Kartenfläche) und Glas (halbtransparente Flächen + `backdrop-filter`, Lichtkante, Nebel-Hintergrund in Rassenfarbe). Pro Theme RGB-Tripel `--accent-rgb`, `--glass-rgb`, `--deep-rgb` für Transparenzen – neue Styles bitte darüber statt mit hart codierten Farben.
 - CSS-Links tragen `?v=<VERSION>` (Cache-Busting nach Updates).
 - Schriften (Orbitron, Exo 2) liegen lokal in `assets/fonts/` (DSGVO, kein Google-Abruf).
+
+## Recyclotron, Nachrichten, Rassen-Sichtbarkeit (Stand: 02.12.2026)
+- **Recyclotron** (`cron/kt.php`, Schritt 8): nur das angegriffene Ziel, nur mit Gebäude `recyclotron`. Erhält `recyclotron_rate` % (Servereinstellung, Default 30) der Baukosten (eigene Rasse) seiner EIGENEN zerstörten Schiffe + Verteidigungsanlagen, je Ressource, ohne Tronic. Eigene Nachricht „♻ Recyclotron“ (type combat) direkt nach dem Kampfbericht; Werte auch im Bericht (`recycled`, Langschlüssel). `CombatEngine::calcRecycling` ist Altlast und wird in kt.php überschrieben.
+- **Nachrichten**: Gibt es in der gewählten Kategorie Ungelesenes, zeigt der erste Aufruf nur die neuen (`is_read = 0`), Link „Alle Nachrichten anzeigen“ = `?all=1`.
+- **`src/Core/RaceVisibility.php`**: EINZIGE Regel, wer die Rasse anderer sieht – selbst, gleiche Allianz, gleicher Sektor außer Sektor 1, sonst nur per Sondenbericht. Genutzt in sector.php und sector_status.php (eingehend + ausgehend). Neue Anzeigen fremder Rassen bitte darüber.

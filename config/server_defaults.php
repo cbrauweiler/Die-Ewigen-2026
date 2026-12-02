@@ -101,6 +101,7 @@ return [
     // Kampf
     'defense_bonus'        => 10,   // % HP-Bonus für Verteidiger
     'collector_steal_pct'  => 15,   // Max % der Kollektoren die gestohlen werden
+    'recyclotron_rate'     => 30,   // Recyclotron: % der eigenen Verluste (Baukosten, ohne Tronic), die das angegriffene Ziel zurückerhält
     'attack_point_limit'   => 0.4,  // Min. Punkte-Anteil des Ziels an eigenen Punkten (0.4 = 40%)
 
     // NPCs

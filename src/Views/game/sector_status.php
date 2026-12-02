@@ -34,6 +34,13 @@ if ($ssAmRow) {
 }
 $raceAbbr_ss = ['eternal' => 'E', 'ishtar' => 'I', 'ktharr' => 'K', 'ztahara' => 'Z'];
 
+// Rassen-Sichtbarkeit: Herkunft eingehender und Ziele ausgehender Flotten
+$raceVis_ss = new \DieEwigen\Core\RaceVisibility($db_ss, (int)$player['id']);
+$raceVis_ss->preload(array_merge(
+    array_column($incoming ?? [], 'player_id'),
+    array_column($outgoing ?? [], 'target_player_id')
+));
+
 function ssAllyCell(string $tag, ?int $allianceId, ?string $race, ?int $myAlliId, array $diploMap, array $raceAbbr): string {
     if (!$tag) return '—';
     $diplo = null;
@@ -83,7 +90,7 @@ function ssAllyCell(string $tag, ?int $allianceId, ?string $race, ?int $myAlliId
         foreach ($fleets as $f):
             [$mLabel, $mColor, $mType] = $missionLabel($f['mission'], $f['defend_ticks'] ?? null);
             $ships = $shipSum($f['ships_json']);
-            $knownRace = $probeReports[$f['player_id']] ?? null;
+            $knownRace = $raceVis_ss->race((int)$f['player_id'], $f['origin_race'] ?? null);
             $raceName  = $knownRace ? ($allRaces[$knownRace]['name'] ?? $knownRace) : '?';
             $originCoord = ($f['origin_sector'] ?? '?').':'.($f['origin_system'] ?? '?');
             $eta = (int)($f['arrives_in_ticks'] ?? 0);
@@ -160,9 +167,10 @@ function ssAllyCell(string $tag, ?int $allianceId, ?string $race, ?int $myAlliId
                 <?php $originCoord = ($f['origin_sector'] ?? '?').':'.($f['origin_system'] ?? '?'); ?>
                 <span class="coord-badge"><?= $originCoord ?></span>
             </td>
-            <td><?= ssAllyCell($f['target_alliance_tag'] ?? '', isset($f['target_alliance_id']) ? (int)$f['target_alliance_id'] : null, $f['target_race'] ?? null, $myAllianceId_ss, $diplomacyMap_ss, $raceAbbr_ss) ?></td>
-            <td style="font-size:0.78rem; font-weight:700; color:<?= $f['target_race'] ? 'var(--race-'.$f['target_race'].')' : 'var(--text-muted)' ?>;">
-                <?= $f['target_race'] ? ($raceAbbr_ss[$f['target_race']] ?? '?') : '?' ?>
+            <?php $tRace = $f['target_player_id'] ? $raceVis_ss->race((int)$f['target_player_id'], $f['target_race'] ?? null) : null; ?>
+            <td><?= ssAllyCell($f['target_alliance_tag'] ?? '', isset($f['target_alliance_id']) ? (int)$f['target_alliance_id'] : null, $tRace, $myAllianceId_ss, $diplomacyMap_ss, $raceAbbr_ss) ?></td>
+            <td style="font-size:0.78rem; font-weight:700; color:<?= $tRace ? 'var(--race-'.$tRace.')' : 'var(--text-muted)' ?>;">
+                <?= $tRace ? ($raceAbbr_ss[$tRace] ?? '?') : '?' ?>
             </td>
             <td style="font-size:0.78rem; font-weight:600; color:<?= $mColor ?>;"><?= $mLabel ?></td>
             <td style="text-align:right; font-size:0.82rem;"><?= $ships > 0 ? number_format($ships) : '—' ?></td>

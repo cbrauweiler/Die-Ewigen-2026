@@ -101,21 +101,10 @@ foreach ($sectorPlayers as $sp) {
         );
         foreach ($accounts as $a) $usernames[$a['id']] = $a['username'];
     }
-    // Aufgeklärte Spieler aus intel_reports laden (probe-Typ enthält Rasse)
-    $probeReports = [];
-    if (!empty($sectorPlayers)) {
-        $targetIds = array_column($sectorPlayers, 'id');
-        $placeholders = implode(',', array_fill(0, count($targetIds), '?'));
-        $reports = $db->fetchAll(
-            "SELECT target_id, data FROM intel_reports WHERE owner_id = ? AND target_id IN ({$placeholders}) AND type = 'probe'",
-            array_merge([$player['id']], $targetIds)
-        );
-        foreach ($reports as $r) {
-            $d = json_decode($r['data'], true);
-            $probeReports[$r['target_id']] = $d['race'] ?? null;
-        }
-    }
     $isOwnSector = $viewSector && $player['sector_id'] === $viewSector['id'];
+    // Rassen-Sichtbarkeit (Allianz, eigener Sektor außer Sektor 1, Sonde)
+    $raceVis = new \DieEwigen\Core\RaceVisibility($db, (int)$player['id']);
+    $raceVis->preload(array_column($sectorPlayers, 'id'));
 
     // ── Allianz-Spalte ──────────────────────────────────────────────────────
     // Meine Allianz + Diplomatie
@@ -180,10 +169,8 @@ foreach ($sectorPlayers as $sp) {
         $sysNum    = $sp['system_number'];
         $coord     = $currentNum.':'.$sysNum;
 
-        // Rasse nur sichtbar: eigener Sektor, eigener Spieler, oder per Sonde aufgeklärt
-        $knownRace = $isMe || $isOwnSector
-            ? $sp['race']
-            : ($probeReports[$sp['id']] ?? null);
+        // Rasse sichtbar: selbst, eigene Allianz, eigener Sektor (nicht Sektor 1) oder per Sonde
+        $knownRace = $raceVis->race((int)$sp['id'], $sp['race']);
         $raceName = $knownRace ? ($allRaces[$knownRace]['name'] ?? $knownRace) : '?';
         $raceAbbr = ['eternal' => 'E', 'ishtar' => 'I', 'ktharr' => 'K', 'ztahara' => 'Z'];
 

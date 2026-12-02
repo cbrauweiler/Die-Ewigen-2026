@@ -214,10 +214,12 @@ function resolveCombat(\DieEwigen\Core\Database $db, array $fleets, int $targetI
         $baseCost  = json_decode($it['base_cost']  ?? '{}', true) ?: [];
         $raceCosts = json_decode($it['race_costs'] ?? '{}', true) ?: [];
         $maxScore = 0;
+        $costsByRace = [];
         foreach (['eternal','ishtar','ktharr','ztahara'] as $race) {
             $cost = !empty($raceCosts[$race]) && is_array($raceCosts[$race])
                     ? array_merge($baseCost, $raceCosts[$race])
                     : $baseCost;
+            $costsByRace[$race] = $cost;
             $rScore = \DieEwigen\Models\Techtree::calcScore($cost);
             $raceStats[$race]['score'] = $rScore;
             if ($rScore > $maxScore) $maxScore = $rScore;
@@ -230,6 +232,7 @@ function resolveCombat(\DieEwigen\Core\Database $db, array $fleets, int $targetI
             'stats'      => $stats,
             'race_stats' => $raceStats,
             'race_names' => $raceNames,
+            'costs'      => $costsByRace,   // Baukosten je Rasse (Recyclotron)
         ];
     }
 
@@ -379,12 +382,14 @@ function resolveCombat(\DieEwigen\Core\Database $db, array $fleets, int $targetI
     $defLossRate = array_sum($defFleetAll) > 0
         ? array_sum($defLosses) / array_sum($defFleetAll) : 0.0;
 
+    $ownShipLosses = [];   // nur Schiffe des Ziels (für das Recyclotron)
     foreach ($defFleetMap as $fleetId => $slotData) {
         $updatedShips = $slotData['ships'];
         $changed = false;
         foreach ($updatedShips as $shipType => $qty) {
             $lost = min($qty, (int)round($qty * $defLossRate));
             if ($lost > 0) {
+                $ownShipLosses[$shipType] = ($ownShipLosses[$shipType] ?? 0) + $lost;
                 $updatedShips[$shipType] = $qty - $lost;
                 $db->execute(
                     "UPDATE ships SET quantity = GREATEST(0, quantity-?) WHERE player_id=? AND ship_type=?",
@@ -428,12 +433,28 @@ function resolveCombat(\DieEwigen\Core\Database $db, array $fleets, int $targetI
     }
 
     // ── 8. Recyclotron ───────────────────────────────────────────────────────
-    $resMap = ['m'=>'multiplex','d'=>'dyharra','i'=>'iradium','e'=>'eternium','t'=>'tronic'];
-    foreach ($recycled as $key => $amount) {
-        if ($amount > 0 && isset($resMap[$key])) {
+    // Nur das angegriffene Ziel, nur mit Recyclotron: recyclotron_rate % der
+    // Baukosten seiner eigenen zerstörten Schiffe und Verteidigungsanlagen
+    // (nach eigener Rasse) – je Ressource, ohne Tronic.
+    $recycled = ['multiplex' => 0, 'dyharra' => 0, 'iradium' => 0, 'eternium' => 0];
+    $recRate  = max(0.0, min(100.0, (float)($cfg['recyclotron_rate'] ?? 0))) / 100;
+    $hasRecyclotron = in_array('recyclotron', array_column($buildings, 'building_type'), true);
+    if ($hasRecyclotron && $recRate > 0) {
+        foreach ([$ownShipLosses, $towerLosses] as $losses) {
+            foreach ($losses as $unit => $lost) {
+                if ($lost <= 0) continue;
+                $cost = $techtree[$unit]['costs'][$defRace] ?? [];
+                foreach (array_keys($recycled) as $r) {
+                    $recycled[$r] += (int)floor((float)($cost[$r] ?? 0) * $lost * $recRate);
+                }
+            }
+        }
+        if (array_sum($recycled) > 0) {
             $db->execute(
-                "UPDATE resources SET amount = amount+? WHERE player_id=? AND resource_type=?",
-                [$amount, $targetId, $resMap[$key]]
+                "UPDATE resources SET multiplex = multiplex + ?, dyharra = dyharra + ?,
+                                      iradium = iradium + ?, eternium = eternium + ?
+                  WHERE player_id = ?",
+                [$recycled['multiplex'], $recycled['dyharra'], $recycled['iradium'], $recycled['eternium'], $targetId]
             );
         }
     }
@@ -646,6 +667,16 @@ function resolveCombat(\DieEwigen\Core\Database $db, array $fleets, int $targetI
         sendSystemMessage($db, $att['player']['id'], 'Kampfbericht', $msgBody, 'combat');
     }
     sendSystemMessage($db, $targetId, 'Es hat ein Kampf stattgefunden', $msgBody, 'combat');
+    if (array_sum($recycled) > 0) {
+        $recLabels = ['multiplex' => 'Multiplex', 'dyharra' => 'Dyharra', 'iradium' => 'Iradium', 'eternium' => 'Eternium'];
+        $recLines  = [];
+        foreach ($recycled as $r => $amount) {
+            if ($amount > 0) $recLines[] = $recLabels[$r] . ': ' . number_format($amount, 0, ',', '.');
+        }
+        sendSystemMessage($db, $targetId, '♻ Recyclotron',
+            "Dein Recyclotron hat die Trümmer des Kampfes verwertet und folgende Ressourcen zurückgewonnen:\n"
+            . implode("\n", $recLines), 'combat');
+    }
     foreach ($allyFleetMap as $allyData) {
         sendSystemMessage($db, $allyData['player_id'], 'Kampf – Verbündeter', $msgBody, 'combat');
     }
