@@ -85,18 +85,28 @@ class CombatEngine
         $attBlocked = array_fill_keys(array_merge(array_keys($defFleet), array_keys($defTowers)), 0);
         $defBlocked = array_fill_keys(array_keys($attFleet), 0);
 
+        // Bereits Geblocktes wird jeder weiteren Gruppe mitgegeben: ein Schiff kann
+        // insgesamt nur einmal geblockt werden (sonst „mehr geblockt als eingesetzt“).
         foreach ($attackers as $att) {
             $grpTT    = self::buildRaceTT($techtree, $att['player']['race'] ?? $att['_race'] ?? 'eternal');
-            $grpBlock = self::calcBlocked($att['fleet'] ?? [], $defFleet, $defTowers, $grpTT);
+            $grpBlock = self::calcBlocked($att['fleet'] ?? [], $defFleet, $defTowers, $grpTT, $attBlocked);
             foreach ($grpBlock as $ship => $qty) $attBlocked[$ship] = ($attBlocked[$ship] ?? 0) + $qty;
         }
 
         $defGroupsForBlock = $defender['groups'] ?? [['race' => $defender['player']['race'] ?? 'eternal',
                                                        'fleet' => $defFleet]];
-        foreach ($defGroupsForBlock as $grp) {
+        foreach (array_values($defGroupsForBlock) as $gi => $grp) {
             $grpTT    = self::buildRaceTT($techtree, $grp['race'] ?? 'eternal');
-            $combined = array_merge($grp['fleet'] ?? [], $defTowers);
-            $grpBlock = self::calcBlocked($combined, $attFleet, [], $grpTT);
+            // Türme gehören dem Ziel und blocken nur einmal (mit der ersten Gruppe)
+            $combined = $grp['fleet'] ?? [];
+            if ($gi === 0) {
+                foreach ($defTowers as $t => $q) $combined[$t] = ($combined[$t] ?? 0) + $q;
+            }
+            $grpBlock = self::calcBlocked($combined, $attFleet, [], $grpTT, $defBlocked);
+            foreach ($grpBlock as $ship => $qty) $defBlocked[$ship] = ($defBlocked[$ship] ?? 0) + $qty;
+        }
+        if (!$defGroupsForBlock && $defTowers) {
+            $grpBlock = self::calcBlocked($defTowers, $attFleet, [], $techtree, $defBlocked);
             foreach ($grpBlock as $ship => $qty) $defBlocked[$ship] = ($defBlocked[$ship] ?? 0) + $qty;
         }
 
@@ -151,37 +161,47 @@ class CombatEngine
         $attTotalAw = 0; $attHP = 0;
         $defTotalAw = 0; $defHP = 0;
 
+        // Blockaden je Gruppe: die Gesamtblockade eines Typs wird anteilig auf die
+        // Gruppen verteilt, die ihn einsetzen (sonst zöge jede Gruppe die volle
+        // Blockade ab und es wären insgesamt mehr Schiffe gelähmt als geblockt).
+        $defBlockedByAtt = self::splitBlocked($defBlocked, array_map(fn($a) => $a['fleet'] ?? [], $attackers));
+        $attBlockedShips = array_diff_key($attBlocked, $defTowers);
+        $attBlockedByDef = self::splitBlocked($attBlockedShips, array_map(fn($g) => $g['fleet'] ?? [], $defGroupList));
+        $towerBlocked    = array_intersect_key($attBlocked, $defTowers);
+
         // Angreifer: pro Gruppe mit ihrer Rasse
-        foreach ($attackers as $att) {
+        foreach ($attackers as $ai => $att) {
+            $grpBlocked = $defBlockedByAtt[$ai] ?? [];
             $race     = $att['player']['race'] ?? $att['_race'] ?? 'eternal';
             $grpFleet = $att['fleet'] ?? [];
             $grpTT    = self::buildRaceTT($techtree, $race);
             $grpEff   = self::calcEfficiency($grpFleet, $grpTT, $config);
             $grpCmd   = self::commanderBonusSingle($att['commander_att'] ?? 0);
-            $grpStats = self::calcCombatStats($grpFleet, $grpTT, $grpEff, $grpCmd, $defBlocked);
+            $grpStats = self::calcCombatStats($grpFleet, $grpTT, $grpEff, $grpCmd, $grpBlocked);
             $attTotalAw += $grpStats['aw'];
             $attHP      += self::calcTotalHP($grpFleet, $grpTT, $grpEff);
-            self::accumulateDamage($grpFleet, $defFleet,  $grpTT, $grpEff, $grpCmd, $defBlocked, $defDamagePool,   $defHpRemaining,   1.0);
-            self::accumulateDamage($grpFleet, $defTowers, $grpTT, $grpEff, $grpCmd, $defBlocked, $towerDamagePool, $towerHpRemaining, 1.0 - $shieldBonus);
+            self::accumulateDamage($grpFleet, $defFleet,  $grpTT, $grpEff, $grpCmd, $grpBlocked, $defDamagePool,   $defHpRemaining,   1.0);
+            self::accumulateDamage($grpFleet, $defTowers, $grpTT, $grpEff, $grpCmd, $grpBlocked, $towerDamagePool, $towerHpRemaining, 1.0 - $shieldBonus);
         }
 
         // Verteidiger: pro Gruppe
-        foreach ($defGroupList as $grp) {
+        foreach ($defGroupList as $di => $grp) {
+            $grpBlocked = $attBlockedByDef[$di] ?? [];
             $race     = $grp['race'] ?? 'eternal';
             $grpFleet = $grp['fleet'] ?? [];
             $grpTT    = self::buildRaceTT($techtree, $race);
             $grpEff   = self::calcEfficiency($grpFleet, $grpTT, $config);
             $grpCmd   = self::commanderBonusSingle($grp['commander_def'] ?? 0);
-            $grpStats = self::calcCombatStats($grpFleet, $grpTT, $grpEff, $grpCmd, $attBlocked);
+            $grpStats = self::calcCombatStats($grpFleet, $grpTT, $grpEff, $grpCmd, $grpBlocked);
             $defTotalAw += $grpStats['aw'];
             $defHP      += self::calcTotalHP($grpFleet, $grpTT, $grpEff, $defBonus);
-            self::accumulateDamage($grpFleet, $attFleet, $grpTT, $grpEff, $grpCmd, $attBlocked, $attDamagePool, $attHpRemaining, 1.0);
+            self::accumulateDamage($grpFleet, $attFleet, $grpTT, $grpEff, $grpCmd, $grpBlocked, $attDamagePool, $attHpRemaining, 1.0);
         }
         // Türme (rassenunabhängig)
-        $towerStats  = self::calcTowerStats($defTowers, $techtree, $shieldBonus, $attBlocked);
+        $towerStats  = self::calcTowerStats($defTowers, $techtree, $shieldBonus, $towerBlocked);
         $defTotalAw += $towerStats['aw'];
         $defHP      += self::calcTowerHP($defTowers, $techtree, $shieldBonus, $defBonus);
-        self::accumulateDamage($defTowers, $attFleet, $techtree, [], $defCmdBonus, $attBlocked, $attDamagePool, $attHpRemaining, 1.0);
+        self::accumulateDamage($defTowers, $attFleet, $techtree, [], $defCmdBonus, $towerBlocked, $attDamagePool, $attHpRemaining, 1.0);
 
         $attStats = ['aw' => $attTotalAw];
         $defStats = ['aw' => $defTotalAw - $towerStats['aw']];
@@ -290,6 +310,48 @@ class CombatEngine
              'commander_def' => $defCmdExp, 'buildings' => $defBuildings],
             $config, $techtree
         );
+    }
+
+    /**
+     * Verteilt Blockaden (Typ => Anzahl über alle Gruppen) anteilig nach Stückzahl
+     * auf die Gruppen, die den Typ einsetzen (Größter-Rest-Verfahren), gedeckelt
+     * auf das jeweils Eingesetzte. Schlüssel der Rückgabe = Schlüssel von $fleets.
+     *
+     * @param array<string,int>              $total  Typ => geblockt gesamt
+     * @param array<array-key,array<string,int>> $fleets Gruppe => (Typ => eingesetzt)
+     * @return array<array-key,array<string,int>>         Gruppe => (Typ => geblockt)
+     */
+    public static function splitBlocked(array $total, array $fleets): array
+    {
+        $out = array_fill_keys(array_keys($fleets), []);
+        foreach ($total as $type => $n) {
+            $n = (int)$n;
+            if ($n <= 0) continue;
+            $have = [];
+            foreach ($fleets as $g => $fleet) {
+                if ((int)($fleet[$type] ?? 0) > 0) $have[$g] = (int)$fleet[$type];
+            }
+            $sum = array_sum($have);
+            if ($sum <= 0) continue;
+            $n = min($n, $sum);
+
+            $alloc = []; $rest = [];
+            foreach ($have as $g => $q) {
+                $exact     = $n * $q / $sum;
+                $alloc[$g] = min($q, (int)floor($exact));
+                $rest[$g]  = $exact - floor($exact);
+            }
+            $left = $n - array_sum($alloc);
+            arsort($rest);
+            foreach (array_keys($rest) as $g) {
+                if ($left <= 0) break;
+                if ($alloc[$g] < $have[$g]) { $alloc[$g]++; $left--; }
+            }
+            foreach ($alloc as $g => $a) {
+                if ($a > 0) $out[$g][$type] = $a;
+            }
+        }
+        return $out;
     }
 
     public static function shipClasses(): array  { return self::SHIP_CLASSES; }
@@ -473,8 +535,9 @@ class CombatEngine
         'hochenergiegeschoss_plattform' => 19,
     ];
 
-    private static function calcBlocked(array $blockerFleet, array $targetFleet, array $targetTowers, array $techtree): array
-    {
+    private static function calcBlocked(
+        array $blockerFleet, array $targetFleet, array $targetTowers, array $techtree, array $alreadyBlocked = []
+    ): array {
         $blocked = [];
         // Initialisieren
         foreach (array_merge($targetFleet, $targetTowers) as $ship => $qty) {
@@ -506,7 +569,9 @@ class CombatEngine
                 $eff       = (float)($bt['efficiency'] ?? 100) / 100;
                 if ($eff <= 0) continue;
 
-                $targetQty = ($targetFleet[$targetKey] ?? 0) + ($targetTowers[$targetKey] ?? 0);
+                // Nur noch nicht geblockte Ziele (über alle Blocker-Typen und Gruppen)
+                $targetQty = ($targetFleet[$targetKey] ?? 0) + ($targetTowers[$targetKey] ?? 0)
+                           - ($blocked[$targetKey] ?? 0) - ($alreadyBlocked[$targetKey] ?? 0);
                 if ($targetQty <= 0) continue;
 
                 // HP des Zielschiffs (1 HP = 1 benötigte Lähmkraft um es zu blocken)

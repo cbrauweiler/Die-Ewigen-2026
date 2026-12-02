@@ -176,9 +176,6 @@ class BattleReportRenderer
                 $attRaceFleet[$r]['losses'][$k] = ($attRaceFleet[$r]['losses'][$k] ?? 0) + (int)($ag['losses'][$k]    ?? 0);
                 $attRaceFleet[$r]['surv'][$k]   = ($attRaceFleet[$r]['surv'][$k]   ?? 0) + (int)($ag['survivors'][$k] ?? 0);
             }
-            foreach ($ag['blocked'] ?? [] as $k => $q) {
-                $attRaceFleet[$r]['blk'][$k] = ($attRaceFleet[$r]['blk'][$k] ?? 0) + $q;
-            }
             $attRaceFleet[$r]['aw'] += (float)($ag['aw']       ?? 0);
             $attRaceFleet[$r]['hp'] += (float)($ag['total_hp'] ?? 0);
             // loss_rate ist für alle Angreifer gleich (simultaner Einschlag)
@@ -194,7 +191,7 @@ class BattleReportRenderer
             $r     = $grp['race'] ?? 'eternal';
             $fleet = $grp['fleet_before'] ?? [];
             if (!isset($defRaceFleet[$r])) {
-                $defRaceFleet[$r] = ['fleet'=>[],'losses'=>[],'surv'=>[],'blk'=>$def['blocked']??[],'aw'=>0,'hp'=>0,'lr'=>0];
+                $defRaceFleet[$r] = ['fleet'=>[],'losses'=>[],'surv'=>[],'blk'=>[],'aw'=>0,'hp'=>0,'lr'=>0];
             }
             foreach ($fleet as $k => $q) {
                 $lost = min($q, (int)round($q * $defLossRate));
@@ -210,6 +207,17 @@ class BattleReportRenderer
                 }
             }
             $defRaceFleet[$r]['lr'] = (float)($def['loss_rate'] ?? 0);
+        }
+
+        // Geblockte Schiffe anteilig auf die Rassen-Gruppen verteilen, die diesen
+        // Typ eingesetzt haben – nie mehr als eingesetzt. Jeder Angreifer-Eintrag
+        // trägt die Gesamtblockade (nicht pro Flotte), daher nur einmal lesen.
+        $attBlkTotal = $attGroups ? ($attGroups[array_key_first($attGroups)]['blocked'] ?? []) : [];
+        foreach (self::splitBlocked($attBlkTotal, array_map(fn($e) => $e['fleet'], $attRaceFleet)) as $r => $blk) {
+            $attRaceFleet[$r]['blk'] = $blk;
+        }
+        foreach (self::splitBlocked($def['blocked'] ?? [], array_map(fn($e) => $e['fleet'], $defRaceFleet)) as $r => $blk) {
+            $defRaceFleet[$r]['blk'] = $blk;
         }
 
         // Fallback für alte Berichte ohne Stats im Snapshot: Gesamtwerte gleichmäßig verteilen
@@ -270,6 +278,12 @@ class BattleReportRenderer
 
         $b .= "</div>";
         return $b;
+    }
+
+    /** Siehe CombatEngine::splitBlocked (gleiche Verteilung wie im Kampf). */
+    public static function splitBlocked(array $total, array $fleets): array
+    {
+        return \DieEwigen\Core\CombatEngine::splitBlocked($total, $fleets);
     }
 
     private static function renderSide(
