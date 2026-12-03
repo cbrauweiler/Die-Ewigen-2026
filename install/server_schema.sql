@@ -104,7 +104,8 @@ CREATE TABLE IF NOT EXISTS `converters` (
     `active_resource` ENUM('multiplex','dyharra','iradium','eternium') DEFAULT NULL,
     `energy_share`    DECIMAL(5,4) NOT NULL DEFAULT 0,
     PRIMARY KEY (`id`),
-    KEY `idx_player` (`player_id`)
+    KEY `idx_player` (`player_id`),
+    UNIQUE KEY `uq_player_res` (`player_id`, `active_resource`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- -----------------------------------------------------------------------------

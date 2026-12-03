@@ -113,40 +113,26 @@ class ResourceController extends GameController
         $db = Database::server($this->slug);
         $pid = $this->player['id'];
 
-        $resources = ['multiplex', 'dyharra', 'iradium', 'eternium'];
-        $total = 0;
-        $entries = [];
+        $bld   = $this->playerModel->buildings($pid);
+        $built = \DieEwigen\Core\Converters::built($bld);
 
-        // Wandler-Typ aus Gebäude bestimmen (nicht aus POST)
-        $bld  = $this->playerModel->buildings($this->player['id']);
-        $type = ($bld['converter_adv'] ?? 0) >= 1 ? 'advanced' : 'standard';
-
-        foreach ($resources as $res) {
+        // Nur Ressourcen mit gebautem Wandler zählen; nicht gebaute stehen auf 0 %
+        $shares = [];
+        $total  = 0;
+        foreach ($built as $res) {
             $pct   = min(100, max(0, (int)($_POST['pct_'.$res] ?? 0)));
-            $share = round($pct / 100, 4);
             $total += $pct;
-            $entries[$res] = ['share' => $share, 'type' => $type];
+            $shares[$res] = $pct / 100;
         }
 
-        if ($total > 100) {
-            $_SESSION['game_error'] = "Die Summe der Prozentwerte darf 100% nicht überschreiten (aktuell: {$total}%).";
+        if (count($built) >= 2 && $total !== 100) {
+            $_SESSION['game_error'] = "Die Summe der Wandler muss 100% ergeben (aktuell: {$total}%).";
             header('Location: ' . url('/game/' . $this->slug . '/resources'));
             exit;
         }
 
-        // Bestehende Wandler löschen und neu anlegen
-        $db->execute("DELETE FROM converters WHERE player_id = ?", [$pid]);
-
-        foreach ($entries as $res => $e) {
-            if ($e['share'] > 0) {
-                $db->insert('converters', [
-                    'player_id'       => $pid,
-                    'type'            => $e['type'],
-                    'active_resource' => $res,
-                    'energy_share'    => $e['share'],
-                ]);
-            }
-        }
+        // Regeln anwenden (kein/ein Wandler → 100 % fest) und speichern
+        \DieEwigen\Core\Converters::save($db, $pid, $shares, $bld);
 
         $_SESSION['game_success'] = 'Energieverteilung gespeichert.';
         header('Location: ' . url('/game/' . $this->slug . '/resources'));

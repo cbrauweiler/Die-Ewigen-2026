@@ -49,6 +49,9 @@ $wandlerStatus = [
     'eternium'  => isset($bld['hochleistungsumwandler_e']) ? 'advanced' : (isset($bld['umwandler_e']) ? 'standard' : 'none'),
 ];
 $hasAnyWandler = in_array('standard', $wandlerStatus) || in_array('advanced', $wandlerStatus);
+// Solange nur ein Wandler steht, bekommt er fest 100 % (Converters-Regel) – nicht verstellbar
+$builtRes     = array_keys(array_filter($wandlerStatus, fn($s) => $s !== 'none'));
+$convLocked   = count($builtRes) === 1;
 
 // Wandler-Verhältnisse
 $ratios = [
@@ -192,7 +195,9 @@ unset($_SESSION['game_error'], $_SESSION['game_success']);
 
     <p class="text-sm text-dim" style="margin-bottom:0.875rem;">
         Energie/WT: <strong style="color:var(--gold)"><?= number_format($totalEnergy) ?></strong>
-        · Die Summe der aktiven Wandler muss 100% ergeben.
+        · <?= $convLocked
+            ? 'Solange nur ein Wandler gebaut ist, erhält er 100% der Energie. Weitere Wandler schalten die Verteilung frei.'
+            : 'Die Summe der aktiven Wandler muss 100% ergeben.' ?>
     </p>
 
     <?php $energyUi = $player['option_energy_ui'] ?? 'modern'; ?>
@@ -219,10 +224,17 @@ unset($_SESSION['game_error'], $_SESSION['game_success']);
             </div>
             <?php if ($status !== 'none'): ?>
             <div style="display:flex; align-items:center; gap:0.3rem;">
+                <?php if ($convLocked): ?>
+                <input type="hidden" name="pct_<?= $resKey ?>" value="100">
+                <input type="number" id="num_<?= $resKey ?>" value="100" disabled
+                       title="Einziger Wandler – erhält immer 100%"
+                       style="width:64px; text-align:center; padding:0.3rem 0.4rem; font-size:0.85rem;">
+                <?php else: ?>
                 <input type="number" name="pct_<?= $resKey ?>" id="num_<?= $resKey ?>"
                        min="0" max="100" step="1" value="<?= $pct ?>"
                        style="width:64px; text-align:center; padding:0.3rem 0.4rem; font-size:0.85rem;"
                        oninput="onNumClassic()" onfocus="this.select()" onclick="this.select()">
+                <?php endif; ?>
                 <span style="font-size:0.78rem; color:var(--text-muted);">%</span>
             </div>
             <div class="conv-prod" id="prod_<?= $resKey ?>" style="margin-left:auto; font-size:0.78rem;"></div>
@@ -267,6 +279,14 @@ unset($_SESSION['game_error'], $_SESSION['game_success']);
             </div>
             <?php if ($status !== 'none'): ?>
             <div class="conv-slider-wrap">
+                <?php if ($convLocked): ?>
+                <input type="hidden" name="pct_<?= $resKey ?>" value="100">
+                <input type="range" id="sl_<?= $resKey ?>" min="0" max="100" value="100" disabled
+                       class="conv-slider energy-modern-only" title="Einziger Wandler – erhält immer 100%">
+                <div class="conv-pct-wrap">
+                    <input type="number" id="num_<?= $resKey ?>" value="100" disabled
+                           style="width:52px; text-align:center; padding:0.25rem 0.3rem; font-size:0.82rem;">
+                <?php else: ?>
                 <input type="range" name="pct_<?= $resKey ?>" id="sl_<?= $resKey ?>"
                        min="0" max="100" step="1" value="<?= $pct ?>"
                        class="conv-slider energy-modern-only" oninput="onSlider('<?= $resKey ?>', this.value)" onfocus="this.select()">
@@ -275,6 +295,7 @@ unset($_SESSION['game_error'], $_SESSION['game_success']);
                            min="0" max="100" step="1" value="<?= $pct ?>"
                            style="width:52px; text-align:center; padding:0.25rem 0.3rem; font-size:0.82rem;"
                            oninput="onNum('<?= $resKey ?>', this.value)" onfocus="this.select()" onclick="this.select()">
+                <?php endif; ?>
                     <span style="font-size:0.78rem; color:var(--text-muted);">%</span>
                 </div>
             </div>
@@ -301,7 +322,9 @@ unset($_SESSION['game_error'], $_SESSION['game_success']);
     </div>
 
     <div style="display:flex; gap:0.75rem; margin-top:0.875rem; align-items:center; flex-wrap:wrap;">
+        <?php if (!$convLocked): ?>
         <button type="button" class="btn btn-ghost btn-sm energy-modern-only" onclick="equalBalance()">Gleichmäßig</button>
+        <?php endif; ?>
         <button type="submit" class="btn btn-primary" style="margin-left:auto;" id="save-btn">Speichern</button>
     </div>
     <?php endif; ?>

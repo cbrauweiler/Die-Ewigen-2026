@@ -12,6 +12,7 @@
 
 define('ROOT', dirname(__DIR__));
 require_once ROOT . '/src/Core/Database.php';
+require_once ROOT . '/src/Core/Converters.php';
 require_once ROOT . '/src/Models/Player.php';
 require_once ROOT . '/src/Models/Techtree.php';
 
@@ -244,38 +245,10 @@ function processFinished(\DieEwigen\Core\Database $db, array $item, array $cfg):
             $bldName    = getTechName($item['item_type'], 'buildings', $playerRace);
             sendSystemMessage($db, $pid, 'Gebäude fertig',
                 "✓ {$bldName} wurde erfolgreich errichtet.");
-            // Wenn erster Wandler gebaut: Verteilungsschlüssel auf 100% setzen
-            $wandlerMap = [
-                'umwandler_m' => 'multiplex', 'hochleistungsumwandler_m' => 'multiplex',
-                'umwandler_d' => 'dyharra',   'hochleistungsumwandler_d' => 'dyharra',
-                'umwandler_i' => 'iradium',   'hochleistungsumwandler_i' => 'iradium',
-                'umwandler_e' => 'eternium',  'hochleistungsumwandler_e' => 'eternium',
-            ];
-            if (isset($wandlerMap[$item['item_type']])) {
-                $res = $wandlerMap[$item['item_type']];
-                // Prüfen ob bereits irgendein Wandler aktiv ist (energy_share > 0)
-                $anyActive = (int)$db->fetchValue(
-                    "SELECT COUNT(*) FROM converters WHERE player_id=? AND energy_share > 0",
-                    [$pid]
-                );
-                if ($anyActive === 0) {
-                    // Erster Wandler überhaupt → auf 100% setzen
-                    $db->execute("UPDATE converters SET energy_share=0 WHERE player_id=?", [$pid]);
-                    $db->execute(
-                        "INSERT INTO converters (player_id, active_resource, energy_share, type)
-                         VALUES (?,?,1.0,'standard')
-                         ON DUPLICATE KEY UPDATE energy_share=1.0",
-                        [$pid, $res]
-                    );
-                } else {
-                    // Weiterer Wandler → nur eintragen falls noch nicht vorhanden, bei 0 lassen
-                    $db->execute(
-                        "INSERT INTO converters (player_id, active_resource, energy_share, type)
-                         VALUES (?,?,0,'standard')
-                         ON DUPLICATE KEY UPDATE player_id=player_id",
-                        [$pid, $res]
-                    );
-                }
+            // Neuer Wandler: Energieverteilung nach den Regeln prüfen (erster/einziger
+            // Wandler = 100 %, weitere ändern die bestehende Verteilung nicht)
+            if (in_array($item['item_type'], array_merge(...array_values(\DieEwigen\Core\Converters::BUILDINGS)), true)) {
+                \DieEwigen\Core\Converters::normalize($db, (int)$pid);
             }
             break;
 
@@ -389,10 +362,11 @@ function processPlayerWT(\DieEwigen\Core\Database $db, array $player, array $cfg
             $totalEnergy *= (1.0 + $collectorBoostPct / 100.0);
         }
 
-        $converters = $db->fetchAll(
-            "SELECT * FROM converters WHERE player_id = ? AND energy_share > 0",
-            [$pid]
-        );
+        // Gültige Verteilung (heilt doppelte/fehlende Zeilen, Standard 100 % M)
+        $converters = [];
+        foreach (\DieEwigen\Core\Converters::normalize($db, (int)$pid, $bldBuilt) as $res => $share) {
+            if ($share > 0) $converters[] = ['active_resource' => $res, 'energy_share' => $share];
+        }
 
         // Wandler-Typ pro Ressource aus Gebäuden bestimmen
         $wandlerType = [

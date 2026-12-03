@@ -374,9 +374,11 @@ class GameController
         if (!$this->init($params['slug'])) return;
         $page       = 'resources';
         $db         = \DieEwigen\Core\Database::server($this->slug);
+        $buildings  = $this->playerModel->buildings($this->player['id']);
+        // Energieverteilung nach den Regeln bereinigen, bevor sie angezeigt wird
+        \DieEwigen\Core\Converters::normalize($db, (int)$this->player['id'], $buildings);
         $converters = $this->playerModel->converters($this->player['id']);
         $queue      = $this->playerModel->buildQueue($this->player['id']);
-        $buildings  = $this->playerModel->buildings($this->player['id']);
         $research   = $this->playerModel->research($this->player['id']);
 
         // Sektor-Ressourcenlager (für Sektorgebäude)

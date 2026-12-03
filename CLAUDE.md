@@ -313,3 +313,8 @@ Backups zur Referenz: `install/Backup-PortalDB_*.sql`, `install/Backup-ServerDB_
 ## Kampf: Blockade (Stand: 02.12.2026)
 - `CombatEngine::calcBlocked` bekommt die bisher geblockten Mengen (`alreadyBlocked`): ein Schiff wird über alle Blocker-Typen und Gruppen hinweg höchstens einmal geblockt. Türme blocken nur einmal (mit der ersten Verteidiger-Gruppe bzw. allein, wenn keine Schiffe da sind).
 - Im Schadensdurchgang bekommt jede Gruppe nur ihren Anteil der Blockade (`CombatEngine::splitBlocked`, Größter-Rest nach Stückzahl). Der Kampfbericht verteilt mit derselben Funktion (auch alte Berichte). Im Bericht-JSON trägt jeder Angreifer-Eintrag die GESAMT-Blockade – nur einmal lesen.
+
+## Materiewandler / Energieverteilung (Stand: 03.12.2026)
+- **`src/Core/Converters.php`** ist die EINZIGE Stelle für die Regeln: ohne Wandler 100% M; genau ein Wandler = fest 100% (UI gesperrt); ab zwei frei verteilbar, nicht gebaute fest 0%, Summe 100%. Eine Zeile je Ressource (4 Zeilen), Duplikate werden zusammengeführt (höchster Anteil gewinnt).
+- `Converters::normalize()` läuft im WT (Wandler fertig + Produktion), auf der Ressourcenseite und beim Speichern (`Converters::save`) – heilt Altdaten selbst. Rundenreset leert `converters`.
+- Migration `2026-12-03_converters_unique.sql` (Duplikate löschen + UNIQUE KEY) ist optional; der Code schreibt immer per DELETE + INSERT.
