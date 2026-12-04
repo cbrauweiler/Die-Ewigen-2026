@@ -368,14 +368,14 @@ final class NpcCommander
         return sqrt(max(0.0, $att * $hp));
     }
 
-    /** Summe aus Angriff (+ halbe Verteidigung) und HP einer Einheitenliste. */
+    /** Summe aus Angriff (+ halbe EMP-Lähmkraft) und HP einer Einheitenliste. */
     private function attHp(array $units, string $race, string $category): array
     {
         $units = array_filter($units, fn($q) => (int)$q > 0);
         $stats = $this->dispatcher->unitStats(array_keys($units), $race, $category);
         $att = 0.0; $hp = 0.0;
         foreach ($units as $k => $q) {
-            $att += (int)$q * ((float)($stats[$k]['attack'] ?? 0) + 0.5 * (float)($stats[$k]['defense'] ?? 0));
+            $att += (int)$q * ((float)($stats[$k]['attack'] ?? 0) + 0.5 * (float)($stats[$k]['emp'] ?? $stats[$k]['defense'] ?? 0));
             $hp  += (int)$q * (float)($stats[$k]['hp'] ?? 0);
         }
         return [$att, $hp];

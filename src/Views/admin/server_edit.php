@@ -468,8 +468,18 @@ $fmt        = fn(?string $dt) => $dt ? date('d.m.Y H:i', strtotime($dt)) : '—'
             <div class="config-grid">
                 <div class="form-group">
                     <label>Verteidigungsbonus (%)</label>
-                    <input type="number" name="cfg_defense_bonus" value="<?= $val('defense_bonus') ?>" min="0" max="100">
-                    <span class="form-hint">HP-Bonus für stationierte Flotten (z.B. 20 = +20% HP)</span>
+                    <input type="number" name="cfg_defense_bonus" value="<?= $val('defense_bonus', 0) ?>" min="0" max="100">
+                    <span class="form-hint">Zusätzliche HP für Verteidiger und Türme. Original: 0</span>
+                </div>
+                <div class="form-group">
+                    <label>Planetarer Schild (%)</label>
+                    <input type="number" name="cfg_planetary_shield_pct" value="<?= $val('planetary_shield_pct', 10) ?>" min="0" max="100">
+                    <span class="form-hint">Weniger Turmverluste mit Gebäude „Planetarer Schild“. Original: 10</span>
+                </div>
+                <div class="form-group">
+                    <label>Planetare Schilderweiterung (%)</label>
+                    <input type="number" name="cfg_planetary_shield_ext_pct" value="<?= $val('planetary_shield_ext_pct', 5) ?>" min="0" max="100">
+                    <span class="form-hint">Schwächt die EMP-Wirkung (Lähmung) des Angreifers. Original: 5</span>
                 </div>
                 <div class="form-group">
                     <label>Max. Kollektoren stehlen (%)</label>
@@ -498,13 +508,13 @@ $fmt        = fn(?string $dt) => $dt ? date('d.m.Y H:i', strtotime($dt)) : '—'
                 <div class="form-group">
                     <label>Freigrenze Kleinschiffe</label>
                     <input type="number" name="cfg_wg_uanz" value="<?= $val('wg_uanz', 500) ?>" min="0" max="9999">
-                    <span class="form-hint">Bis zu dieser Anzahl Kleinschiffe (Jäger/Jagdboot/Bomber) ist kein Support nötig</span>
+                    <span class="form-hint">Bis zu dieser Anzahl Jagdboote ist kein Support durch Großkampfschiffe nötig (Original: 500)</span>
                 </div>
             </div>
             <p style="font-size:0.72rem; color:var(--text-muted); margin:0.75rem 0 0;">
                 <strong>Support pro Großschiff:</strong> wird im
                 <a href="<?= url('/admin/techtree') ?>" style="color:var(--accent);">Techtree-Editor</a>
-                pro Schiff und Rasse gepflegt (Feld „Kampf-Support: trägt X / braucht X" im Schiffs-Edit).
+                pro Schiff und Rasse gepflegt (Felder „Jagdboot-Support“ und „Jäger-Bedarf“ unter Wirkungsgrad).
             </p>
         </div>
 

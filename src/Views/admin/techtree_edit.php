@@ -192,106 +192,88 @@ if ($currentCategory === 'sector_artifacts') {
     </div>
 
     <!-- Schiffs-Stats -->
-    <?php $raceStats = $jd('race_stats'); ?>
+    <?php
+    $raceStats = $jd('race_stats');
+    // Zahlen ohne überflüssige Nachkommastellen (2.5 bleibt 2.5, 4.0 wird 4)
+    $num = fn($x) => rtrim(rtrim(number_format((float)$x, 4, '.', ''), '0'), '.');
+    // Kampfeinheiten für die Ziellisten (Schiffe, dann Verteidigung)
+    $unitOpts = array_values(array_filter($allKeys, fn($r) => in_array($r['category'], ['ships', 'defenses'], true)));
+    $unitSelect = function (string $name, string $selected) use ($unitOpts): string {
+        $h = '<select name="' . $name . '[]" style="flex:2;"><option value="">– Einheit –</option>';
+        $known = false;
+        foreach ($unitOpts as $o) {
+            $sel = $o['key'] === $selected ? ' selected' : '';
+            if ($sel) $known = true;
+            $h .= '<option value="' . htmlspecialchars($o['key']) . '"' . $sel . '>'
+                . htmlspecialchars($o['general_name'] . ' (' . $o['key'] . ')') . '</option>';
+        }
+        if ($selected !== '' && !$known) $h .= '<option value="' . htmlspecialchars($selected) . '" selected>' . htmlspecialchars($selected) . ' (unbekannt)</option>';
+        return $h . '</select>';
+    };
+    // Alt: block_targets [{target, efficiency%}] → emp_targets [{key, eff}]
+    $empTargets = $stats['emp_targets'] ?? array_map(
+        fn($t) => ['key' => $t['target'] ?? $t['key'] ?? '', 'eff' => isset($t['eff']) ? $t['eff'] : ((float)($t['efficiency'] ?? 100) / 100)],
+        $stats['block_targets'] ?? []
+    );
+    $statField = function (string $race, string $f, string $label, string $title = '', string $step = 'any') use ($raceStats, $stats, $num): string {
+        $rs  = $raceStats[$race] ?? [];
+        $val = $rs[$f] ?? ($f === 'emp' ? ($rs['defense'] ?? null) : null) ?? $stats[$f] ?? ($f === 'emp' ? ($stats['defense'] ?? null) : null) ?? 0;
+        return '<div class="form-group" style="margin-bottom:0.4rem;">'
+             . '<label style="font-size:0.72rem;"' . ($title ? ' title="' . htmlspecialchars($title) . '"' : '') . '>' . $label . '</label>'
+             . '<input type="number" name="race_stat_' . $race . '_' . $f . '" value="' . $num($val) . '" min="0" step="' . $step . '" class="compact-input">'
+             . '</div>';
+    };
+    $sectionHead = fn(string $t) => '<div style="border-top:1px solid var(--border); padding-top:0.4rem; margin:0.2rem 0 0.4rem; font-size:0.66rem; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.04em;">' . $t . '</div>';
+    ?>
     <div class="card" style="margin-bottom:1.25rem;" id="stats-card">
-        <div class="card-title">Schiffs-Statistiken</div>
+        <div class="card-title">Kampfwerte</div>
 
-        <!-- Basis-Werte (dienen als Fallback wenn race_stats nicht gesetzt) -->
-        <?php /* Hidden: aus Ewiger-Werten ableiten (Controller-Kompat) */ ?>
-        <input type="hidden" name="stat_hp"              value="<?= (int)($stats['hp']              ?? $raceStats['eternal']['hp']              ?? 0) ?>">
-        <input type="hidden" name="stat_attack"          value="<?= (int)($stats['attack']          ?? $raceStats['eternal']['attack']          ?? 0) ?>">
-        <input type="hidden" name="stat_defense"         value="<?= (int)($stats['defense']         ?? $raceStats['eternal']['defense']         ?? 0) ?>">
-        <input type="hidden" name="stat_speed"           value="<?= (int)($stats['speed']           ?? $raceStats['eternal']['speed']           ?? 0) ?>">
-        <input type="hidden" name="stat_capacity"        value="<?= (int)($stats['capacity']        ?? $raceStats['eternal']['capacity']        ?? 0) ?>">
-        <input type="hidden" name="stat_capacity_needed" value="<?= (int)($stats['capacity_needed'] ?? $raceStats['eternal']['capacity_needed'] ?? 0) ?>">
-        <input type="hidden" name="stat_support_carries" value="<?= (int)($stats['support_carries'] ?? $raceStats['eternal']['support_carries'] ?? 0) ?>">
-        <input type="hidden" name="stat_support_needs"   value="<?= (int)($stats['support_needs']   ?? $raceStats['eternal']['support_needs']   ?? 0) ?>">
-
-        <div style="font-size:0.72rem; color:var(--text-muted); margin:0 0 0.5rem; text-transform:uppercase; letter-spacing:0.04em; padding-top:0.25rem;">
-            Werte pro Rasse
-            <span style="font-size:0.68rem; font-weight:400; text-transform:none;">
-                Kampf: HP · Angriff · Block · Geschwindigkeit
-                &nbsp;·&nbsp; Logistik: Hangar (bietet/benötigt)
-                &nbsp;·&nbsp; Kampf-Support: Support (trägt/braucht)
-            </span>
+        <div style="font-size:0.75rem; color:var(--text-muted); margin:0 0 0.75rem;">
+            Werte pro Rasse (Kommazahlen erlaubt, z.B. 2.5). <b>EMP</b> = Lähmkraft: lähmt gegnerischen Angriffswert, bevor geschossen wird.
+            <b>Jagdboot-Support</b>: so viele Jagdboote (über der Freigrenze) hält ein Kreuzer/Schlachtschiff/Träger voll kampffähig.
+            <b>Jäger-Bedarf</b>: so viele Jäger braucht ein Kreuzer/Schlachtschiff für vollen Wirkungsgrad.
         </div>
         <div style="display:grid; grid-template-columns:repeat(<?= count($races) ?>, 1fr); gap:1rem;">
-        <?php foreach ($races as $raceKey => $raceLabel):
-            $rs = $raceStats[$raceKey] ?? [];
-        ?>
+        <?php foreach ($races as $raceKey => $raceLabel): ?>
             <div style="background:var(--bg-mid); border:1px solid var(--border); border-radius:5px; padding:0.75rem;">
                 <div style="font-weight:600; color:var(--accent); font-size:0.8rem; margin-bottom:0.6rem;"><?= $raceLabel ?></div>
-
-                <!-- Kampfwerte -->
-                <div class="form-group" style="margin-bottom:0.4rem;">
-                    <label style="font-size:0.72rem;">HP</label>
-                    <input type="number" name="race_stat_<?= $raceKey ?>_hp"
-                           value="<?= (int)($rs['hp'] ?? $stats['hp'] ?? 0) ?>" min="0" class="compact-input">
-                </div>
-                <div class="form-group" style="margin-bottom:0.4rem;">
-                    <label style="font-size:0.72rem;">Angriff</label>
-                    <input type="number" name="race_stat_<?= $raceKey ?>_attack"
-                           value="<?= (int)($rs['attack'] ?? $stats['attack'] ?? 0) ?>" min="0" class="compact-input">
-                </div>
-                <div class="form-group" style="margin-bottom:0.4rem;">
-                    <label style="font-size:0.72rem;">Block</label>
-                    <input type="number" name="race_stat_<?= $raceKey ?>_defense"
-                           value="<?= (int)($rs['defense'] ?? $stats['defense'] ?? 0) ?>" min="0" class="compact-input">
-                </div>
-                <div class="form-group" style="margin-bottom:0.6rem;">
-                    <label style="font-size:0.72rem;">Geschwindigkeit</label>
-                    <input type="number" name="race_stat_<?= $raceKey ?>_speed"
-                           value="<?= (int)($rs['speed'] ?? $stats['speed'] ?? 0) ?>" min="0" class="compact-input">
-                </div>
-
-                <!-- Hangar (Logistik / Speed) -->
-                <div style="border-top:1px solid var(--border); padding-top:0.4rem; margin-bottom:0.4rem; font-size:0.66rem; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.04em;">Hangar</div>
-                <div class="form-group" style="margin-bottom:0.4rem;">
-                    <label style="font-size:0.72rem;" title="Wieviele Einheiten kann dieses Schiff transportieren (0 = kein Träger)">bietet</label>
-                    <input type="number" name="race_stat_<?= $raceKey ?>_capacity"
-                           value="<?= (int)($rs['capacity'] ?? $stats['capacity'] ?? 0) ?>" min="0" class="compact-input">
-                </div>
-                <div class="form-group" style="margin-bottom:0.6rem;">
-                    <label style="font-size:0.72rem;" title="Wieviele Hangar-Slots dieses Schiff selbst beansprucht">benötigt</label>
-                    <input type="number" name="race_stat_<?= $raceKey ?>_capacity_needed"
-                           value="<?= (int)($rs['capacity_needed'] ?? $stats['capacity_needed'] ?? 0) ?>" min="0" class="compact-input">
-                </div>
-
-                <!-- Kampf-Support (Wirkungsgrad) -->
-                <div style="border-top:1px solid var(--border); padding-top:0.4rem; margin-bottom:0.4rem; font-size:0.66rem; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.04em;">Kampf-Support</div>
-                <div class="form-group" style="margin-bottom:0.4rem;">
-                    <label style="font-size:0.72rem;" title="Kleinschiffe die dieses Großschiff im Kampf supportet (z.B. Kreuzer 10)">trägt X</label>
-                    <input type="number" name="race_stat_<?= $raceKey ?>_support_carries"
-                           value="<?= (int)($rs['support_carries'] ?? $stats['support_carries'] ?? 0) ?>" min="0" class="compact-input">
-                </div>
-                <div class="form-group">
-                    <label style="font-size:0.72rem;" title="Jäger die dieses Großschiff selbst zum vollen Kampfen braucht (z.B. Kreuzer 8)">braucht X</label>
-                    <input type="number" name="race_stat_<?= $raceKey ?>_support_needs"
-                           value="<?= (int)($rs['support_needs'] ?? $stats['support_needs'] ?? 0) ?>" min="0" class="compact-input">
-                </div>
+                <?= $statField($raceKey, 'hp', 'HP (Panzerung)') ?>
+                <?= $statField($raceKey, 'attack', 'Angriff') ?>
+                <?= $statField($raceKey, 'emp', 'EMP (Lähmkraft)', 'Lähmt gegnerischen Angriffswert entlang der EMP-Ziele') ?>
+                <?= $statField($raceKey, 'speed', 'Geschwindigkeit', '', '1') ?>
+                <?= $sectionHead('Hangar') ?>
+                <?= $statField($raceKey, 'capacity', 'bietet', 'Wie viele Einheiten dieses Schiff transportieren kann (0 = kein Träger)', '1') ?>
+                <?= $statField($raceKey, 'capacity_needed', 'benötigt', 'Wie viele Hangar-Plätze dieses Schiff selbst beansprucht', '1') ?>
+                <?= $sectionHead('Wirkungsgrad') ?>
+                <?= $statField($raceKey, 'support_carries', 'Jagdboot-Support', 'Jagdboote über der Freigrenze, die dieses Großkampfschiff voll kampffähig hält (Original: Kreuzer 10 / Schlachtschiff 22 / Träger 34 bei den Ewigen)') ?>
+                <?= $statField($raceKey, 'support_needs', 'Jäger-Bedarf', 'Jäger, die dieses Schiff für vollen Wirkungsgrad braucht (Original: Kreuzer 8 / Schlachtschiff 18 bei den Ewigen)') ?>
             </div>
         <?php endforeach; ?>
         </div>
 
-        <!-- Angriffs-Prioritäten -->
-        <div class="card-title" style="margin-top:1rem; font-size:0.8rem;">Angriffspriorität &amp; Effektivität</div>
-        <div style="font-size:0.75rem; color:var(--text-muted); margin-bottom:0.5rem;">
-            Reihenfolge in der dieses Schiff andere Klassen angreift. Erste Klasse wird zuerst angegriffen, nächste nur wenn alle vernichtet.
-        </div>
-        <div id="targets-list">
-            <?php
-            $targets = $stats['targets'] ?? [];
-            foreach ($targets as $i => $t): ?>
+        <?php foreach ([
+            ['targets',     'target',     'Feuer-Ziele (Reihenfolge &amp; Effektivität)',
+             'Der Reihe nach beschossen. Effektivität = Anteil der Rest-Feuerkraft, der beim Ziel ankommt (1 = 100 %, 0.6 = 60 %). Ist ein Ziel vernichtet, fließt die übrige Feuerkraft zum nächsten.',
+             $stats['targets'] ?? []],
+            ['emp_targets', 'emp_target', 'EMP-Ziele (Reihenfolge &amp; Effektivität)',
+             'Nur für Einheiten mit EMP. Der Reihe nach gelähmt (Angriffswert des Ziels). Effektivität wie bei den Feuer-Zielen, Werte über 1 sind möglich.',
+             $empTargets],
+        ] as [$listId, $field, $title, $hint, $rows]): ?>
+        <div class="card-title" style="margin-top:1rem; font-size:0.8rem;"><?= $title ?></div>
+        <div style="font-size:0.75rem; color:var(--text-muted); margin-bottom:0.5rem;"><?= $hint ?></div>
+        <div id="<?= $listId ?>-list">
+            <?php foreach ($rows as $t): ?>
             <div class="target-row" style="display:flex; gap:0.5rem; align-items:center; margin-bottom:0.4rem;">
-                <input type="text" name="target_key[]" value="<?= htmlspecialchars($t['key'] ?? '') ?>"
-                       placeholder="ship-key (z.B. jaeger)" style="flex:2;">
-                <input type="number" name="target_eff[]" value="<?= $t['eff'] ?? 1.0 ?>"
-                       step="0.05" min="0" max="3" placeholder="Effektivität (1.0=100%)" style="flex:1;">
+                <?= $unitSelect($field . '_key', (string)($t['key'] ?? '')) ?>
+                <input type="number" name="<?= $field ?>_eff[]" value="<?= $num($t['eff'] ?? 1) ?>"
+                       step="any" min="0" max="5" placeholder="Effektivität (1 = 100 %)" style="flex:1;">
                 <button type="button" onclick="this.closest('.target-row').remove()" class="btn btn-ghost btn-sm">✕</button>
             </div>
             <?php endforeach; ?>
         </div>
-        <button type="button" onclick="addTarget()" class="btn btn-outline btn-sm" style="margin-top:0.3rem;">+ Ziel hinzufügen</button>
+        <button type="button" onclick="addTarget('<?= $listId ?>', '<?= $field ?>')" class="btn btn-outline btn-sm" style="margin-top:0.3rem;">+ Ziel hinzufügen</button>
+        <?php endforeach; ?>
+        <template id="unit-select-tpl"><?= $unitSelect('__NAME__', '') ?></template>
     </div>
 
     <!-- Voraussetzungen -->
@@ -448,16 +430,16 @@ document.querySelectorAll('.js-cost-input').forEach(inp => {
     inp.addEventListener('input', () => calcRacePunkte(inp.dataset.race));
 });
 
-function addTarget() {
+function addTarget(listId, field) {
     const div = document.createElement('div');
     div.className = 'target-row';
     div.style = 'display:flex; gap:0.5rem; align-items:center; margin-bottom:0.4rem;';
-    div.innerHTML = `
-        <input type="text" name="target_key[]" placeholder="ship-key (z.B. jaeger)" style="flex:2;">
-        <input type="number" name="target_eff[]" step="0.05" min="0" max="3" value="1.0" placeholder="Effektivität" style="flex:1;">
+    const sel = document.getElementById('unit-select-tpl').innerHTML.replace('__NAME__', field + '_key');
+    div.innerHTML = sel + `
+        <input type="number" name="${field}_eff[]" step="any" min="0" max="5" value="1" placeholder="Effektivität" style="flex:1;">
         <button type="button" onclick="this.closest('.target-row').remove()" class="btn btn-ghost btn-sm">✕</button>
     `;
-    document.getElementById('targets-list').appendChild(div);
+    document.getElementById(listId + '-list').appendChild(div);
 }
 </script>
 

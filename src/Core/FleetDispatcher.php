@@ -239,7 +239,7 @@ final class FleetDispatcher
             $s  = json_decode($r['stats']      ?? '{}', true) ?: [];
             $rs = json_decode($r['race_stats'] ?? '{}', true) ?: [];
             if (!empty($rs[$race]) && is_array($rs[$race])) {
-                foreach (['hp','attack','defense','speed','capacity','capacity_needed','support_carries','support_needs'] as $f) {
+                foreach (['hp','attack','emp','speed','capacity','capacity_needed','support_carries','support_needs'] as $f) {
                     if (isset($rs[$race][$f])) $s[$f] = $rs[$race][$f];
                 }
             }

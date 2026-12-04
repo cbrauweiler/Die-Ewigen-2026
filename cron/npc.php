@@ -79,7 +79,7 @@ function npcShipStats(array $item, string $race): array
     $s  = json_decode($item['stats']      ?? '{}', true) ?: [];
     $rs = json_decode($item['race_stats'] ?? '{}', true) ?: [];
     if (!empty($rs[$race]) && is_array($rs[$race])) {
-        foreach (['hp','attack','defense','speed','capacity','capacity_needed','support_carries','support_needs'] as $f) {
+        foreach (['hp','attack','emp','speed','capacity','capacity_needed','support_carries','support_needs'] as $f) {
             if (isset($rs[$race][$f])) $s[$f] = $rs[$race][$f];
         }
     }
@@ -95,7 +95,7 @@ function npcRaceFactor(array $item, string $race): float
     $ratios = [];
     foreach (['eternal', 'ishtar', 'ktharr', 'ztahara'] as $r) {
         $s     = npcShipStats($item, $r);
-        $power = sqrt(max(1.0, (float)($s['attack'] ?? 0) + 0.5 * (float)($s['defense'] ?? 0)) * max(1.0, (float)($s['hp'] ?? 1)));
+        $power = sqrt(max(1.0, (float)($s['attack'] ?? 0) + 0.5 * (float)($s['emp'] ?? $s['defense'] ?? 0)) * max(1.0, (float)($s['hp'] ?? 1)));
         $value = npcCostValue(npcUnitCost($item, $r));
         if ($value > 0) $ratios[$r] = $power / $value;
     }

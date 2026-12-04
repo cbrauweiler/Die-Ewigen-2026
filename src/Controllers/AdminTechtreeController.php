@@ -170,37 +170,23 @@ class AdminTechtreeController
             }
         }
 
-        // Schiffs-Stats
+        // Kampfwerte: je Rasse (race_stats); die Basis-Stats spiegeln die Ewigen-Werte
+        // und dienen als Fallback. Kommazahlen erlaubt (Original: z.B. Laserturm 2,5).
         $stats     = null;
         $raceStats = null;
         if ($category === 'ships' || $category === 'defenses') {
-            // Basis-Stats (Ewiger als Referenz, dienen als Fallback)
-            $stats = [
-                'hp'              => (int)($_POST['stat_hp']              ?? 0),
-                'attack'          => (int)($_POST['stat_attack']          ?? 0),
-                'defense'         => (int)($_POST['stat_defense']         ?? 0),  // Lähmkraft / Block
-                'speed'           => (int)($_POST['stat_speed']           ?? 0),
-                'capacity'        => (int)($_POST['stat_capacity']        ?? 0),
-                'capacity_needed' => (int)($_POST['stat_capacity_needed'] ?? 0),
-                'support_carries' => (int)($_POST['stat_support_carries'] ?? 0),
-                'support_needs'   => (int)($_POST['stat_support_needs']   ?? 0),
-            ];
-
-            // Rassenspezifische Stats pro Rasse: hp/attack/defense/speed +
-            // capacity/capacity_needed/support_carries/support_needs.
+            $numFields = ['hp', 'attack', 'emp', 'support_carries', 'support_needs'];
+            $intFields = ['speed', 'capacity', 'capacity_needed'];
+            $num = function ($v): int|float {
+                $f = max(0.0, (float)str_replace(',', '.', (string)$v));
+                return floor($f) == $f ? (int)$f : round($f, 4);
+            };
             $raceStats = [];
             foreach (['eternal','ishtar','ktharr','ztahara'] as $race) {
-                $raceStats[$race] = [
-                    'hp'              => (int)($_POST['race_stat_'.$race.'_hp']              ?? $stats['hp']),
-                    'attack'          => (int)($_POST['race_stat_'.$race.'_attack']          ?? $stats['attack']),
-                    'defense'         => (int)($_POST['race_stat_'.$race.'_defense']         ?? $stats['defense']),
-                    'speed'           => (int)($_POST['race_stat_'.$race.'_speed']           ?? $stats['speed']),
-                    'capacity'        => (int)($_POST['race_stat_'.$race.'_capacity']        ?? $stats['capacity']),
-                    'capacity_needed' => (int)($_POST['race_stat_'.$race.'_capacity_needed'] ?? $stats['capacity_needed']),
-                    'support_carries' => (int)($_POST['race_stat_'.$race.'_support_carries'] ?? $stats['support_carries']),
-                    'support_needs'   => (int)($_POST['race_stat_'.$race.'_support_needs']   ?? $stats['support_needs']),
-                ];
+                foreach ($numFields as $f) $raceStats[$race][$f] = $num($_POST['race_stat_'.$race.'_'.$f] ?? 0);
+                foreach ($intFields as $f) $raceStats[$race][$f] = max(0, (int)($_POST['race_stat_'.$race.'_'.$f] ?? 0));
             }
+            $stats = $raceStats['eternal'];
         }
 
         $data = [
@@ -218,32 +204,44 @@ class AdminTechtreeController
             'description'  => $description,
             'stats'        => (function() use ($stats, $id) {
                 if (!$stats) return null;
-                // block_targets aus DB beibehalten (werden separat über SQL gepflegt)
+                // Nicht im Formular gepflegte Felder (z.B. score, cargo) beibehalten
                 if ($id) {
                     $db = \DieEwigen\Core\Database::portal();
-                    $existing = $db->fetchOne("SELECT stats FROM techtree_items WHERE id = ?", [$id]);
-                    if ($existing && !empty($existing['stats'])) {
-                        $exStats = json_decode($existing['stats'], true) ?? [];
-                        if (!empty($exStats['block_targets'])) {
-                            $stats['block_targets'] = $exStats['block_targets'];
-                        }
-                        if (isset($exStats['score'])) {
-                            $stats['score'] = $exStats['score'];
-                        }
+                    $existing = $db->fetchOne("SELECT stats, race_stats FROM techtree_items WHERE id = ?", [$id]);
+                    $exStats  = json_decode($existing['stats'] ?? '', true) ?: [];
+                    unset($exStats['defense'], $exStats['block_targets'], $exStats['targets'], $exStats['emp_targets']);
+                    $stats = array_merge($exStats, $stats);
+                }
+                // Ziellisten: [{key, eff}] – eff = Anteil der Rest-Feuerkraft/-EMP am Ziel
+                $list = function (string $field): array {
+                    $out  = [];
+                    $effs = $_POST[$field . '_eff'] ?? [];
+                    foreach ($_POST[$field . '_key'] ?? [] as $i => $k) {
+                        $k = trim((string)$k);
+                        if ($k === '') continue;
+                        $e = round(max(0.0, (float)str_replace(',', '.', (string)($effs[$i] ?? 1))), 4);
+                        $out[] = ['key' => $k, 'eff' => $e];
                     }
-                }
-                $post = $_POST;
-                $keys = $post['target_key'] ?? [];
-                $effs = $post['target_eff'] ?? [];
-                $targets = [];
-                foreach ($keys as $i => $k) {
-                    $k = trim($k);
-                    if ($k) $targets[] = ['key' => $k, 'eff' => (float)($effs[$i] ?? 1.0)];
-                }
-                $stats['targets'] = $targets;
+                    return $out;
+                };
+                $stats['targets']     = $list('target');
+                $stats['emp_targets'] = $list('emp_target');
                 return json_encode($stats);
             })(),
-            'race_stats'   => $raceStats ? json_encode($raceStats, JSON_UNESCAPED_UNICODE) : null,
+            'race_stats'   => (function() use ($raceStats, $id) {
+                if (!$raceStats) return null;
+                // Nicht im Formular gepflegte Felder je Rasse (z.B. score) beibehalten
+                if ($id) {
+                    $ex = json_decode((string)\DieEwigen\Core\Database::portal()->fetchValue(
+                        "SELECT race_stats FROM techtree_items WHERE id = ?", [$id]) ?: '', true) ?: [];
+                    foreach ($raceStats as $race => $vals) {
+                        $old = is_array($ex[$race] ?? null) ? $ex[$race] : [];
+                        unset($old['defense']);
+                        $raceStats[$race] = array_merge($old, $vals);
+                    }
+                }
+                return json_encode($raceStats, JSON_UNESCAPED_UNICODE);
+            })(),
             'active'       => $active,
             'sort_order'   => $sortOrder,
         ];

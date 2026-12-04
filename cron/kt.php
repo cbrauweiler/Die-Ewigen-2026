@@ -309,6 +309,7 @@ function resolveCombat(\DieEwigen\Core\Database $db, array $fleets, int $targetI
     $allyFleetMap = [];
 
     $defGroups = [];
+    $allyGroupIdx = [];   // ally fleet_id → Index in $defGroups
     if (!empty($defShipsAgg)) {
         $c = $db->fetchOne("SELECT sec.number AS s, sys.system_number AS n FROM systems sys JOIN sectors sec ON sec.id=sys.sector_id WHERE sys.player_id=?", [$targetId]);
         $defGroups[] = ['race' => $defRace, 'fleet' => $defShipsAgg, 'commander_def' => 0,
@@ -319,6 +320,7 @@ function resolveCombat(\DieEwigen\Core\Database $db, array $fleets, int $targetI
         $allyShips = array_filter(json_decode($af['ships_json'] ?? '{}', true) ?? [], fn($q) => $q > 0);
         if (!empty($allyShips)) {
             $allyFleetMap[$af['id']] = ['player_id' => $af['player_id'], 'ships' => $allyShips];
+            $allyGroupIdx[$af['id']] = count($defGroups);
             $defGroups[] = ['race' => $af['race'], 'fleet' => $allyShips, 'commander_def' => 0,
                             'player_id' => $af['player_id'], 'player_name' => $af['player_name'] ?? ''];
         }
@@ -379,48 +381,39 @@ function resolveCombat(\DieEwigen\Core\Database $db, array $fleets, int $targetI
     }
 
     // ── 7. Verteidiger-Verluste ───────────────────────────────────────────────
-    $defLossRate = array_sum($defFleetAll) > 0
-        ? array_sum($defLosses) / array_sum($defFleetAll) : 0.0;
-
+    // Verluste je Gruppe aus der Engine; die Gruppe des Ziels (alle seine Flotten im
+    // System) wird nach Stückzahl auf die einzelnen Flotten verteilt.
+    $perDef        = $result['per_defender'] ?? [];
     $ownShipLosses = [];   // nur Schiffe des Ziels (für das Recyclotron)
-    foreach ($defFleetMap as $fleetId => $slotData) {
-        $updatedShips = $slotData['ships'];
+    $applyFleetLoss = function (int $fleetId, array $ships, array $lostByType, int $ownerId) use ($db): void {
         $changed = false;
-        foreach ($updatedShips as $shipType => $qty) {
-            $lost = min($qty, (int)round($qty * $defLossRate));
-            if ($lost > 0) {
-                $ownShipLosses[$shipType] = ($ownShipLosses[$shipType] ?? 0) + $lost;
-                $updatedShips[$shipType] = $qty - $lost;
-                $db->execute(
-                    "UPDATE ships SET quantity = GREATEST(0, quantity-?) WHERE player_id=? AND ship_type=?",
-                    [$lost, $targetId, $shipType]
-                );
-                $changed = true;
-            }
+        foreach ($lostByType as $shipType => $lost) {
+            $lost = min((int)$lost, (int)($ships[$shipType] ?? 0));
+            if ($lost <= 0) continue;
+            $ships[$shipType] -= $lost;
+            $db->execute(
+                "UPDATE ships SET quantity = GREATEST(0, quantity-?) WHERE player_id=? AND ship_type=?",
+                [$lost, $ownerId, $shipType]
+            );
+            $changed = true;
         }
-        if ($changed) {
-            $db->execute("UPDATE fleets SET ships_json=? WHERE id=?", [json_encode($updatedShips), $fleetId]);
+        if ($changed) $db->execute("UPDATE fleets SET ships_json=? WHERE id=?", [json_encode($ships), $fleetId]);
+    };
+
+    if (!empty($defShipsAgg)) {
+        $ownLosses = array_filter($perDef[0]['losses'] ?? [], fn($q) => $q > 0);
+        $ownShipLosses = $ownLosses;
+        $split = \DieEwigen\Core\CombatEngine::splitBlocked(
+            $ownLosses, array_map(fn($d) => $d['ships'], $defFleetMap)
+        );
+        foreach ($defFleetMap as $fleetId => $slotData) {
+            $applyFleetLoss((int)$fleetId, $slotData['ships'], $split[$fleetId] ?? [], (int)$targetId);
         }
     }
-
     foreach ($allyFleetMap as $fleetId => $allyData) {
-        $allyPid      = $allyData['player_id'];
-        $updatedShips = $allyData['ships'];
-        $changed      = false;
-        foreach ($updatedShips as $shipType => $qty) {
-            $lost = min($qty, (int)round($qty * $defLossRate));
-            if ($lost > 0) {
-                $updatedShips[$shipType] = $qty - $lost;
-                $db->execute(
-                    "UPDATE ships SET quantity = GREATEST(0, quantity-?) WHERE player_id=? AND ship_type=?",
-                    [$lost, $allyPid, $shipType]
-                );
-                $changed = true;
-            }
-        }
-        if ($changed) {
-            $db->execute("UPDATE fleets SET ships_json=? WHERE id=?", [json_encode($updatedShips), $fleetId]);
-        }
+        $gi = $allyGroupIdx[$fleetId] ?? null;
+        if ($gi === null) continue;
+        $applyFleetLoss((int)$fleetId, $allyData['ships'], $perDef[$gi]['losses'] ?? [], (int)$allyData['player_id']);
     }
 
     foreach ($towerLosses as $defType => $lost) {
@@ -590,7 +583,8 @@ function resolveCombat(\DieEwigen\Core\Database $db, array $fleets, int $targetI
             'fleet_before'      => $attackers[$i]['fleet'],
             'losses'            => $perAtt['losses']    ?? [],
             'survivors'         => $updatedFleetJson[$fleetRow['id']] ?? ($perAtt['survivors'] ?? []),
-            'blocked'           => $result['attacker']['blocked'] ?? [],
+            'blocked'           => $result['attacker']['blocked'] ?? [],   // Gesamt (ältere Berichte)
+            'blocked_own'       => $perAtt['blocked'] ?? [],
             'aw'                => (float)($perAtt['aw']       ?? 0),
             'total_hp'          => (float)($perAtt['total_hp'] ?? 0),
             'loss_rate'         => $attLossRate,
@@ -611,13 +605,18 @@ function resolveCombat(\DieEwigen\Core\Database $db, array $fleets, int $targetI
             'player_name'  => $defPlayer['player_name'],
             'race'         => $defRace,
             'coord'        => $defCoord ? $defCoord['s'].':'.$defCoord['n'] : '?:?',
-            'groups'       => array_map(fn($g) => [
+            'groups'       => array_map(fn($g, $gi) => [
                 'race'         => $g['race'],
                 'player_id'    => $g['player_id'] ?? $targetId,
                 'player_name'  => $g['player_name'] ?? $defPlayer['player_name'],
                 'coord'        => $g['coord'] ?? null,
                 'fleet_before' => $g['fleet'],
-            ], $defGroups),
+                'losses'       => $perDef[$gi]['losses']    ?? [],
+                'survivors'    => $perDef[$gi]['survivors'] ?? [],
+                'blocked'      => $perDef[$gi]['blocked']   ?? [],
+                'aw'           => (float)($perDef[$gi]['aw']       ?? 0),
+                'total_hp'     => (float)($perDef[$gi]['total_hp'] ?? 0),
+            ], $defGroups, array_keys($defGroups)),
             'fleet_before'  => $result['defender']['fleet_before'],
             'tower_before'  => $result['defender']['towers_before'] ?? $defTowers,
             'losses'        => $defLosses,
@@ -629,6 +628,8 @@ function resolveCombat(\DieEwigen\Core\Database $db, array $fleets, int $targetI
             'total_hp'      => $result['defender']['total_hp']       ?? 0,
             'loss_rate'     => $result['defender']['loss_rate']      ?? 0,
             'shield_bonus'  => $result['defender']['shield_bonus']   ?? 0,
+            'hp_loss_rate'  => $result['defender']['hp_loss_rate']   ?? 0,
+            'tower_aw'      => $result['defender']['tower_aw']       ?? 0,
             'recycled'      => $recycled,
         ],
         'collectors_stolen' => array_sum($stolenByIdx),

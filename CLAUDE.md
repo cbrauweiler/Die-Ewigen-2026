@@ -68,16 +68,17 @@
 
 ---
 
-## Kampf-Engine (`src/Core/CombatEngine.php`)
-- **Einrunden simultaner Einschlag** (kein Mehrrunden-Kampf)
-- Outcome: wer mehr % verliert, verliert. Gleichstand → Verteidiger gewinnt
-- **race_stats**: `buildRaceTT($techtree, $race)` erstellt rassenspezifischen TT
-- **Wirkungsgrad**: umatrix/smatrix aus Server-Config (`wg_uanz`, `wg_kreuzer`, `wg_schlacht`, `wg_traeger`, `wg_sm_kreuzer`, `wg_sm_schlacht`, `wg_sm_traeger`)
-- **Blocking**: `defense`-Wert = Lähmkraft; `block_targets` aus DB oder `BLOCK_TARGETS_DEFAULT`
-- **Targeting**: `targets` aus DB oder `TARGETS_DEFAULT` (kampfmatrix)
-- **Verluste**: `damageToLossesWeighted()` mit rassengewichtetem HP-Pool
-- **Recyclotron**: Rate aus `cfg_recyclotron_rate` (%)
-- **Planetarschild**: `planetarschild` + `planetare_schilderweiterung` Gebäude
+## Kampf-Engine (`src/Core/CombatEngine.php`) – nach dem Original (Stand: 05.12.2026)
+- **Nachbau von de_2.0 `tickler/kt_systemkampf.php`**, geprüft durch `php tests/combat_original_test.php [n]` (unabhängiger Original-Nachbau mit Original-Tabellen gegen Engine + `install/techtree_seed.sql`; ±1 Stück Fließkomma-Toleranz). **Nach jeder Änderung an Engine oder Kampfwerten laufen lassen.**
+- Ablauf: Pools je Klasse (HP, AW = Stück × Wirkungsgrad × attack × Bonus, EMP analog) → **EMP-Phase** lähmt gegnerischen *Angriffswert* entlang `emp_targets` → **Feuerphase** zerstört HP entlang `targets` (beide Seiten mit den Werten nach der EMP-Phase) → Verluste je Gruppe = ⌊Stück × zerstörter HP-Anteil⌋ → **Sieger** nach HP-Verlustanteil (Verteidiger inkl. Türme), Gleichstand = Angreifer.
+- Klassenreihenfolge (`SHIP_CLASSES` + `TOWER_CLASSES`) = Original-Index 0–14: jaeger, jagdboot, zerstoerer, kreuzer, schlachtschiff, bomber, transmitterschiff, traeger, frachter, titan, jaegergarnison, raketenturm, laserturm, autokanonenturm, plasmaturm.
+- **Stats-Felder** (`techtree_items.stats`, je Rasse in `race_stats`): `hp`, `attack`, `emp` (Lähmkraft, früher `defense`), Kommazahlen erlaubt. Ziellisten nur in den Basis-Stats: `targets` / `emp_targets` = `[{key, eff}]`, `eff` = kumulierte Effektivität der Original-Malus-Kette (Anteil der Rest-Kraft, der beim Ziel ankommt). Alte `block_targets` `[{target, efficiency%}]` liest die Engine noch.
+- **Wirkungsgrad**: nur Jagdboote (über `wg_uanz` = 500 brauchen sie `support_carries` von Kreuzer/Träger, max. 90 %, + Schlachtschiff; min. 50 %) sowie Kreuzer → Schlachtschiffe (`support_needs` Jäger, min. 20 %). Träger brauchen keine Jäger. Werte je Rasse im Techtree, Fallback `SUPPORT_DEFAULT` (Original-umatrix/smatrix).
+- **Türme** haben Rassenwerte des Ziels, schießen und lähmen (Plasmaturm) mit. Planetarer Schild (`planetarer_schild`): −`planetary_shield_pct` % Turmverluste (10). Planetare Schilderweiterung: −`planetary_shield_ext_pct` % EMP-Wirkung des Angreifers (5). `defense_bonus` (Default 0) = optionaler HP-Bonus für Verteidiger, nicht im Original.
+- Kommandantenbonus wie Original `getfleetlevel`: 0,4 % ohne Erfahrung (Erfahrung noch nicht implementiert).
+- Rückgabe: `per_attacker[i]` / `per_defender[g]` mit echten `losses`/`survivors`/`blocked` je Gruppe; `kt.php` zieht genau diese ab (Zielgruppe per `splitBlocked` auf die Flotten verteilt). `loss_rate` = % verlorene HP.
+- Frachter (`frachter`) und Titan (`titan`) existieren mit Original-Werten, sind aber deaktiviert (Techtree → aktivieren).
+- Migration `2026-12-05_combat_original.sql` (portal) setzt alle Werte per `JSON_MERGE_PATCH` (andere Felder wie speed/capacity bleiben), legt Frachter/Titan an, setzt `defense_bonus` = 0 und löscht alte `wg_kreuzer`/`wg_sm_*`.
 
 ---
 
@@ -124,33 +125,23 @@
 | Key | Default | Beschreibung |
 |-----|---------|--------------|
 | `wg_uanz` | 500 | Freigrenze Kleinschiffe (ab hier zählt Support pro Großschiff) |
-| `defense_bonus` | 20 | HP-Bonus Verteidiger (%) |
+| `defense_bonus` | 0 | HP-Bonus Verteidiger (%), nicht im Original |
+| `planetary_shield_pct` | 10 | Planetarer Schild: −% Turmverluste |
+| `planetary_shield_ext_pct` | 5 | Schilderweiterung: −% EMP-Wirkung des Angreifers |
 | `collector_steal_pct` | 15 | Max. % Kollektoren stehlbar |
 | `recyclotron_rate` | – | % der vernichteten FP als Ressourcen |
 | `victory_erhabener_pts` | – | Mindestpunkte für Erhabenen-Titel |
 | `victory_erhabener_kts` | – | Haltezeit in WT |
 
 ### Träger/Support pro Schiff (rassenspezifisch im Techtree)
-Statt globaler `wg_kreuzer`/`wg_schlacht`/`wg_traeger` und `wg_sm_*` Configs stehen
-die Support-Werte jetzt pro Schiff in `techtree_items.stats` und überschreibbar in
-`race_stats[race]`:
-
 | Feld | Bedeutung |
 |---|---|
-| `capacity` | Hangar-Slots die dieses Schiff bietet (Jäger-Transport, Speed-Logik) |
-| `capacity_needed` | Hangar-Slots die dieses Schiff selbst beansprucht |
-| `support_carries` | Kleinschiffe die dieses Großschiff im **Kampf** supportet (Wirkungsgrad) |
-| `support_needs` | Jäger die dieses Großschiff selbst zum vollen Kampfen braucht |
+| `capacity` | Hangar-Plätze, die dieses Schiff bietet (Jäger-Transport, Speed-Logik) |
+| `capacity_needed` | Hangar-Plätze, die dieses Schiff selbst beansprucht |
+| `support_carries` | Jagdboote über der Freigrenze, die dieses Großkampfschiff im Kampf voll kampffähig hält |
+| `support_needs` | Jäger, die Kreuzer/Schlachtschiff für vollen Wirkungsgrad brauchen |
 
-CombatEngine-Fallback-Reihenfolge pro Wert:
-1. `race_stats[race][feld]`
-2. `stats[feld]` (Basis)
-3. alter `serverCfg.wg_*` (Backward-Compat)
-4. Hard-Default (`UMATRIX_DEFAULT` / `SMATRIX_DEFAULT` const)
-
-Damit laufen bestehende Server ohne DB-Migration weiter. Neue Werte werden im
-Techtree-Editor pro Schiff und Rasse gepflegt; die alten Server-Settings-Felder
-(`wg_kreuzer`/`wg_sm_*`) sind im Admin nicht mehr sichtbar.
+Im Techtree-Editor unter „Wirkungsgrad“ (Jagdboot-Support / Jäger-Bedarf). Die alten Server-Settings `wg_kreuzer`/`wg_sm_*` gibt es nicht mehr.
 
 ---
 
@@ -310,9 +301,9 @@ Backups zur Referenz: `install/Backup-PortalDB_*.sql`, `install/Backup-ServerDB_
 - **Nachrichten**: Gibt es in der gewählten Kategorie Ungelesenes, zeigt der erste Aufruf nur die neuen (`is_read = 0`), Link „Alle Nachrichten anzeigen“ = `?all=1`.
 - **`src/Core/RaceVisibility.php`**: EINZIGE Regel, wer die Rasse anderer sieht – selbst, gleiche Allianz, gleicher Sektor außer Sektor 1, sonst nur per Sondenbericht. Genutzt in sector.php und sector_status.php (eingehend + ausgehend). Neue Anzeigen fremder Rassen bitte darüber.
 
-## Kampf: Blockade (Stand: 02.12.2026)
-- `CombatEngine::calcBlocked` bekommt die bisher geblockten Mengen (`alreadyBlocked`): ein Schiff wird über alle Blocker-Typen und Gruppen hinweg höchstens einmal geblockt. Türme blocken nur einmal (mit der ersten Verteidiger-Gruppe bzw. allein, wenn keine Schiffe da sind).
-- Im Schadensdurchgang bekommt jede Gruppe nur ihren Anteil der Blockade (`CombatEngine::splitBlocked`, Größter-Rest nach Stückzahl). Der Kampfbericht verteilt mit derselben Funktion (auch alte Berichte). Im Bericht-JSON trägt jeder Angreifer-Eintrag die GESAMT-Blockade – nur einmal lesen.
+## Kampf: Blockade im Bericht (Stand: 05.12.2026)
+- Blockade ist seit 1.5 Teil der EMP-Phase (siehe Kampf-Engine): ein Pool je Klasse, kann also nie mehr als eingesetzt lähmen.
+- Bericht-JSON: Angreifer-Einträge tragen `blocked` (GESAMT, für alte Renderer – nur einmal lesen) und `blocked_own` (je Flotte); Verteidiger-`groups[]` tragen `losses`/`survivors`/`blocked`/`aw`/`total_hp` je Gruppe. Der Renderer nutzt diese Felder, alte Berichte verteilt er weiter per `CombatEngine::splitBlocked` bzw. Gesamtquote. Türme erscheinen im Rassenabschnitt des Ziels.
 
 ## Materiewandler / Energieverteilung (Stand: 03.12.2026)
 - **`src/Core/Converters.php`** ist die EINZIGE Stelle für die Regeln: ohne Wandler 100% M; genau ein Wandler = fest 100% (UI gesperrt); ab zwei frei verteilbar, nicht gebaute fest 0%, Summe 100%. Eine Zeile je Ressource (4 Zeilen), Duplikate werden zusammengeführt (höchster Anteil gewinnt).

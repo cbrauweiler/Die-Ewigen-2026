@@ -170,6 +170,11 @@ class BattleReportRenderer
             if (!isset($attRaceFleet[$r])) {
                 $attRaceFleet[$r] = ['fleet'=>[],'losses'=>[],'surv'=>[],'blk'=>[],'aw'=>0.0,'hp'=>0.0,'lr'=>0.0];
             }
+            if (isset($ag['blocked_own'])) {
+                foreach ($fleet as $k => $q) {
+                    $attRaceFleet[$r]['blkOwn'][$k] = ($attRaceFleet[$r]['blkOwn'][$k] ?? 0) + (int)($ag['blocked_own'][$k] ?? 0);
+                }
+            }
             foreach ($fleet as $k => $q) {
                 $attRaceFleet[$r]['fleet'][$k]  = ($attRaceFleet[$r]['fleet'][$k]  ?? 0) + $q;
                 $attRaceFleet[$r]['losses'][$k] = ($attRaceFleet[$r]['losses'][$k] ?? 0) + (int)($ag['losses'][$k]    ?? 0);
@@ -192,8 +197,17 @@ class BattleReportRenderer
             if (!isset($defRaceFleet[$r])) {
                 $defRaceFleet[$r] = ['fleet'=>[],'losses'=>[],'surv'=>[],'blk'=>[],'aw'=>0,'hp'=>0,'lr'=>0];
             }
+            if (isset($grp['aw'], $grp['total_hp'])) {
+                $defRaceFleet[$r]['awOwn'] = ($defRaceFleet[$r]['awOwn'] ?? 0) + (float)$grp['aw'];
+                $defRaceFleet[$r]['hpOwn'] = ($defRaceFleet[$r]['hpOwn'] ?? 0) + (float)$grp['total_hp'];
+            }
+            // Neue Berichte tragen die Verluste je Gruppe; alte nur eine Gesamtquote
+            $hasOwn = isset($grp['losses']);
             foreach ($fleet as $k => $q) {
-                $lost = min($q, (int)round($q * $defLossRate));
+                $lost = $hasOwn ? min($q, (int)($grp['losses'][$k] ?? 0)) : min($q, (int)round($q * $defLossRate));
+                if (isset($grp['blocked'])) {
+                    $defRaceFleet[$r]['blkOwn'][$k] = ($defRaceFleet[$r]['blkOwn'][$k] ?? 0) + (int)($grp['blocked'][$k] ?? 0);
+                }
                 $defRaceFleet[$r]['fleet'][$k] = ($defRaceFleet[$r]['fleet'][$k] ?? 0) + $q;
                 $defRaceFleet[$r]['losses'][$k]= ($defRaceFleet[$r]['losses'][$k]?? 0) + $lost;
                 $defRaceFleet[$r]['surv'][$k]  = ($defRaceFleet[$r]['surv'][$k]  ?? 0) + ($q - $lost);
@@ -218,6 +232,34 @@ class BattleReportRenderer
         foreach (self::splitBlocked($def['blocked'] ?? [], array_map(fn($e) => $e['fleet'], $defRaceFleet)) as $r => $blk) {
             $defRaceFleet[$r]['blk'] = $blk;
         }
+        foreach ($attRaceFleet as $r => &$e) {
+            if (isset($e['blkOwn'])) $e['blk'] = $e['blkOwn'];
+        }
+        unset($e);
+        // Neue Berichte: Blockade, AP und HP direkt je Gruppe (genauer als die Verteilung)
+        foreach ($defRaceFleet as $r => &$e) {
+            if (isset($e['blkOwn'])) $e['blk'] = $e['blkOwn'];
+            if (isset($e['awOwn']))  { $e['aw'] = $e['awOwn']; $e['hp'] = $e['hpOwn']; }
+        }
+        unset($e);
+
+        // Verteidigungsanlagen des Ziels (seit 1.5 im Kampf aktiv) in dessen Rassenabschnitt
+        $towerBefore = array_filter($def['tower_before'] ?? [], fn($q) => (int)$q > 0);
+        if ($towerBefore) {
+            $tr = $def['race'] ?? ($defGroups[0]['race'] ?? 'eternal');
+            $defRaceFleet[$tr] ??= ['fleet'=>[],'losses'=>[],'surv'=>[],'blk'=>[],'aw'=>0,'hp'=>0,'lr'=>(float)($def['loss_rate'] ?? 0)];
+            foreach ($towerBefore as $k => $q) {
+                $lost = (int)($def['tower_losses'][$k] ?? 0);
+                $defRaceFleet[$tr]['fleet'][$k]  = (int)$q;
+                $defRaceFleet[$tr]['losses'][$k] = $lost;
+                $defRaceFleet[$tr]['surv'][$k]   = (int)($def['tower_survived'][$k] ?? ($q - $lost));
+                $defRaceFleet[$tr]['blk'][$k]    = (int)($def['blocked'][$k] ?? 0);
+            }
+            $defRaceFleet[$tr]['aw'] += (float)($def['tower_aw'] ?? 0);
+        }
+        $towerKeys = array_keys(array_filter($snap, fn($d) => ($d['category'] ?? '') === 'defenses'));
+        $rowKeys = fn(array $fleet) => array_merge($shipKeys,
+            array_values(array_filter($towerKeys, fn($k) => (int)($fleet[$k] ?? 0) > 0)));
 
         // Fallback für alte Berichte ohne Stats im Snapshot: Gesamtwerte gleichmäßig verteilen
         if (!$snapHasStats) {
@@ -242,7 +284,7 @@ class BattleReportRenderer
             $ad = $attRaceFleet[$race] ?? null;
             if ($ad && !empty($ad['fleet'])) {
                 $b .= self::renderSide($race, $ad['fleet'], $ad['losses'], $ad['surv'], $ad['blk'],
-                    $ad['aw'], $ad['hp'], $ad['lr'], $shipKeys, $snap, 'right:1px solid #1e2d50;');
+                    $ad['aw'], $ad['hp'], $ad['lr'], $rowKeys($ad['fleet']), $snap, 'right:1px solid #1e2d50;');
             } else {
                 $b .= "<div class='br-side' style='border-right:1px solid #1e2d50;opacity:0.2;padding:10px;font-size:0.8em;color:#7a8aaa;'>—</div>";
             }
@@ -251,7 +293,7 @@ class BattleReportRenderer
             $dd = $defRaceFleet[$race] ?? null;
             if ($dd && !empty($dd['fleet'])) {
                 $b .= self::renderSide($race, $dd['fleet'], $dd['losses'], $dd['surv'], $dd['blk'],
-                    $dd['aw'], $dd['hp'], $dd['lr'], $shipKeys, $snap, '');
+                    $dd['aw'], $dd['hp'], $dd['lr'], $rowKeys($dd['fleet']), $snap, '');
             } else {
                 $b .= "<div class='br-side' style='opacity:0.2;padding:10px;font-size:0.8em;color:#7a8aaa;'>—</div>";
             }
@@ -294,7 +336,7 @@ class BattleReportRenderer
             . "</span></div>";
 
         $h .= "<table class='br-tbl'><thead><tr>"
-            . "<th>Schiff</th><th>Einges.</th><th>Geblockt</th><th>Überlebt</th>"
+            . "<th>Einheit</th><th>Einges.</th><th>Geblockt</th><th>Überlebt</th>"
             . "</tr></thead><tbody>";
 
         $totIn = $totBlk = $totSurv = 0;

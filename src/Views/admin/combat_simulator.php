@@ -49,33 +49,6 @@ function raceName(array $def, string $race): string {
     return $def['race_names'][$race] ?? $def['name'];
 }
 
-function raceS(array $def, string $race): array {
-    $rs = $def['race_stats'][$race] ?? [];
-    $s  = $def['stats'] ?? [];
-    return [
-        'hp'           => (int)($rs['hp']      ?? $s['hp']      ?? 0),
-        'attack'       => (int)($rs['attack']  ?? $s['attack']  ?? 0),
-        'defense'      => (int)($rs['defense'] ?? $s['defense'] ?? 0),
-        'speed'        => (int)($rs['speed']   ?? $s['speed']   ?? 0),
-        'score'        => (int)($rs['score']   ?? $def['score'] ?? 0),
-        'block_targets'=> $s['block_targets'] ?? [],
-        'targets'      => $s['targets']       ?? [],
-    ];
-}
-
-function buildTT(array $techtree, string $race): array {
-    $out = [];
-    foreach ($techtree as $key => $def) {
-        $rs = raceS($def, $race);
-        // block_targets und targets kommen IMMER aus basis-stats, nie aus race_stats
-        $merged = array_merge($def['stats']??[], $rs);
-        $merged['block_targets'] = ($def['stats']['block_targets'] ?? []) ?: [];
-        $merged['targets']       = ($def['stats']['targets']       ?? []) ?: [];
-        $out[$key] = ['stats' => $merged, 'costs'=>[], 'score'=>$rs['score']];
-    }
-    return $out;
-}
-
 $result = null; $postData = [];
 
 if ($_SERVER['REQUEST_METHOD']==='POST' && $slug) {
@@ -86,6 +59,9 @@ if ($_SERVER['REQUEST_METHOD']==='POST' && $slug) {
     $cfg = $defaults;
     foreach ($cfgRows as $r) $cfg[$r['config_key']] = $r['config_value'];
     $targetCollectors = max(0, (int)($_POST['target_collectors'] ?? 0));
+    $simBuildings = [];
+    if (!empty($_POST['ps']))    $simBuildings[] = ['building_type' => 'planetarer_schild', 'level' => 1];
+    if (!empty($_POST['psext'])) $simBuildings[] = ['building_type' => 'planetare_schilderweiterung', 'level' => 1];
 
     $attackerGroups = json_decode($_POST['attackers_json'] ?? '[]', true) ?: [];
     $defenderGroups = json_decode($_POST['defenders_json'] ?? '[]', true) ?: [];
@@ -129,7 +105,7 @@ if ($_SERVER['REQUEST_METHOD']==='POST' && $slug) {
             'towers'        => $defTowers,
             'player'        => ['id'=>0, 'race' => ($defRaceBreakdown[0]['race'] ?? 'eternal')],
             'commander_def' => $defCmdMax,
-            'buildings'     => [],
+            'buildings'     => $simBuildings,
             'groups'        => $defRaceBreakdown, // für rassenspezifische Verlustberechnung
         ];
         $raw = \DieEwigen\Core\CombatEngine::resolve($attackers, $defArr, $cfg, $techtree);
@@ -151,14 +127,10 @@ if ($_SERVER['REQUEST_METHOD']==='POST' && $slug) {
                          'fp_pct'=>$fpT>0?round($fpL/$fpT*100,1):0];
         }
 
-        $dlr = ($raw['defender']['loss_rate']??0)/100;
         $defRes = [];
-        foreach ($defRaceBreakdown as $grp) {
-            $losses=[]; $survived=[];
-            foreach ($grp['fleet'] as $ship=>$qty) {
-                $l=$losses[$ship]=min($qty,(int)round($qty*$dlr));
-                $survived[$ship]=$qty-$l;
-            }
+        foreach ($defRaceBreakdown as $gi => $grp) {
+            $losses   = $raw['per_defender'][$gi]['losses']    ?? [];
+            $survived = $raw['per_defender'][$gi]['survivors'] ?? [];
             $fpT=$fpSum($grp['fleet']); $fpL=$fpSum($losses);
             $defRes[] = ['race'=>$grp['race'],'label'=>$grp['label'],'fleet'=>$grp['fleet'],
                          'losses'=>$losses,'survived'=>$survived,
@@ -166,12 +138,8 @@ if ($_SERVER['REQUEST_METHOD']==='POST' && $slug) {
                          'fp_pct'=>$fpT>0?round($fpL/$fpT*100,1):0];
         }
 
-        $tlr = ($raw['defender']['tower_loss_rate']??0)/100;
-        $tLoss=[]; $tSurv=[];
-        foreach ($defTowers as $k=>$qty) {
-            $l=$tLoss[$k]=min($qty,(int)round($qty*$tlr));
-            $tSurv[$k]=$qty-$l;
-        }
+        $tLoss = $raw['defender']['tower_losses']    ?? [];
+        $tSurv = $raw['defender']['tower_survivors'] ?? [];
 
         // Transmitter-Kollektor-Steal berechnen
         $transmitterSteal = null;
@@ -284,6 +252,13 @@ if ($_SERVER['REQUEST_METHOD']==='POST' && $slug) {
             <span style="color:var(--text-dim);text-align:right;"><?=$def['stats']['hp']??0?></span>
         </div>
         <?php endforeach; ?>
+        <div style="font-size:.7rem;color:var(--text-muted);margin-top:.3rem;">Turmwerte gelten für die Rasse der ersten Verteidiger-Gruppe (Ziel); angezeigt sind die Basiswerte.</div>
+        <label style="display:flex;gap:.4rem;align-items:center;font-size:.78rem;margin-top:.5rem;">
+            <input type="checkbox" name="ps" value="1" <?= !empty($_POST['ps']) ? 'checked' : '' ?>> Planetarer Schild (−<?= (int)(($cfg ?? [])['planetary_shield_pct'] ?? 10) ?> % Turmverluste)
+        </label>
+        <label style="display:flex;gap:.4rem;align-items:center;font-size:.78rem;">
+            <input type="checkbox" name="psext" value="1" <?= !empty($_POST['psext']) ? 'checked' : '' ?>> Planetare Schilderweiterung (−<?= (int)(($cfg ?? [])['planetary_shield_ext_pct'] ?? 5) ?> % gegnerische EMP-Wirkung)
+        </label>
     </div>
 </div>
 </div>
@@ -310,7 +285,7 @@ if ($_SERVER['REQUEST_METHOD']==='POST' && $slug) {
 <div style="display:grid;grid-template-columns:1fr 1fr;gap:.5rem;">
 <?php foreach([
     ['Angriffsstärke',number_format($raw['attacker']['aw']),'var(--red)'],
-    ['Lähmkraft',number_format($raw['attacker']['bw']),'var(--accent)'],
+    ['EMP (Lähmkraft)',number_format($raw['attacker']['bw']),'var(--accent)'],
     ['Lebenspunkte',number_format($raw['attacker']['total_hp']),'var(--text)'],
     ['Verlustrate',$raw['attacker']['loss_rate'].'%','var(--red)'],
 ] as [$l,$v,$c]): ?>
@@ -326,7 +301,7 @@ if ($_SERVER['REQUEST_METHOD']==='POST' && $slug) {
 <div style="display:grid;grid-template-columns:1fr 1fr;gap:.5rem;">
 <?php foreach([
     ['Angriffsstärke',number_format($raw['defender']['aw']+$raw['defender']['tower_aw']),'var(--neon-green)'],
-    ['Lähmkraft',number_format($raw['defender']['bw']),'var(--accent)'],
+    ['EMP (Lähmkraft)',number_format($raw['defender']['bw']),'var(--accent)'],
     ['Lebenspunkte',number_format($raw['defender']['total_hp']),'var(--text)'],
     ['Verlustrate',$raw['defender']['loss_rate'].'%'.($raw['defender']['tower_loss_rate']>0?' / T:'.$raw['defender']['tower_loss_rate'].'%':''),'var(--red)'],
 ] as [$l,$v,$c]): ?>
@@ -405,7 +380,7 @@ if ($_SERVER['REQUEST_METHOD']==='POST' && $slug) {
 <?php if(!empty($result['tower_fleet'])):?>
 <div class="rg" style="margin-top:.5rem;">
     <div class="rg-h"><span style="color:var(--text-muted);">🏰 Verteidigungsanlagen</span>
-        <span style="margin-left:auto;font-size:.72rem;color:var(--text-muted);">Verlustrate: <?=$raw['defender']['tower_loss_rate']?>%<?=$raw['defender']['shield_bonus']>0?' · Schild:'.$raw['defender']['shield_bonus'].'%':''?></span>
+        <span style="margin-left:auto;font-size:.72rem;color:var(--text-muted);">Verlustrate: <?=$raw['defender']['tower_loss_rate']?>%<?=$raw['defender']['shield_bonus']>0?' · Planetarer Schild: −'.$raw['defender']['shield_bonus'].' % Turmverluste':''?></span>
     </div>
     <table class="rt"><thead><tr><th>Turm</th><th>Eingesetzt</th><th class="cl">Zerstört</th><th class="cs">Überlebt</th></tr></thead>
     <tbody>
@@ -510,7 +485,7 @@ function makeGroup(side,race='eternal',fleet={},cmd=0,label=''){
     const id='g'+(Date.now()+Math.random()).toString(36);
     const opts=RACE_ORDER.map(r=>`<option value="${r}"${r===race?' selected':''}>${RACES[r].label}</option>`).join('');
     const rows=SHIPS.map(s=>{
-        const ap=gs(s,race,'attack'),hp=gs(s,race,'hp'),bk=gs(s,race,'defense'),q=fleet[s.key]??0;
+        const ap=gs(s,race,'attack'),hp=gs(s,race,'hp'),bk=gs(s,race,'emp')||gs(s,race,'defense'),q=fleet[s.key]??0;
         const nm=getRaceName(s,race);
         return `<div class="fleet-ship-row">
             <span data-name="${s.key}">${nm}</span>
@@ -553,7 +528,7 @@ function chRace(id,race){
         const nameEl=row.querySelector(`[data-name="${s.key}"]`); if(nameEl) nameEl.textContent=getRaceName(s,race);
         row.querySelector('[data-stat="ap"]').textContent=gs(s,race,'attack');
         row.querySelector('[data-stat="hp"]').textContent=gs(s,race,'hp');
-        const bkEl=row.querySelector('[data-stat="bk"]'); if(bkEl) bkEl.textContent=gs(s,race,'defense');
+        const bkEl=row.querySelector('[data-stat="bk"]'); if(bkEl) bkEl.textContent=gs(s,race,'emp')||gs(s,race,'defense');
     });
 }
 

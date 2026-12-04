@@ -69,17 +69,10 @@ return [
     // Kampf – Schiffe haben HP, Überlebende kehren zurück
     // -------------------------------------------------------------------------
 
-    // Wirkungsgrad – Trägersupport für Kleinschiffe (umatrix aus Original)
-    // 1 Kreuzer/Schlachtschiff/Träger supportet X Jäger/Jagdboote/Bomber
-    'wg_uanz'                   => 500,    // Freigrenze: bis hier kein Support nötig
-    'wg_kreuzer'                => 10,     // 1 Kreuzer  supportet 10 Jäger
-    'wg_schlacht'               => 20,     // 1 Schlachter supportet 20 Jäger
-    'wg_traeger'                => 30,     // 1 Träger   supportet 30 Jäger
-
-    // Wirkungsgrad – Jäger-Bedarf großer Schiffe (smatrix aus Original)
-    'wg_sm_kreuzer'             => 5,      // 1 Kreuzer  braucht 8  Jäger
-    'wg_sm_schlacht'            => 10,     // 1 Schlachter braucht 18 Jäger
-    'wg_sm_traeger'             => 15,      // 1 Träger   braucht 8  Jäger
+    // Wirkungsgrad (Original): bis zu dieser Zahl Jagdboote ist kein Support nötig.
+    // Support-Werte je Großkampfschiff und Rasse stehen im Techtree
+    // (support_carries = Jagdboote je Schiff, support_needs = Jäger je Kreuzer/Schlachtschiff).
+    'wg_uanz'                   => 500,
 
     // -------------------------------------------------------------------------
     // Grundertrag pro WT (unabhängig von Gebäuden)
@@ -99,7 +92,9 @@ return [
     'trade_bonus_gilde_eternium'   => 75,
 
     // Kampf
-    'defense_bonus'        => 10,   // % HP-Bonus für Verteidiger
+    'defense_bonus'        => 0,    // % HP-Bonus für Verteidiger (gibt es im Original nicht)
+    'planetary_shield_pct'     => 10,   // Planetarer Schild: −% Turmverluste (Original 10)
+    'planetary_shield_ext_pct' => 5,    // Planetare Schilderweiterung: −% EMP-Wirkung des Angreifers (Original 5)
     'collector_steal_pct'  => 15,   // Max % der Kollektoren die gestohlen werden
     'recyclotron_rate'     => 30,   // Recyclotron: % der eigenen Verluste (Baukosten, ohne Tronic), die das angegriffene Ziel zurückerhält
 
