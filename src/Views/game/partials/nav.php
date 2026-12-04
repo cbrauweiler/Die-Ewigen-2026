@@ -98,6 +98,7 @@ $navItems += [
             <span class="gnl-icon">⏻</span>
             <span class="gnl-label">Logout</span>
         </a>
+        <div class="gnl-version" title="Spielversion">v<?= htmlspecialchars(\DieEwigen\Core\Updater::currentVersion()) ?></div>
     </nav>
 </aside>
 

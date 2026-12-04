@@ -109,23 +109,51 @@ $backUrl = url('/game/'.$slug.'/intel' . (!empty($targetCoord) ? '?target='.urle
 
 <?php elseif ($type === 'fleet'): ?>
     <div class="card-title">Flottenaufstellung</div>
-    <?php $slotNames = [0=>'Heimatflotte',1=>'Flotte 1',2=>'Flotte 2',3=>'Flotte 3']; ?>
+    <?php
+    $slotNames   = [0=>'Heimatflotte',1=>'Flotte 1',2=>'Flotte 2',3=>'Flotte 3'];
+    $statusNames = ['home'=>'daheim','outbound'=>'unterwegs','defending'=>'verteidigt','returning'=>'Rückflug'];
+    // Reihenfolge = Schiffsklassen wie im Techtree (Jäger zuerst). Neutrale Klassennamen,
+    // damit der Bericht die Rasse nicht verrät (RaceVisibility).
+    $classNames  = ['jaeger'=>'Jäger','jagdboot'=>'Jagdboot','zerstoerer'=>'Zerstörer','kreuzer'=>'Kreuzer',
+                    'schlachtschiff'=>'Schlachtschiff','bomber'=>'Bomber','transmitterschiff'=>'Transmitter','traeger'=>'Träger'];
+    $order = array_keys((new \DieEwigen\Models\Techtree('eternal'))->all('ships'));
+    foreach (array_keys($classNames) as $k) if (!in_array($k, $order, true)) $order[] = $k;
+    $sortShips = function (array $ships) use ($order): array {
+        $out = [];
+        foreach ($order as $k) if ((int)($ships[$k] ?? 0) > 0) $out[$k] = (int)$ships[$k];
+        foreach ($ships as $k => $q) if ((int)$q > 0 && !isset($out[$k])) $out[$k] = (int)$q;
+        return $out;
+    };
+    $fleetTotals = [];
+    ?>
     <?php foreach ($data['fleets'] ?? [] as $fleet): ?>
     <div style="margin-bottom:0.75rem; padding:0.6rem; background:var(--bg-mid); border-radius:var(--radius);">
         <div style="font-size:0.78rem; color:var(--text-dim); margin-bottom:0.3rem;">
             <?= $slotNames[$fleet['slot_number']] ?? 'Flotte' ?>
-            <span style="color:var(--text-muted); margin-left:0.5rem;"><?= $fleet['status'] ?></span>
+            <span style="color:var(--text-muted); margin-left:0.5rem;"><?= htmlspecialchars($statusNames[$fleet['status']] ?? $fleet['status']) ?></span>
         </div>
-        <?php $ships = json_decode($fleet['ships_json']??'{}', true); ?>
-        <?php if (array_sum($ships) > 0): ?>
+        <?php $ships = $sortShips(json_decode($fleet['ships_json'] ?? '{}', true) ?: []); ?>
+        <?php if ($ships): ?>
         <div style="display:flex; flex-wrap:wrap; gap:0.25rem;">
-            <?php foreach ($ships as $type => $qty): if ($qty < 1) continue; ?>
-            <span class="ov-ship-chip"><?= htmlspecialchars($type) ?>: <?= $qty ?></span>
+            <?php foreach ($ships as $shipKey => $qty): $fleetTotals[$shipKey] = ($fleetTotals[$shipKey] ?? 0) + $qty; ?>
+            <span class="ov-ship-chip"><?= htmlspecialchars($classNames[$shipKey] ?? $shipKey) ?>: <?= number_format($qty) ?></span>
             <?php endforeach; ?>
         </div>
         <?php else: ?><span class="text-muted text-sm">Leer</span><?php endif; ?>
     </div>
     <?php endforeach; ?>
+    <?php $fleetTotals = $sortShips($fleetTotals); if ($fleetTotals): ?>
+    <div style="padding:0.6rem; border:1px solid rgba(var(--accent-rgb),0.35); border-radius:var(--radius);">
+        <div style="font-size:0.78rem; color:var(--accent); font-weight:600; margin-bottom:0.3rem;">
+            Summe aller Flotten <span style="color:var(--text-muted); font-weight:400; margin-left:0.5rem;"><?= number_format(array_sum($fleetTotals)) ?> Schiffe</span>
+        </div>
+        <div style="display:flex; flex-wrap:wrap; gap:0.25rem;">
+            <?php foreach ($fleetTotals as $shipKey => $qty): ?>
+            <span class="ov-ship-chip" style="font-weight:600;"><?= htmlspecialchars($classNames[$shipKey] ?? $shipKey) ?>: <?= number_format($qty) ?></span>
+            <?php endforeach; ?>
+        </div>
+    </div>
+    <?php endif; ?>
 
 <?php elseif ($type === 'alliance'): ?>
     <div class="card-title">Allianz-Zugehörigkeit</div>

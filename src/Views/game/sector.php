@@ -253,7 +253,7 @@ foreach ($sectorPlayers as $sp) {
             elseif ($onVacation)  $displayName = '(' . $displayName . ')';
             ?>
             <div style="font-weight:<?= $isMe?'600':'400' ?>; color:<?= $isMe?'var(--accent)':'var(--text-primary)' ?>;">
-                <?= $displayName ?><?php if ($isOnline): ?><span style="color:var(--neon-green); font-weight:700; margin-left:0.15rem;" title="Online (aktiv in den letzten 5 Min)">*</span><?php endif; ?>
+                <?php if ($isMe): ?><?= $displayName ?><?php else: ?><a href="<?= url('/game/'.$slug.'/hyperfunk/compose?target='.$coord) ?>" class="hf-name-link" title="Hyperfunk an <?= $coord ?>"><?= $displayName ?></a><?php endif; ?><?php if ($isOnline): ?><span style="color:var(--neon-green); font-weight:700; margin-left:0.15rem;" title="Online (aktiv in den letzten 5 Min)">*</span><?php endif; ?>
                 <?php if ($isMe): ?>
                     <span style="font-size:0.65rem; color:var(--accent); margin-left:0.3rem;">◀</span>
                 <?php endif; ?>
@@ -317,7 +317,6 @@ foreach ($sectorPlayers as $sp) {
                 <a href="<?= url('/game/'.$slug.'/intel?action=probe&target='.$coord) ?>" class="action-btn action-s" title="Sonde (<?= $coord ?>)">S</a>
                 <a href="<?= url('/game/'.$slug.'/intel?action=agent&target='.$coord) ?>" class="action-btn action-a" title="Agent (<?= $coord ?>)">A</a>
                 <a href="<?= url('/game/'.$slug.'/military?target='.$coord) ?>" class="action-btn action-m" title="Militär (<?= $coord ?>)">M</a>
-                <a href="<?= url('/game/'.$slug.'/hyperfunk/compose?target='.$coord) ?>" class="action-btn" style="background:rgba(57,255,110,0.1); color:var(--neon-green); border-color:rgba(57,255,110,0.3);" title="Hyperfunk (<?= $coord ?>)">H</a>
             </div>
             <?php else: ?><span class="text-muted">—</span><?php endif; ?>
         </td>
@@ -467,6 +466,40 @@ function goToSector(val) {
 document.getElementById('sector-input')?.addEventListener('keydown', function(e){
     if(e.key==='Enter'){e.preventDefault();goToSector(this.value);}
 });
+
+// Blättern: Pfeiltasten ← / → (nicht beim Tippen in Feldern)
+(function () {
+    const cur = <?= (int)$currentNum ?>, max = <?= (int)$maxSectorNum ?>;
+    const go = d => { const n = cur + d; if (n >= 1 && n <= max) goToSector(n); };
+
+    document.addEventListener('keydown', e => {
+        if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+        const t = e.target;
+        if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+        if (e.key === 'ArrowLeft')  { e.preventDefault(); go(-1); }
+        if (e.key === 'ArrowRight') { e.preventDefault(); go(+1); }
+    });
+
+    // Wischen auf dem Smartphone – außer in horizontal scrollbaren Tabellen
+    let sx = null, sy = 0, st = 0;
+    const scrollsX = el => {
+        for (; el && el !== document.body; el = el.parentElement) {
+            if (el.scrollWidth > el.clientWidth + 2 && /(auto|scroll)/.test(getComputedStyle(el).overflowX)) return true;
+        }
+        return false;
+    };
+    document.addEventListener('touchstart', e => {
+        if (e.touches.length !== 1 || scrollsX(e.target)) { sx = null; return; }
+        sx = e.touches[0].clientX; sy = e.touches[0].clientY; st = Date.now();
+    }, { passive: true });
+    document.addEventListener('touchend', e => {
+        if (sx === null) return;
+        const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy;
+        sx = null;
+        if (Date.now() - st > 800 || Math.abs(dx) < 70 || Math.abs(dx) < Math.abs(dy) * 2) return;
+        go(dx < 0 ? +1 : -1);   // nach links wischen = nächster Sektor
+    }, { passive: true });
+})();
 </script>
 
 <?php require ROOT . '/src/Views/game/partials/layout_end.php'; ?>

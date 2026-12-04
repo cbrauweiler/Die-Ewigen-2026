@@ -23,11 +23,12 @@ $tt = new \DieEwigen\Models\Techtree($player['race']);
 $allBuildDefs    = $tt->all('buildings');
 $allResearchDefs = $tt->all('research');
 
-$builtBuildings = count($buildings);
+// Nur gebaute (level ≥ 1) Einträge zählen, die es im Techtree auch gibt
+$builtBuildings = count(array_intersect_key(array_filter($buildings, fn($l) => $l >= 1), $allBuildDefs));
 $totalBuildings = count($allBuildDefs); // alle aktiven im Techtree
 $buildPct = $totalBuildings > 0 ? min(100, round($builtBuildings / $totalBuildings * 100)) : 0;
 
-$builtResearch  = count($research);
+$builtResearch  = count(array_intersect_key(array_filter($research, fn($l) => $l >= 1), $allResearchDefs));
 $totalResearch  = count($allResearchDefs);
 $resPct = $totalResearch > 0 ? min(100, round($builtResearch / $totalResearch * 100)) : 0;
 

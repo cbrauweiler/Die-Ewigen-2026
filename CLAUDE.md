@@ -318,3 +318,12 @@ Backups zur Referenz: `install/Backup-PortalDB_*.sql`, `install/Backup-ServerDB_
 - **`src/Core/Converters.php`** ist die EINZIGE Stelle für die Regeln: ohne Wandler 100% M; genau ein Wandler = fest 100% (UI gesperrt); ab zwei frei verteilbar, nicht gebaute fest 0%, Summe 100%. Eine Zeile je Ressource (4 Zeilen), Duplikate werden zusammengeführt (höchster Anteil gewinnt).
 - `Converters::normalize()` läuft im WT (Wandler fertig + Produktion), auf der Ressourcenseite und beim Speichern (`Converters::save`) – heilt Altdaten selbst. Rundenreset leert `converters`.
 - Migration `2026-12-03_converters_unique.sql` (Duplikate löschen + UNIQUE KEY) ist optional; der Code schreibt immer per DELETE + INSERT.
+
+## Bugfix-Runde (Stand: 04.12.2026)
+- **Rückflug nach dem Kampf** (`cron/kt.php::calcReturnTime`): nutzt jetzt wie der Hinflug die rassenspezifischen Werte (`race_stats[race]` für speed/capacity/capacity_needed). Vorher nur Basis-Stats → Trägerkapazität 0 → Jäger ungetragen (Speed 9) → Rückflug immer 9/10/11.
+- **Produktion**: Gesamtzeile zeigt „Träger: benötigt / verfügbar“ (Bestand + Bauschleife + aktuelle Eingabe, `capacity`/`capacity_needed` race-merged aus dem Techtree).
+- **Übersicht Fortschritt**: zählt nur gebaute (level ≥ 1) Gebäude/Forschungen, die es im Techtree gibt.
+- **Agenten-Flottenaufstellung**: Klassen in Techtree-Reihenfolge, neutrale Klassennamen (verrät die Rasse nicht), Summe aller Flotten.
+- **Sektoransicht/-status**: kein „H“-Button mehr, Spielername ist der Hyperfunk-Link (`a.hf-name-link`). Sektoransicht blättert mit ←/→ und per Wischgeste (nicht in horizontal scrollbaren Tabellen).
+- **Kampfbericht**: keine Recyclotron-Zeile mehr (sah auch der Angreifer); nur die eigene Nachricht ans Ziel.
+- Spielversion steht am Ende der Menüleiste (`.gnl-version`).

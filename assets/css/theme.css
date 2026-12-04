@@ -222,3 +222,10 @@ input:focus, select:focus, textarea:focus {
     }
     .game-nav, .nav { background: rgba(var(--deep-rgb), 0.95); }
 }
+
+/* Spielername als Hyperfunk-Link (Sektoransicht, Sektorstatus) */
+a.hf-name-link { color: inherit; text-decoration: none; border-bottom: 1px dotted rgba(var(--accent-rgb), 0.45); }
+a.hf-name-link:hover, a.hf-name-link:focus-visible { color: var(--accent); border-bottom-style: solid; }
+
+/* Spielversion am Ende der Menüleiste */
+.gnl-version { padding: 0.6rem 1rem 0.9rem; font-size: 0.68rem; letter-spacing: 0.06em; color: var(--text-muted); opacity: 0.8; font-variant-numeric: tabular-nums; }

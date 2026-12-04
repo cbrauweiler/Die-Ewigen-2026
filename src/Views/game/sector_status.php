@@ -99,7 +99,7 @@ function ssAllyCell(string $tag, ?int $allianceId, ?string $race, ?int $myAlliId
             <td>
                 <?php if ($first): ?><span class="coord-badge"><?= $targetCoord ?></span><?php endif; ?>
             </td>
-            <td><span class="coord-badge"><?= $originCoord ?></span> <?= htmlspecialchars($f['origin_name'] ?? '?') ?></td>
+            <td><span class="coord-badge"><?= $originCoord ?></span> <a href="<?= url('/game/'.$slug.'/hyperfunk/compose?target='.$originCoord) ?>" class="hf-name-link" title="Hyperfunk an <?= $originCoord ?>"><?= htmlspecialchars($f['origin_name'] ?? '?') ?></a></td>
             <td><?= ssAllyCell($f['alliance_tag'] ?? '', isset($f['alliance_id']) ? (int)$f['alliance_id'] : null, $knownRace, $myAllianceId_ss, $diplomacyMap_ss, $raceAbbr_ss) ?></td>
             <td style="font-size:0.78rem; font-weight:700; color:<?= $knownRace ? 'var(--race-'.$knownRace.')' : 'var(--text-muted)' ?>;">
                 <?= $knownRace ? ($raceAbbr_ss[$knownRace] ?? '?') : '?' ?>
@@ -112,7 +112,6 @@ function ssAllyCell(string $tag, ?int $allianceId, ?string $race, ?int $myAlliId
                     <a href="<?= url('/game/'.$slug.'/intel?action=probe&target='.$originCoord) ?>" class="action-btn action-s" title="Sonde">S</a>
                     <a href="<?= url('/game/'.$slug.'/intel?action=agent&target='.$originCoord) ?>" class="action-btn action-a" title="Agent">A</a>
                     <a href="<?= url('/game/'.$slug.'/military?target='.$originCoord) ?>" class="action-btn action-m" title="Militär">M</a>
-                    <a href="<?= url('/game/'.$slug.'/hyperfunk/compose?target='.$originCoord) ?>" class="action-btn" style="background:rgba(57,255,110,0.1); color:var(--neon-green); border-color:rgba(57,255,110,0.3);" title="Hyperfunk">H</a>
                 </div>
             </td>
         </tr>
@@ -161,7 +160,7 @@ function ssAllyCell(string $tag, ?int $allianceId, ?string $race, ?int $myAlliId
         <tr style="background:<?= $mType==='danger' ? 'rgba(200,50,40,0.06)' : ($mType==='safe' ? 'rgba(50,200,80,0.04)' : '') ?>;">
             <td>
                 <span class="coord-badge"><?= $targetCoordStr ?></span>
-                <?= htmlspecialchars($f['target_name'] ?? '') ?>
+                <?php if ($f['target_player_id']): ?><a href="<?= url('/game/'.$slug.'/hyperfunk/compose?target='.$targetCoordStr) ?>" class="hf-name-link" title="Hyperfunk an <?= $targetCoordStr ?>"><?= htmlspecialchars($f['target_name'] ?? '') ?></a><?php else: ?><?= htmlspecialchars($f['target_name'] ?? '') ?><?php endif; ?>
             </td>
             <td>
                 <?php $originCoord = ($f['origin_sector'] ?? '?').':'.($f['origin_system'] ?? '?'); ?>
@@ -181,7 +180,6 @@ function ssAllyCell(string $tag, ?int $allianceId, ?string $race, ?int $myAlliId
                     <a href="<?= url('/game/'.$slug.'/intel?action=probe&target='.$targetCoordStr) ?>" class="action-btn action-s" title="Sonde">S</a>
                     <a href="<?= url('/game/'.$slug.'/intel?action=agent&target='.$targetCoordStr) ?>" class="action-btn action-a" title="Agent">A</a>
                     <a href="<?= url('/game/'.$slug.'/military?target='.$targetCoordStr) ?>" class="action-btn action-m" title="Militär">M</a>
-                    <a href="<?= url('/game/'.$slug.'/hyperfunk/compose?target='.$targetCoordStr) ?>" class="action-btn" style="background:rgba(57,255,110,0.1); color:var(--neon-green); border-color:rgba(57,255,110,0.3);" title="Hyperfunk">H</a>
                 </div>
                 <?php else: ?><span class="text-muted">—</span><?php endif; ?>
             </td>

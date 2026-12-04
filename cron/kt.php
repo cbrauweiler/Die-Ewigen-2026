@@ -555,7 +555,7 @@ function resolveCombat(\DieEwigen\Core\Database $db, array $fleets, int $targetI
                 "SELECT sec.number AS sn FROM systems sys JOIN sectors sec ON sec.id=sys.sector_id WHERE sys.player_id=?",
                 [$pid]
             );
-            $returnTime = calcReturnTime($survivors, (int)($attSys['sn'] ?? 1), (int)($defSys['sn'] ?? 1), $portalDb);
+            $returnTime = calcReturnTime($survivors, (int)($attSys['sn'] ?? 1), (int)($defSys['sn'] ?? 1), $portalDb, (string)($playerByIdx[$i]['race'] ?? 'eternal'));
             $db->execute(
                 "UPDATE fleets SET status='returning', mission='return', ships_json=?, arrives_in_ticks=?, ticks_total=? WHERE id=?",
                 [json_encode($survivors), $returnTime, $returnTime, $fleetRow['id']]
@@ -771,7 +771,7 @@ function loadConfig(\DieEwigen\Core\Database $db, int $serverId, \DieEwigen\Core
 // =============================================================================
 // Rückreisezeit nach Kampf berechnen – identische Logik wie MilitaryController::sendFleet().
 // Sprungfeldbegrenzer-Modifier gelten nur beim Anflug, nicht beim Rückflug.
-function calcReturnTime(array $survivors, int $attSectorNum, int $defSectorNum, \DieEwigen\Core\Database $portalDb): int
+function calcReturnTime(array $survivors, int $attSectorNum, int $defSectorNum, \DieEwigen\Core\Database $portalDb, string $race = 'eternal'): int
 {
     $secDiff = abs($attSectorNum - $defSectorNum);
     $distCategory = match(true) {
@@ -786,11 +786,19 @@ function calcReturnTime(array $survivors, int $attSectorNum, int $defSectorNum, 
     if ($shipKeys) {
         $ph   = implode(',', array_fill(0, count($shipKeys), '?'));
         $rows = $portalDb->fetchAll(
-            "SELECT `key`, stats FROM techtree_items WHERE category='ships' AND `key` IN ($ph)",
+            "SELECT `key`, stats, race_stats FROM techtree_items WHERE category='ships' AND `key` IN ($ph)",
             $shipKeys
         );
         foreach ($rows as $r) {
-            $shipStats[$r['key']] = json_decode($r['stats'] ?? '{}', true) ?: [];
+            $st = json_decode($r['stats'] ?? '{}', true) ?: [];
+            // Rassenspezifische Werte (Speed, Trägerkapazität) wie beim Hinflug (FleetDispatcher)
+            $rs = json_decode($r['race_stats'] ?? '{}', true) ?: [];
+            if (!empty($rs[$race]) && is_array($rs[$race])) {
+                foreach (['speed', 'capacity', 'capacity_needed'] as $fk) {
+                    if (isset($rs[$race][$fk])) $st[$fk] = $rs[$race][$fk];
+                }
+            }
+            $shipStats[$r['key']] = $st;
         }
     }
 

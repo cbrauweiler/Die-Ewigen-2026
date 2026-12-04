@@ -32,7 +32,6 @@ class BattleReportRenderer
         $outcome  = $data['outcome']           ?? 'defender_wins';
         $stolen   = (int)($data['collectors_stolen'] ?? 0);
         $snap     = $data['techtree_snapshot'] ?? [];
-        $recycled = $def['recycled']           ?? [];
 
         $defGroups = $def['groups'] ?? [[
             'race'         => $def['race']         ?? 'eternal',
@@ -261,17 +260,8 @@ class BattleReportRenderer
         }
         $b .= "</div>";
 
-        // Recyclotron
-        if (array_sum($recycled) > 0) {
-            // Kurz- (alte Berichte) und Langschlüssel (ab 1.3.0)
-            $rn = ['m'=>'Multiplex','d'=>'Dyharra','i'=>'Iradium','e'=>'Eternium','t'=>'Tronic',
-                   'multiplex'=>'Multiplex','dyharra'=>'Dyharra','iradium'=>'Iradium','eternium'=>'Eternium','tronic'=>'Tronic'];
-            $b .= "<div class='br-rec'>♻ Recyclotron: ";
-            foreach ($recycled as $k => $v) {
-                if ($v > 0) $b .= ($rn[$k] ?? $k) . ': ' . number_format((int)$v) . '&nbsp; ';
-            }
-            $b .= "</div>";
-        }
+        // Recyclotron-Erträge stehen NICHT im Bericht (sieht auch der Angreifer) –
+        // nur das Ziel bekommt sie als eigene Nachricht „♻ Recyclotron“ (kt.php).
 
         // Legende
         $b .= "<div class='br-legend'>AP = Attack Points &nbsp;·&nbsp; HP = Health Points &nbsp;·&nbsp; Verlust in %</div>";

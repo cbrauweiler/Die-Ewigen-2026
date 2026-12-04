@@ -59,6 +59,15 @@ $allRaces = require ROOT . '/config/races.php';
     $resKeys = ['multiplex','dyharra','iradium','eternium','tronic'];
     $resColors = ['multiplex'=>'#4a9eff','dyharra'=>'#2ecc71','iradium'=>'#e67e22','eternium'=>'#8e44ad','tronic'=>'var(--gold)'];
     $rowIdx = 0;
+    // Trägerkapazität: Bestand + bereits in Bau (rassenspezifische Werte aus dem Techtree)
+    $queuedShips = [];
+    foreach ($buildQueue as $q) $queuedShips[$q['item_type']] = ($queuedShips[$q['item_type']] ?? 0) + (int)$q['quantity'];
+    $capHave = 0; $capNeed = 0;
+    foreach ($shipDefs as $k => $d) {
+        $n = (int)($shipCounts[$k] ?? 0) + (int)($queuedShips[$k] ?? 0);
+        $capHave += $n * (int)($d['stats']['capacity'] ?? 0);
+        $capNeed += $n * (int)($d['stats']['capacity_needed'] ?? 0);
+    }
     foreach ($shipDefs as $key => $def):
         $metReqs = $tt->requirementsMet('ships', $key, $buildings, $research);
         $missing = $metReqs ? [] : $tt->missingRequirements('ships', $key, $buildings, $research);
@@ -69,7 +78,9 @@ $allRaces = require ROOT . '/config/races.php';
     ?>
     <tr style="<?= $bg ?><?= !$metReqs ? 'opacity:0.5;' : '' ?>" data-key="<?= $key ?>"
         data-cost="<?= htmlspecialchars(json_encode($cost)) ?>"
-        data-ticks="<?= $ticks ?>">
+        data-ticks="<?= $ticks ?>"
+        data-cap="<?= (int)($def['stats']['capacity'] ?? 0) ?>"
+        data-cap-need="<?= (int)($def['stats']['capacity_needed'] ?? 0) ?>">
         <td style="padding:0.4rem 0.75rem;">
             <div style="font-weight:600; font-size:0.82rem;"><?= htmlspecialchars($def['name']) ?></div>
             <?php if (!empty($missing)): ?>
@@ -129,6 +140,11 @@ $allRaces = require ROOT . '/config/races.php';
             <span style="color:var(--text-muted); font-size:0.7rem;">Punkte:</span>
             <span id="total-score" style="font-weight:700; color:var(--gold); margin-left:0.3rem;">0</span>
         </div>
+        <div style="font-size:0.82rem;" title="Hangarplätze: benötigt / verfügbar (Bestand + in Bau + diese Bestellung). Ungetragene Jäger fliegen mit Speed 9.">
+            <span style="color:var(--text-muted); font-size:0.7rem;">Träger:</span>
+            <span id="total-cap" style="font-weight:700; margin-left:0.3rem;"></span>
+            <span id="cap-hint" style="font-size:0.65rem; margin-left:0.2rem;"></span>
+        </div>
         <div style="margin-left:auto;">
             <button type="submit" id="build-btn" class="btn btn-primary" disabled>Alle bauen →</button>
         </div>
@@ -148,12 +164,14 @@ const playerRes = <?= json_encode([
     'tronic'    => (float)($resources['tronic']    ?? 0),
 ]) ?>;
 const resKeys = ['multiplex','dyharra','iradium','eternium','tronic'];
+const capBase = { have: <?= (int)($capHave ?? 0) ?>, need: <?= (int)($capNeed ?? 0) ?> };
 
 function updateTotals() {
     const totals = { multiplex:0, dyharra:0, iradium:0, eternium:0, tronic:0 };
     let maxWt = 0, hasAny = false;
 
     let totalScore = 0;
+    let capHave = capBase.have, capNeed = capBase.need;
     document.querySelectorAll('.qty-input').forEach(inp => {
         const qty = parseInt(inp.value) || 0;
         if (qty <= 0) return;
@@ -165,7 +183,19 @@ function updateTotals() {
         Object.entries(cost).forEach(([r, v]) => { totals[r] = (totals[r]||0) + v * qty; });
         maxWt = Math.max(maxWt, ticks);
         totalScore += score * qty;
+        capHave += (parseInt(row.dataset.cap) || 0) * qty;
+        capNeed += (parseInt(row.dataset.capNeed) || 0) * qty;
     });
+
+    const capEl = document.getElementById('total-cap');
+    if (capEl) {
+        capEl.textContent = capNeed.toLocaleString('de') + ' / ' + capHave.toLocaleString('de');
+        const over = capNeed > capHave;
+        capEl.style.color = over ? 'var(--red)' : 'var(--green)';
+        document.getElementById('cap-hint').textContent = over
+            ? '(' + (capNeed - capHave).toLocaleString('de') + ' Plätze fehlen)'
+            : '(' + (capHave - capNeed).toLocaleString('de') + ' frei)';
+    }
 
     let canAfford = true;
     resKeys.forEach(r => {
