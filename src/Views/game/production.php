@@ -5,6 +5,7 @@ $allRaces = require ROOT . '/config/races.php';
 ?>
 
 <?php if ($error): ?><div class="alert alert-error"><?= htmlspecialchars($error) ?></div><?php endif; ?>
+<?php if (!empty($shipyardSabotage)): ?><div class="alert alert-error">🕵 Die Raumwerft wurde sabotiert und ist noch <strong><?= (int)$shipyardSabotage ?> WT</strong> produktionsunfähig – neue Schiffe können erst danach in Auftrag gegeben werden.</div><?php endif; ?>
 <?php if ($success): ?><div class="alert alert-success"><?= htmlspecialchars($success) ?></div><?php endif; ?>
 
 <?php if (!$hasRaumwerft): ?>

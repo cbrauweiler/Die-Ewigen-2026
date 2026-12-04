@@ -184,7 +184,7 @@ class RoundManager
         $tables = [
             'buildings', 'research', 'ships', 'defenses', 'collectors',
             'build_queue', 'fleets', 'resources',
-            'intel_probes', 'intel_agents', 'intel_missions', 'intel_reports',
+            'intel_probes', 'intel_agents', 'intel_missions', 'intel_reports', 'intel_probe_history', 'intel_target_status', 'intel_sabotage',
             'battle_reports', 'hyperfunk', 'messages',
             'alliance_diplomacy', 'alliance_requests', 'alliance_members', 'alliances',
             'sector_buildings', 'sector_build_queue',

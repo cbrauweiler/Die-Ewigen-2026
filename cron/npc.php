@@ -624,6 +624,7 @@ function tickNpc(
 
             case 'ships':
                 if (!isset($buildings['raumwerft'])) break;
+                if (\DieEwigen\Core\Intel::isSabotaged($db, $pid, 'shipyard', \DieEwigen\Core\Missions::roundWt($db))) break; // Raumwerft sabotiert
                 if ($colCount < (int)($colTarget * $arch['military_gate'])) break;
                 while ($shipOpen > 0
                     && npcBuildShip($db, $pid, $race, $res, $buildings, $researched, $shipItems, $profile, $speedFactor)) {

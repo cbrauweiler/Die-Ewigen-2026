@@ -3,7 +3,12 @@
 namespace DieEwigen\Controllers;
 
 use DieEwigen\Core\Database;
+use DieEwigen\Core\Intel;
+use DieEwigen\Core\Missions;
 
+/**
+ * Geheimdienst nach dem Original (de_2.0 secret.php) – Regeln in Core\Intel.
+ */
 class IntelController extends GameController
 {
     // ─── Hauptseite ───────────────────────────────────────────────────────────
@@ -11,81 +16,74 @@ class IntelController extends GameController
     {
         if (!$this->init($params['slug'])) return;
         $page = 'intel';
-        $db  = Database::server($this->slug);
-        $pid = $this->player['id'];
+        $db   = Database::server($this->slug);
+        $pid  = (int)$this->player['id'];
+        Intel::ensureTables($db);
 
-        // Gebäude-Voraussetzungen
-        $buildings = $this->playerModel->buildings($pid);
-        $research  = $this->playerModel->research($pid);
-        $hasGeheimdienst      = isset($buildings['geheimdienst']);
-        $hasTransmitterfeld   = isset($research['virtuelles_transmitterfeld']) || isset($research['transmitter_technologie']);
-        $hasTarnfeld          = isset($research['geheimdienstausbildung']); // Tarnfeld
+        $buildings       = $this->playerModel->buildings($pid);
+        $research        = $this->playerModel->research($pid);
+        $hasGeheimdienst = isset($buildings['geheimdienst']);
+        $wt              = Missions::roundWt($db);
 
-        // Bestand
-        try {
-            $probes = (int)($db->fetchValue("SELECT quantity FROM intel_probes WHERE player_id=?", [$pid]) ?? 0);
-            $agents = (int)($db->fetchValue("SELECT quantity FROM intel_agents WHERE player_id=?", [$pid]) ?? 0);
-        } catch (\Throwable $e) {
-            $probes = 0; $agents = 0;
+        $probes = (int)($db->fetchValue("SELECT quantity FROM intel_probes WHERE player_id=?", [$pid]) ?? 0);
+        $agents = (int)($db->fetchValue("SELECT quantity FROM intel_agents WHERE player_id=?", [$pid]) ?? 0);
+        $agentsOnMission = 0;
+        foreach (Missions::active($db, $pid) as $am) {
+            foreach (json_decode($am['units_json'] ?? '[]', true) ?: [] as $u) {
+                if (($u['type'] ?? '') === 'agent') $agentsOnMission += (int)($u['qty'] ?? 0);
+            }
         }
 
-        // Bauwarteschlange (Sonden + Agenten)
-        try {
-            $buildQueue = $db->fetchAll(
-                "SELECT * FROM build_queue WHERE player_id=? AND type IN ('probe','agent') ORDER BY ticks_remaining ASC",
-                [$pid]
-            );
-        } catch (\Throwable $e) {
-            $buildQueue = [];
-        }
+        $buildQueue = $db->fetchAll(
+            "SELECT * FROM build_queue WHERE player_id=? AND type IN ('probe','agent') ORDER BY ticks_remaining ASC", [$pid]
+        );
 
-        // Bau-Definitionen für Sonden + Agenten direkt aus dem Techtree.
-        // Damit fließen Kosten, Bauzeit und Voraussetzungen aus dem Editor in
-        // die UI ein — kein Detour mehr über server_config.
-        $techtree    = new \DieEwigen\Models\Techtree($this->player['race']);
-        $probeDef    = $techtree->get('intel', 'sonde') ?? [];
-        $agentDef    = $techtree->get('intel', 'agent') ?? [];
+        $techtree     = new \DieEwigen\Models\Techtree($this->player['race']);
+        $probeDef     = $techtree->get('intel', 'sonde') ?? [];
+        $agentDef     = $techtree->get('intel', 'agent') ?? [];
         $probeMissing = $techtree->missingRequirements('intel', 'sonde', $buildings, $research);
         $agentMissing = $techtree->missingRequirements('intel', 'agent', $buildings, $research);
 
-        // Vorausgefüllte Koordinate (aus Sektoransicht ?target=X:Y oder ?action=probe&target=)
+        // Vorbelegung aus Sektoransicht (?target=X:Y&action=probe|agent) bzw. nach einem Einsatz
         $targetCoord = trim($_GET['target'] ?? '');
-        $action      = $_GET['action'] ?? 'probe';
+        $action      = $_GET['action'] ?? '';
+        $lastMission = $_SESSION['intel_last_mission'] ?? 'messages';
+        $lastCount   = (int)($_SESSION['intel_last_count'] ?? $agents);
 
-        // Letzte Missionen — mehr Rohzeilen ziehen, weil die View nach Ziel
-        // gruppiert und sonst stark zusammenfaltet.
-        try {
-            $lastMissions = $db->fetchAll(
-                "SELECT m.*, tp.player_name AS target_name,
-                        sys.system_number AS target_sys_num, sec.number AS target_sector
-                 FROM intel_missions m
-                 JOIN players tp ON tp.id = m.target_id
-                 JOIN systems sys ON sys.player_id = tp.id
-                 JOIN sectors sec ON sec.id = sys.sector_id
-                 WHERE m.attacker_id = ?
-                 ORDER BY m.executed_at DESC LIMIT 50",
-                [$pid]
-            );
-        } catch (\Throwable $e) {
-            $lastMissions = [];
-        }
-
-        // Nach Ziel gruppieren — Reihenfolge bleibt nach Letztzugriff sortiert.
-        $missionsByTarget = [];
-        foreach ($lastMissions as $m) {
+        // Letzte Einsätze: die letzten 5 Ziele (Sonden + Agenten), je Ziel die Einsätze
+        $log = $db->fetchAll(
+            "SELECT m.*, tp.player_name AS target_name, sys.system_number AS target_sys, sec.number AS target_sector
+             FROM intel_missions m
+             JOIN players tp ON tp.id = m.target_id
+             JOIN systems sys ON sys.player_id = tp.id
+             JOIN sectors sec ON sec.id = sys.sector_id
+             WHERE m.attacker_id = ? ORDER BY m.executed_at DESC, m.id DESC LIMIT 60",
+            [$pid]
+        );
+        $recentTargets = [];
+        foreach ($log as $m) {
             $tid = (int)$m['target_id'];
-            if (!isset($missionsByTarget[$tid])) {
-                $missionsByTarget[$tid] = [
-                    'target_id'      => $tid,
-                    'target_name'    => $m['target_name'],
-                    'target_sector'  => $m['target_sector'],
-                    'target_sys_num' => $m['target_sys_num'],
-                    'last_at'        => $m['executed_at'],
-                    'missions'       => [],
+            if (!isset($recentTargets[$tid])) {
+                if (count($recentTargets) >= 5) continue;
+                $recentTargets[$tid] = [
+                    'id' => $tid, 'name' => $m['target_name'], 'sector' => (int)$m['target_sector'], 'system' => (int)$m['target_sys'],
+                    'last_at' => $m['executed_at'], 'entries' => [],
                 ];
             }
-            $missionsByTarget[$tid]['missions'][] = $m;
+            if (count($recentTargets[$tid]['entries']) < 8) $recentTargets[$tid]['entries'][] = $m;
         }
+        $statusRows = $recentTargets ? $db->fetchAll(
+            "SELECT target_id, status FROM intel_target_status WHERE owner_id = ? AND target_id IN (" .
+            implode(',', array_fill(0, count($recentTargets), '?')) . ")",
+            array_merge([$pid], array_keys($recentTargets))
+        ) : [];
+        $targetStatus = array_column($statusRows, 'status', 'target_id');
+
+        // Sabotagen, die gerade gegen mich laufen
+        $againstMe = Intel::activeAgainst($db, $pid, $wt);
+
+        $missionInfo = [];
+        foreach (Intel::MISSIONS as $k => $_) $missionInfo[$k] = Intel::missionInfo($k, $this->serverCfg);
 
         $error   = $_SESSION['game_error']   ?? null;
         $success = $_SESSION['game_success'] ?? null;
@@ -94,213 +92,216 @@ class IntelController extends GameController
         $this->render('intel', get_defined_vars());
     }
 
-    // ─── Sonde abschicken ─────────────────────────────────────────────────────
+    // ─── Sonde ────────────────────────────────────────────────────────────────
     public function sendProbe(array $params): void
     {
         if (!$this->init($params['slug'])) return;
         $db  = Database::server($this->slug);
-        $pid = $this->player['id'];
+        $pid = (int)$this->player['id'];
+        Intel::ensureTables($db);
+
+        [$target, $coordQuery] = $this->targetFromRequest($db, 'probe');
 
         $buildings = $this->playerModel->buildings($pid);
-        $research  = $this->playerModel->research($pid);
-        if (!isset($buildings['geheimdienst'])) {
-            $_SESSION['game_error'] = 'Geheimdienst-Gebäude erforderlich.';
-            header('Location: ' . url('/game/'.$this->slug.'/intel')); exit;
-        }
-
-        $sectorNum = (int)($_POST['target_sector'] ?? $_GET['target_sector'] ?? explode(':', $_GET['target'] ?? '')[0] ?? 0);
-        $sysNum    = (int)($_POST['target_system'] ?? $_GET['target_system'] ?? explode(':', $_GET['target'] ?? '')[1] ?? 0);
-        $coord = "{$sectorNum}:{$sysNum}";
-        $coordQuery = ($sectorNum > 0 && $sysNum > 0) ? '?target=' . urlencode($coord) : '';
-
-        $target = $this->resolveTarget($sectorNum, $sysNum, $db);
-        if (!$target) {
-            $_SESSION['game_error'] = "Ziel '{$coord}' nicht gefunden.";
-            header('Location: ' . url('/game/'.$this->slug.'/intel' . $coordQuery)); exit;
-        }
-        if ($target['id'] === $pid) {
-            $_SESSION['game_error'] = 'Du kannst keine Sonde auf dich selbst schicken.';
-            header('Location: ' . url('/game/'.$this->slug.'/intel' . $coordQuery)); exit;
-        }
-
+        if (!isset($buildings['geheimdienst'])) $this->fail('Geheimdienst-Gebäude erforderlich.', $coordQuery);
         $probes = (int)($db->fetchValue("SELECT quantity FROM intel_probes WHERE player_id=?", [$pid]) ?? 0);
-        if ($probes < 1) {
-            $_SESSION['game_error'] = 'Keine Sonden im Bestand.';
-            header('Location: ' . url('/game/'.$this->slug.'/intel' . $coordQuery)); exit;
-        }
+        if ($probes < 1) $this->fail('Keine Sonden vorhanden.', $coordQuery);
 
-        // Sonde abziehen
-        $db->execute("UPDATE intel_probes SET quantity = GREATEST(0, quantity-1) WHERE player_id=?", [$pid]);
+        $db->execute("UPDATE intel_probes SET quantity = GREATEST(0, quantity - 1) WHERE player_id = ?", [$pid]);
 
-        // Daten sammeln
-        $report = $this->gatherProbeData($target['id'], $db);
-        $this->saveReport($pid, $target['id'], 'probe', $report, $db);
+        $data = Intel::probeData($db, (int)$target['id']);
+        Intel::storeProbe($db, $pid, (int)$target['id'], $data, Missions::roundWt($db));
+        $db->insert('intel_missions', [
+            'attacker_id' => $pid, 'target_id' => (int)$target['id'], 'mission' => 'probe',
+            'agents_sent' => 0, 'success' => 1, 'agents_lost' => 0, 'executed_at' => date('Y-m-d H:i:s'),
+        ]);
 
-        // Erkennung: Scanner-Gebäude des Ziels bestimmen die Chance.
-        // Stärkster vorhandener Scanner zählt (15 / 30 / 45 %).
-        $targetBuildings = $db->fetchAll(
-            "SELECT building_type FROM buildings WHERE player_id = ?",
-            [$target['id']]
-        );
-        $targetSet    = array_flip(array_column($targetBuildings, 'building_type'));
-        $detectChance = match (true) {
-            isset($targetSet['neutronenscanner']) => 0.45,
-            isset($targetSet['tachyonscanner'])   => 0.30,
-            isset($targetSet['weltraumscanner'])  => 0.15,
-            default                               => 0.0,
-        };
-
-        $detected = $detectChance > 0 && (mt_rand(0, 10000) / 10000) <= $detectChance;
+        // Entdeckung über die Scanner des Ziels (stärkster zählt): 15 / 30 / 45 %
+        $tb = array_flip(array_column($db->fetchAll("SELECT building_type FROM buildings WHERE player_id = ?", [(int)$target['id']]), 'building_type'));
+        $chance = isset($tb['neutronenscanner']) ? 45 : (isset($tb['tachyonscanner']) ? 30 : (isset($tb['weltraumscanner']) ? 15 : 0));
+        $detected = $chance > 0 && mt_rand(1, 100) <= $chance;
         if ($detected) {
-            $myCoords = $db->fetchOne(
-                "SELECT sec.number AS sec_num, sys.system_number AS sys_num
-                  FROM systems sys JOIN sectors sec ON sec.id=sys.sector_id WHERE sys.player_id=?",
-                [$pid]
-            );
-            $coordStr = $myCoords ? "{$myCoords['sec_num']}:{$myCoords['sys_num']}" : '?:?';
-            $this->sendMsg(
-                $db,
-                $target['id'],
-                '🔭 Sonde entdeckt',
-                "Eine Sonde aus {$coordStr} wurde in deinem System entdeckt."
-            );
+            $this->sendMsg($db, (int)$target['id'], '🔭 Sonde entdeckt',
+                'Die Scanner haben eine Sonde aus Sektor ' . Intel::sectorOf($db, $pid) . ' entdeckt.');
         }
 
-        $_SESSION['game_success'] = "Sonde erfolgreich abgeschickt." . ($detected ? " Das Ziel wurde informiert." : "");
-        header('Location: ' . url('/game/'.$this->slug.'/intel/report/'.$target['id'].'/probe' . $coordQuery));
+        $_SESSION['game_success'] = 'Sondenbericht erstellt.' . ($detected ? ' Die Sonde wurde von den Scannern des Ziels entdeckt.' : '');
+        header('Location: ' . url('/game/' . $this->slug . '/intel/target/' . (int)$target['id'] . '#probe'));
         exit;
     }
 
-    // ─── Agenten abschicken ───────────────────────────────────────────────────
+    // ─── Agenteneinsatz ───────────────────────────────────────────────────────
     public function sendAgents(array $params): void
     {
         if (!$this->init($params['slug'])) return;
         $db  = Database::server($this->slug);
-        $pid = $this->player['id'];
+        $pid = (int)$this->player['id'];
+        $cfg = $this->serverCfg;
+        Intel::ensureTables($db);
+
+        $mission = (string)($_POST['mission'] ?? '');
+        if (!isset(Intel::MISSIONS[$mission])) $mission = 'messages';
+        $def = Intel::MISSIONS[$mission];
+        $_SESSION['intel_last_mission'] = $mission;
+
+        [$target, $coordQuery] = $this->targetFromRequest($db, 'agent');
+        $tid = (int)$target['id'];
 
         $buildings = $this->playerModel->buildings($pid);
-        if (!isset($buildings['geheimdienst'])) {
-            $_SESSION['game_error'] = 'Geheimdienst-Gebäude erforderlich.';
-            header('Location: ' . url('/game/'.$this->slug.'/intel')); exit;
+        $research  = $this->playerModel->research($pid);
+        $tt = new \DieEwigen\Models\Techtree($this->player['race']);
+        if (!isset($buildings['geheimdienst'])) $this->fail('Geheimdienst-Gebäude erforderlich.', $coordQuery);
+        if (!$tt->requirementsMet('intel', 'agent', $buildings, $research)) $this->fail('Dir fehlt die Ausbildung für Agenteneinsätze.', $coordQuery);
+
+        $myAgents = (int)($db->fetchValue("SELECT quantity FROM intel_agents WHERE player_id=?", [$pid]) ?? 0);
+        $count    = min(max(0, (int)($_POST['agent_count'] ?? 0)), $myAgents);
+        $_SESSION['intel_last_count'] = $count;
+        if ($count < 1) $this->fail('Keine Agenten für den Einsatz verfügbar.', $coordQuery);
+
+        // Transmitterstrecke: gleicher Sektor → beide Planetare Börse, sonst beide Weltraumhandelsgilde
+        $mySector = Intel::sectorOf($db, $pid);
+        $tSector  = Intel::sectorOf($db, $tid);
+        $need     = $mySector === $tSector ? 'planetare_boerse' : 'weltraumhandelsgilde';
+        $tBld     = array_flip(array_column($db->fetchAll("SELECT building_type FROM buildings WHERE player_id = ?", [$tid]), 'building_type'));
+        if (!isset($buildings[$need]) || !isset($tBld[$need])) {
+            $this->fail('Keine Transmitterverbindung zum Ziel: ' . $tt->name('buildings', $need) . ' wird bei dir und beim Ziel benötigt.', $coordQuery);
         }
 
-        $sectorNum = (int)($_POST['target_sector'] ?? 0);
-        $sysNum    = (int)($_POST['target_system']  ?? 0);
-        $coord   = "{$sectorNum}:{$sysNum}";
-        $coordQuery = ($sectorNum > 0 && $sysNum > 0) ? '?target=' . urlencode($coord) : '';
-        $mission = $_POST['mission'] ?? 'technology';
-        $count   = max(1, (int)($_POST['agent_count'] ?? 1));
-        $validMissions = ['messages','technology','fleet','alliance','systemstatus'];
-        if (!in_array($mission, $validMissions)) $mission = 'technology';
-
-        $target = $this->resolveTarget($sectorNum, $sysNum, $db);
-        if (!$target) {
-            $_SESSION['game_error'] = "Ziel '{$coord}' nicht gefunden.";
-            header('Location: ' . url('/game/'.$this->slug.'/intel' . $coordQuery)); exit;
-        }
-
-        $myAgents  = (int)($db->fetchValue("SELECT quantity FROM intel_agents WHERE player_id=?", [$pid]) ?? 0);
-        $count     = min($count, $myAgents);
-        if ($count < 1) {
-            $_SESSION['game_error'] = 'Keine Agenten im Bestand.';
-            header('Location: ' . url('/game/'.$this->slug.'/intel' . $coordQuery)); exit;
-        }
-
-        $targetAgents = (int)($db->fetchValue("SELECT quantity FROM intel_agents WHERE player_id=?", [$target['id']]) ?? 0);
-        $successMax   = (float)($this->serverCfg['agent_success_max'] ?? 0.90);
-        $successBase  = round(1.0 - $successMax, 4); // Umkehrwert
-        $lossRate     = (float)($this->serverCfg['agent_loss_on_fail'] ?? 0.10);
-        $convertRate  = (float)($this->serverCfg['agent_convert_rate'] ?? 0.20);
-
-        // Erfolgswahrscheinlichkeit
-        $successRate = $count > $targetAgents ? $successMax : $successBase;
-        $success     = (mt_rand(0, 10000) / 10000) <= $successRate;
-
-        $agentsLost = 0;
-        if ($success) {
-            // Agenten werden eingesetzt aber kehren zurück - kein Abzug bei Erfolg
-            // Daten sammeln & speichern
-            $report = $this->gatherAgentData($mission, $target['id'], $db, $pid);
-            $this->saveReport($pid, $target['id'], $mission, $report, $db);
-            // Ziel NICHT informieren bei Erfolg
-        } else {
-            // Misserfolg: Agenten verlieren
-            $agentsLost = max(1, (int)ceil($count * $lossRate));
-            $db->execute("UPDATE intel_agents SET quantity = GREATEST(0, quantity-?) WHERE player_id=?", [$agentsLost, $pid]);
-            // Konvertierung
-            $converted = max(0, (int)floor($agentsLost * $convertRate));
-            if ($converted > 0) {
-                $db->execute(
-                    "INSERT INTO intel_agents (player_id, quantity) VALUES (?,?) ON DUPLICATE KEY UPDATE quantity=quantity+?",
-                    [$target['id'], $converted, $converted]
-                );
+        // Sabotage: erlaubt? Ziel vorhanden? Abklingzeit?
+        $wt   = Missions::roundWt($db);
+        $kind = $def['sabotage'] ?? null;
+        if ($kind) {
+            if ($why = Intel::sabotageBlocked($db, $this->player, $target, $mySector, $tSector)) $this->fail($why, $coordQuery);
+            if ($kind === 'shipyard' && !isset($tBld['raumwerft'])) $this->fail('Das Ziel besitzt keine Raumwerft.', $coordQuery);
+            if ($kind === 'missions' && !isset($tBld[Missions::BUILDING])) $this->fail('Das Ziel besitzt keine Missionszentrale.', $coordQuery);
+            if ($ready = Intel::sabotageReadyAt($db, $tid, $kind, $wt, $cfg)) {
+                $this->fail('Diese Sabotage ist gegen dieses Ziel erst ab WT ' . $ready . ' wieder möglich (noch ' . ($ready - $wt) . ' WT).', $coordQuery);
             }
-            // Ziel informieren
-            $mySector = $db->fetchValue(
-                "SELECT sec.number FROM systems sys JOIN sectors sec ON sec.id=sys.sector_id WHERE sys.player_id=?",
-                [$pid]
-            );
-            $msg = "Ein feindlicher Agenteneinsatz aus Sektor {$mySector} wurde enttarnt. " .
-                   "{$agentsLost} Agent(en) wurden gefangen genommen" .
-                   ($converted > 0 ? " und {$converted} davon konvertiert." : ".");
-            $this->sendMsg($db, $target['id'], 'Agenteneinsatz enttarnt', $msg);
         }
 
-        // Protokoll
-        $db->insert('intel_missions', [
-            'attacker_id' => $pid,
-            'target_id'   => $target['id'],
-            'mission'     => $mission,
-            'agents_sent' => $count,
-            'success'     => $success ? 1 : 0,
-            'agents_lost' => $agentsLost,
-            'executed_at' => date('Y-m-d H:i:s'),
-        ]);
+        $targetAgents = (int)($db->fetchValue("SELECT quantity FROM intel_agents WHERE player_id=?", [$tid]) ?? 0);
+        $chance  = Intel::successChance($count, $targetAgents, (string)$this->player['race'], (string)$target['race'], $cfg);
+        $success = $chance >= mt_rand(1, 100);
 
-        if ($success) {
-            $_SESSION['game_success'] = "Agentenmission erfolgreich.";
-            header('Location: ' . url('/game/'.$this->slug.'/intel/report/'.$target['id'].'/'.$mission . $coordQuery));
-        } else {
-            $_SESSION['game_error'] = "Agentenmission fehlgeschlagen. {$agentsLost} Agent(en) verloren.";
-            header('Location: ' . url('/game/'.$this->slug.'/intel' . $coordQuery));
+        $lost = $success
+            ? (isset($def['win']) ? Intel::losses($count, $def['win'], $targetAgents, false) : 0)
+            : Intel::losses($count, $def['fail'], $targetAgents, true);
+
+        $db->beginTransaction();
+        try {
+            if ($lost > 0) {
+                $db->execute("UPDATE intel_agents SET quantity = GREATEST(0, quantity - ?) WHERE player_id = ?", [$lost, $pid]);
+            }
+            if ($success) {
+                if ($kind) {
+                    $p = Intel::sabotageParams($kind, $cfg);
+                    $db->insert('intel_sabotage', [
+                        'target_id' => $tid, 'attacker_id' => $pid, 'kind' => $kind,
+                        'started_wt' => $wt, 'until_wt' => $wt + $p['duration'], 'created_at' => date('Y-m-d H:i:s'),
+                    ]);
+                    $what = ['collector' => 'bei der Kollektorenergiegewinnung', 'shipyard' => 'an der Raumwerft', 'missions' => 'am Missionssystem'][$kind];
+                    $this->sendMsg($db, $tid, '🕵 Sabotage',
+                        "Ein Agenteneinsatz hat für Schäden {$what} gesorgt. Mehr Informationen sind im Geheimdienst abrufbar.");
+                } else {
+                    Intel::saveReport($db, $pid, $tid, $mission, Intel::agentData($db, $mission, $tid, $pid));
+                }
+            } else {
+                [$lo, $hi] = Intel::estimateRange($lost, $def['fail']);
+                $me = $this->player['player_name'] . ' (' . Intel::coordOf($db, $pid) . ')';
+                $this->sendMsg($db, $tid, '🕵 Agenteneinsatz enttarnt',
+                    "Ein Geheimdiensteinsatz von {$me} wurde entdeckt und {$lost} " . ($lost === 1 ? 'Agent wurde' : 'Agenten wurden') .
+                    " enttarnt. Vermutlich waren zwischen " . number_format($lo, 0, ',', '.') . ' und ' . number_format($hi, 0, ',', '.') . ' Agenten im Einsatz.');
+            }
+            $db->insert('intel_missions', [
+                'attacker_id' => $pid, 'target_id' => $tid, 'mission' => $mission, 'agents_sent' => $count,
+                'success' => $success ? 1 : 0, 'agents_lost' => $lost, 'executed_at' => date('Y-m-d H:i:s'),
+            ]);
+            $db->commit();
+        } catch (\Throwable $e) {
+            $db->rollback();
+            throw $e;
         }
+
+        if (!$success) {
+            $_SESSION['game_error'] = "Der Einsatz „{$def['label']}“ ist gescheitert. {$lost} " . ($lost === 1 ? 'Agent wurde' : 'Agenten wurden') . ' enttarnt.';
+            header('Location: ' . url('/game/' . $this->slug . '/intel' . $coordQuery)); exit;
+        }
+        if ($kind) {
+            $_SESSION['game_success'] = "Sabotage erfolgreich: " . Intel::effectText($kind, $cfg) . ' für ' . Intel::sabotageParams($kind, $cfg)['duration'] .
+                ' WT.' . ($lost > 0 ? " Agentenverluste: {$lost}." : '');
+            header('Location: ' . url('/game/' . $this->slug . '/intel' . $coordQuery)); exit;
+        }
+        $_SESSION['game_success'] = "Einsatz „{$def['label']}“ erfolgreich.";
+        header('Location: ' . url('/game/' . $this->slug . '/intel/target/' . $tid . '#' . $mission));
         exit;
     }
 
-    // ─── Bericht anzeigen ─────────────────────────────────────────────────────
-    public function report(array $params): void
+    // ─── Dossier eines Ziels ──────────────────────────────────────────────────
+    public function target(array $params): void
     {
         if (!$this->init($params['slug'])) return;
-        $db     = Database::server($this->slug);
-        $pid    = $this->player['id'];
-        $tid    = (int)$params['target'];
-        $type   = $params['type'] ?? 'probe';
+        $page = 'intel';
+        $db   = Database::server($this->slug);
+        $pid  = (int)$this->player['id'];
+        $tid  = (int)($params['target'] ?? 0);
+        Intel::ensureTables($db);
 
-        $report = $db->fetchOne(
-            "SELECT * FROM intel_reports WHERE owner_id=? AND target_id=? AND type=?",
-            [$pid, $tid, $type]
-        );
-        if (!$report) {
-            $_SESSION['game_error'] = 'Kein Bericht vorhanden.';
-            header('Location: ' . url('/game/'.$this->slug.'/intel')); exit;
-        }
-        $data = json_decode($report['data'], true);
         $targetInfo = $db->fetchOne(
-            "SELECT p.*, p.player_name AS system_name, sys.system_number, sec.number AS sector_number
-             FROM players p JOIN systems sys ON sys.player_id=p.id JOIN sectors sec ON sec.id=sys.sector_id
-             WHERE p.id=?", [$tid]
+            "SELECT p.id, p.player_name, p.race, sys.system_number, sec.number AS sector_number
+             FROM players p JOIN systems sys ON sys.player_id = p.id JOIN sectors sec ON sec.id = sys.sector_id WHERE p.id = ?", [$tid]
         );
+        if (!$targetInfo) {
+            $_SESSION['game_error'] = 'Ziel nicht gefunden.';
+            header('Location: ' . url('/game/' . $this->slug . '/intel')); exit;
+        }
+        $reports = [];
+        foreach ($db->fetchAll("SELECT type, data, gathered_at FROM intel_reports WHERE owner_id = ? AND target_id = ?", [$pid, $tid]) as $r) {
+            $reports[$r['type']] = ['data' => json_decode($r['data'], true) ?: [], 'at' => $r['gathered_at']];
+        }
+        if (!$reports) {
+            $_SESSION['game_error'] = 'Über dieses Ziel liegen noch keine Informationen vor.';
+            header('Location: ' . url('/game/' . $this->slug . '/intel?target=' . $targetInfo['sector_number'] . ':' . $targetInfo['system_number'])); exit;
+        }
+        $probeHistory = $db->fetchAll(
+            "SELECT wt, data, gathered_at FROM intel_probe_history WHERE owner_id = ? AND target_id = ? ORDER BY gathered_at DESC, id DESC LIMIT 2",
+            [$pid, $tid]
+        );
+        $status = (int)($db->fetchValue("SELECT status FROM intel_target_status WHERE owner_id = ? AND target_id = ?", [$pid, $tid]) ?? 0);
+        // Rasse kennt man aus jedem Bericht (Sonde oder gelungener Agenteneinsatz)
+        $knownRace = null;
+        foreach ($reports as $r) { if (!empty($r['data']['race'])) { $knownRace = $r['data']['race']; break; } }
 
-        // Session-Flashes konsumieren, damit die Erfolgsmeldung nach Sonde/Agent
-        // direkt auf dem Bericht erscheint (statt erst beim nächsten /intel-Aufruf).
         $error   = $_SESSION['game_error']   ?? null;
         $success = $_SESSION['game_success'] ?? null;
         unset($_SESSION['game_error'], $_SESSION['game_success']);
 
-        // Koordinate für den Zurück-Link weitergeben.
-        $targetCoord = trim($_GET['target'] ?? '');
-
         $this->render('intel_report', get_defined_vars());
+    }
+
+    /** Alte Bericht-URL → Dossier. */
+    public function report(array $params): void
+    {
+        header('Location: ' . url('/game/' . $params['slug'] . '/intel/target/' . (int)$params['target'] . '#' . preg_replace('/[^a-z_]/', '', (string)($params['type'] ?? ''))));
+        exit;
+    }
+
+    /** Spielerstatus (neutral/freundlich/feindlich) für ein Ziel setzen. */
+    public function setStatus(array $params): void
+    {
+        if (!$this->init($params['slug'])) return;
+        $db  = Database::server($this->slug);
+        $pid = (int)$this->player['id'];
+        $tid = (int)($_POST['target_id'] ?? 0);
+        $st  = (int)($_POST['status'] ?? 0);
+        Intel::ensureTables($db);
+        if ($tid > 0 && isset(Intel::STATUS[$st])) {
+            $db->execute(
+                "INSERT INTO intel_target_status (owner_id, target_id, status) VALUES (?,?,?) ON DUPLICATE KEY UPDATE status = VALUES(status)",
+                [$pid, $tid, $st]
+            );
+            $_SESSION['game_success'] = 'Spielerstatus: ' . Intel::STATUS[$st] . '.';
+        }
+        header('Location: ' . url('/game/' . $this->slug . '/intel/target/' . $tid)); exit;
     }
 
     // ─── Bauen ────────────────────────────────────────────────────────────────
@@ -309,211 +310,79 @@ class IntelController extends GameController
         if (!$this->init($params['slug'])) return;
         $db   = Database::server($this->slug);
         $pid  = $this->player['id'];
-        $type = $_POST['type'] ?? 'probe'; // probe|agent
-        $maxQty = $type === 'agent' ? 999999 : 9999;
-        $qty  = max(1, min($maxQty, (int)($_POST['quantity'] ?? 1)));
+        $type = ($_POST['type'] ?? 'probe') === 'agent' ? 'agent' : 'probe';
+        $qty  = max(1, min(999999, (int)($_POST['quantity'] ?? 1)));
 
-        // Voraussetzungen + Kosten + Bauzeit kommen jetzt aus dem Techtree
-        // (category='intel'). Sonden = key 'sonde', Agenten = key 'agent'.
         $itemKey  = $type === 'agent' ? 'agent' : 'sonde';
         $techtree = new \DieEwigen\Models\Techtree($this->player['race']);
         $def      = $techtree->get('intel', $itemKey);
-        if (!$def) {
-            $_SESSION['game_error'] = 'Eintrag im Techtree nicht gefunden.';
-            header('Location: ' . url('/game/'.$this->slug.'/intel')); exit;
-        }
+        if (!$def) $this->fail('Eintrag im Techtree nicht gefunden.');
 
         $buildings = $this->playerModel->buildings($pid);
         $research  = $this->playerModel->research($pid);
         if (!$techtree->requirementsMet('intel', $itemKey, $buildings, $research)) {
-            $missing = $techtree->missingRequirements('intel', $itemKey, $buildings, $research);
-            $names   = array_map(fn($m) => $m['name'], $missing);
-            $_SESSION['game_error'] = 'Voraussetzungen fehlen: ' . implode(', ', $names);
-            header('Location: ' . url('/game/'.$this->slug.'/intel')); exit;
+            $names = array_map(fn($m) => $m['name'], $techtree->missingRequirements('intel', $itemKey, $buildings, $research));
+            $this->fail('Voraussetzungen fehlen: ' . implode(', ', $names));
         }
 
-        $unitCost = $def['cost'] ?? [];
-        $ticks    = max(1, (int)$def['build_ticks']);
-        $costs    = [];
-        foreach ($unitCost as $r => $v) {
-            $total = (int)$v * $qty;
-            if ($total > 0) $costs[$r] = $total;
-        }
+        // Wie im Original: so viele bauen, wie die Rohstoffe reichen
+        $unitCost = array_filter(array_map('intval', $def['cost'] ?? []));
+        $res      = $this->playerModel->resources($pid);
+        $afford   = $qty;
+        foreach ($unitCost as $r => $v) $afford = min($afford, (int)floor((float)($res[$r] ?? 0) / $v));
+        if ($afford < 1) $this->fail('Nicht genug Rohstoffe.');
 
-        $res = $this->playerModel->resources($pid);
-        foreach ($costs as $r => $amount) {
-            if ((float)($res[$r] ?? 0) < $amount) {
-                $_SESSION['game_error'] = "Nicht genug {$r}.";
-                header('Location: ' . url('/game/'.$this->slug.'/intel')); exit;
-            }
+        $ticks = max(1, (int)$def['build_ticks']);
+        if ($unitCost) {
+            $sets = implode(', ', array_map(fn($r) => "`{$r}` = `{$r}` - ?", array_keys($unitCost)));
+            $db->execute("UPDATE resources SET {$sets} WHERE player_id=?", [...array_map(fn($v) => $v * $afford, array_values($unitCost)), $pid]);
         }
-
-        if (!empty($costs)) {
-            $sets = implode(', ', array_map(fn($r) => "`{$r}` = `{$r}` - ?", array_keys($costs)));
-            $db->execute("UPDATE resources SET {$sets} WHERE player_id=?", [...array_values($costs), $pid]);
-        }
-
         $db->insert('build_queue', [
-            'player_id'       => $pid,
-            'type'            => $type,
-            'item_type'       => $type,
-            'quantity'        => $qty,
-            'ticks_total'     => $ticks,
-            'ticks_remaining' => $ticks,
-            'started_at'      => date('Y-m-d H:i:s'),
-            'finishes_at'     => date('Y-m-d H:i:s', strtotime("+{$ticks} hours")),
+            'player_id' => $pid, 'type' => $type, 'item_type' => $type, 'quantity' => $afford,
+            'ticks_total' => $ticks, 'ticks_remaining' => $ticks, 'started_at' => date('Y-m-d H:i:s'),
+            'finishes_at' => date('Y-m-d H:i:s', strtotime("+{$ticks} hours")),
         ]);
 
         $label = $type === 'probe' ? 'Sonde(n)' : 'Agent(en)';
-        $_SESSION['game_success'] = "{$qty} {$label} in Produktion – fertig in {$ticks} WT.";
-        header('Location: ' . url('/game/'.$this->slug.'/intel')); exit;
+        $_SESSION['game_success'] = ($afford < $qty ? "Rohstoffe reichten für {$afford} von {$qty}: " : '') . "{$afford} {$label} in Produktion – fertig in {$ticks} WT.";
+        header('Location: ' . url('/game/' . $this->slug . '/intel')); exit;
     }
 
     // ─── Hilfsmethoden ────────────────────────────────────────────────────────
 
-    private function resolveTarget(int $sectorNum, int $sysNum, Database $db): ?array
+    /** Ziel aus dem Formular lesen und prüfen (Sektor 1, eigenes System). */
+    private function targetFromRequest(Database $db, string $action): array
     {
-        return $db->fetchOne(
-            "SELECT p.*, sys.system_number, sys.sector_id
-             FROM players p
-             JOIN systems sys ON sys.player_id = p.id
-             JOIN sectors sec ON sec.id = sys.sector_id
+        $sectorNum  = (int)($_POST['target_sector'] ?? 0);
+        $sysNum     = (int)($_POST['target_system'] ?? 0);
+        $coordQuery = ($sectorNum > 0 && $sysNum > 0) ? '?action=' . $action . '&target=' . urlencode("{$sectorNum}:{$sysNum}") : '';
+
+        $target = $db->fetchOne(
+            "SELECT p.*, sys.system_number, sys.sector_id FROM players p
+             JOIN systems sys ON sys.player_id = p.id JOIN sectors sec ON sec.id = sys.sector_id
              WHERE sec.number = ? AND sys.system_number = ?",
             [$sectorNum, $sysNum]
         );
-    }
-
-    private function gatherProbeData(int $tid, Database $db): array
-    {
-        $p       = $db->fetchOne("SELECT * FROM players WHERE id=?", [$tid]);
-        $res     = $db->fetchOne("SELECT * FROM resources WHERE player_id=?", [$tid]);
-        $ships   = $db->fetchAll("SELECT ship_type, quantity FROM ships WHERE player_id=?", [$tid]);
-        $defs    = $db->fetchAll("SELECT defense_type, quantity FROM defenses WHERE player_id=?", [$tid]);
-        $cols    = (int)($db->fetchValue("SELECT COALESCE(quantity,0) FROM collectors WHERE player_id=?", [$tid]) ?? 0);
-        $inBuild = (int)($db->fetchValue(
-            "SELECT COALESCE(SUM(quantity),0) FROM build_queue WHERE player_id=? AND type IN ('ship','defense')", [$tid]
-        ) ?? 0);
-        $bldCount = (int)($db->fetchValue("SELECT COUNT(*) FROM buildings WHERE player_id=?", [$tid]) ?? 0);
-        $resCount = (int)($db->fetchValue("SELECT COUNT(*) FROM research WHERE player_id=?", [$tid]) ?? 0);
-        $portal  = Database::portal();
-        $account = $portal->fetchOne("SELECT username FROM accounts WHERE id=?", [$p['account_id']]);
-
-        $lastActive   = $p['last_active'] ?? null;
-        $onlineRecent = $lastActive !== null
-            && (time() - strtotime($lastActive)) <= 12 * 3600;
-
-        return [
-            'username'      => $p['player_name'] ?: ($account['username'] ?? '—'),
-            'race'          => $p['race'],
-            'points'        => $p['points'],
-            'online_recent' => $onlineRecent,
-            'collectors'    => $cols,
-            'buildings'   => $bldCount,
-            'research'    => $resCount,
-            'resources'   => [
-                'multiplex' => round((float)($res['multiplex'] ?? 0)),
-                'dyharra'   => round((float)($res['dyharra']   ?? 0)),
-                'iradium'   => round((float)($res['iradium']   ?? 0)),
-                'eternium'  => round((float)($res['eternium']  ?? 0)),
-                'tronic'    => round((float)($res['tronic']    ?? 0)),
-            ],
-            'ships_total' => array_sum(array_column($ships, 'quantity')),
-            'defenses'    => array_map(fn($d) => ['type'=>$d['defense_type'],'qty'=>$d['quantity']], $defs),
-            'in_build'    => $inBuild,
-        ];
-    }
-
-    private function gatherAgentData(string $mission, int $tid, Database $db, int $ownerId = 0): array
-    {
-        switch ($mission) {
-            case 'messages':
-                // Alle nicht gelöschten Systemmeldungen des Ziels aus den letzten 24 h.
-                // Fremde "Feindliche Flotte"-Alarme werden ausgeblendet — eigene
-                // (Spy-Angriffe, sofern entdeckt) bleiben sichtbar, da sie den
-                // Spy-Spieler-Namen im Body referenzieren.
-                $myName = $ownerId
-                    ? (string)$db->fetchValue("SELECT player_name FROM players WHERE id=?", [$ownerId])
-                    : '';
-                $msgs = $db->fetchAll(
-                    "SELECT subject, body, type, sent_at FROM messages
-                     WHERE player_id = ?
-                       AND deleted_at IS NULL
-                       AND sent_at >= NOW() - INTERVAL 24 HOUR
-                     ORDER BY sent_at DESC",
-                    [$tid]
-                );
-                $filtered = [];
-                foreach ($msgs as $m) {
-                    $isAttackAlert = str_contains($m['subject'], 'Feindliche Flotte')
-                                  || str_starts_with($m['subject'], '⚔');
-                    if ($isAttackAlert) {
-                        // Nur einblenden wenn es um den eigenen (Spy-)Angriff geht
-                        if (!$myName || !str_contains($m['body'], $myName)) continue;
-                    }
-                    // Body wird im Bericht nicht angezeigt
-                    unset($m['body']);
-                    $filtered[] = $m;
-                }
-                return ['messages' => $filtered];
-
-            case 'technology':
-                $blds = $db->fetchAll("SELECT building_type FROM buildings WHERE player_id=?", [$tid]);
-                $res  = $db->fetchAll("SELECT research_type FROM research WHERE player_id=?", [$tid]);
-                return ['buildings' => array_column($blds,'building_type'), 'research' => array_column($res,'research_type')];
-
-            case 'fleet':
-                // Heimatflotte (slot 0) und Flotten 1–3
-                $fleets = $db->fetchAll(
-                    "SELECT slot_number, status, ships_json FROM fleets
-                     WHERE player_id = ? AND slot_number BETWEEN 0 AND 3
-                     ORDER BY slot_number",
-                    [$tid]
-                );
-                return ['fleets' => $fleets];
-
-            case 'alliance':
-                $am = $db->fetchOne("SELECT alliance_id FROM alliance_members WHERE player_id=?", [$tid]);
-                if (!$am) return ['alliance' => null];
-                $ally = $db->fetchOne("SELECT name, tag FROM alliances WHERE id=?", [$am['alliance_id']]);
-                return ['alliance' => $ally];
-
-            case 'systemstatus':
-                // Aufträge der eigenen Flotten 1–3 mit ETA — kein Ziel preisgeben
-                $fleets = $db->fetchAll(
-                    "SELECT slot_number, status, mission, arrives_in_ticks, ticks_total
-                     FROM fleets
-                     WHERE player_id = ?
-                       AND slot_number BETWEEN 1 AND 3
-                       AND status IN ('outbound','returning','defending')
-                     ORDER BY slot_number",
-                    [$tid]
-                );
-                return ['fleets' => $fleets];
-
-            default:
-                return [];
+        if (!$target) $this->fail("Ziel {$sectorNum}:{$sysNum} nicht gefunden.", $coordQuery);
+        if ((int)$target['id'] === (int)$this->player['id']) $this->fail('Das eigene System kann nicht ausspioniert werden.', $coordQuery);
+        if ((int)($this->serverCfg['intel_block_sector1'] ?? 1) === 1
+            && ($sectorNum === 1 || Intel::sectorOf($db, (int)$this->player['id']) === 1)) {
+            $this->fail('Sektor 1 ist für den Geheimdienst gesperrt – weder von dort noch dorthin sind Einsätze möglich.', $coordQuery);
         }
+        return [$target, $coordQuery];
     }
 
-    private function saveReport(int $ownerId, int $targetId, string $type, array $data, Database $db): void
+    private function fail(string $msg, string $coordQuery = ''): never
     {
-        $json = json_encode($data, JSON_UNESCAPED_UNICODE);
-        $db->execute(
-            "INSERT INTO intel_reports (owner_id, target_id, type, data, gathered_at)
-             VALUES (?,?,?,?,NOW())
-             ON DUPLICATE KEY UPDATE data=VALUES(data), gathered_at=NOW()",
-            [$ownerId, $targetId, $type, $json]
-        );
+        $_SESSION['game_error'] = $msg;
+        header('Location: ' . url('/game/' . $this->slug . '/intel' . $coordQuery));
+        exit;
     }
 
     private function sendMsg(Database $db, int $playerId, string $subject, string $body): void
     {
         $db->insert('messages', [
-            'player_id' => $playerId,
-            'type'      => 'intel',
-            'subject'   => $subject,
-            'body'      => $body,
-            'sent_at'   => date('Y-m-d H:i:s'),
+            'player_id' => $playerId, 'type' => 'intel', 'subject' => $subject, 'body' => $body, 'sent_at' => date('Y-m-d H:i:s'),
         ]);
     }
 }

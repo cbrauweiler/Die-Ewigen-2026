@@ -216,6 +216,8 @@ $router->post('/game/{slug}/intel/probe',                  [IntelController::cla
 $router->post('/game/{slug}/intel/agents',                 [IntelController::class, 'sendAgents']);
 $router->post('/game/{slug}/intel/build',                  [IntelController::class, 'build']);
 $router->get ('/game/{slug}/intel/report/{target}/{type}', [IntelController::class, 'report']);
+$router->get ('/game/{slug}/intel/target/{target}',        [IntelController::class, 'target']);
+$router->post('/game/{slug}/intel/status',                 [IntelController::class, 'setStatus']);
 $router->get ('/game/{slug}/politics',                          [PoliticsController::class, 'index']);
 $router->post('/game/{slug}/politics/vote',                     [PoliticsController::class, 'vote']);
 $router->post('/game/{slug}/politics/rename',                   [PoliticsController::class, 'rename']);

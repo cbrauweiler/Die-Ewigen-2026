@@ -343,15 +343,25 @@ $d = fn(string $key, mixed $fallback = '') =>
             <div style="font-size:0.72rem; color:var(--text-muted); margin-bottom:1rem; padding:0.5rem 0.75rem; background:var(--bg-mid); border-radius:var(--radius);">
                 Kosten und Bauzeit für Sonden und Agenten werden im <a href="<?= url('/admin/techtree?category=intel') ?>" style="color:var(--accent);">Techtree-Editor (Geheimdienst)</a> gepflegt.
                 Die Entdeckungschance einer Sonde ergibt sich aus den Scanner-Gebäuden des Ziels:
-                Weltraumscanner&nbsp;15&nbsp;%, Tachyonscanner&nbsp;30&nbsp;%, Neutronenscanner&nbsp;45&nbsp;%.
+                Weltraumscanner&nbsp;15&nbsp;%, Tachyonscanner&nbsp;30&nbsp;%, Neutronenscanner&nbsp;45&nbsp;% – das Ziel erfährt nur den Sektor der Sonde.
             </div>
 
-            <div style="font-size:0.72rem; color:var(--text-muted); margin-bottom:0.5rem;">Agenten – Erfolg & Verlust</div>
-            <div style="font-size:0.72rem; color:var(--accent); margin-bottom:0.5rem;">Erfolgschance gilt wenn eigene Agenten > Ziel-Agenten. Umkehrwert (1 – Erfolgschance) gilt wenn unterlegen.</div>
+            <div style="font-size:0.72rem; color:var(--text-muted); margin-bottom:0.5rem;">Agenten – nach dem Original</div>
+            <div style="font-size:0.72rem; color:var(--accent); margin-bottom:0.5rem;">Erfolgschance = eigene Agenten ÷ Ziel-Agenten × (100 + Rassenmodifikator) %, Ziel ohne Agenten = Höchstwert. Verluste je Einsatzart fest wie im Original (Spionage 1–10 % nur bei Misserfolg, Sabotage 1–2 % / 2–4 %).</div>
             <div class="config-grid">
-                <div class="form-group"><label>Erfolgschance (0–1)</label><input type="number" name="cfg_agent_success_max" value="<?= $d('agent_success_max') ?>" min="0" max="1" step="0.01"><span class="form-hint">z.B. 0.90 = 90% / 10% unterlegen</span></div>
-                <div class="form-group"><label>Verlust bei Misserfolg (0–1)</label><input type="number" name="cfg_agent_loss_on_fail" value="<?= $d('agent_loss_on_fail') ?>" min="0" max="1" step="0.01"><span class="form-hint">Anteil der eingesetzten Agenten</span></div>
-                <div class="form-group"><label>Konvertierungsrate (0–1)</label><input type="number" name="cfg_agent_convert_rate" value="<?= $d('agent_convert_rate') ?>" min="0" max="1" step="0.01"><span class="form-hint">Anteil gefangener Agenten die überlaufen</span></div>
+                <div class="form-group"><label>Max. Erfolgschance (%)</label><input type="number" name="cfg_intel_success_cap" value="<?= $d('intel_success_cap') ?>" min="1" max="100"><span class="form-hint">Original: 98</span></div>
+                <div class="form-group"><label>Sektor 1 sperren (0/1)</label><input type="number" name="cfg_intel_block_sector1" value="<?= $d('intel_block_sector1') ?>" min="0" max="1"><span class="form-hint">1 = keine Sonden/Agenten von oder nach Sektor 1 (Original)</span></div>
+            </div>
+            <div style="font-size:0.72rem; color:var(--text-muted); margin:0.75rem 0 0.5rem;">Sabotage – Wirkungsdauer, Abklingzeit pro Ziel, Wirkung</div>
+            <div class="config-grid">
+                <div class="form-group"><label>Kollektoren: Dauer (WT)</label><input type="number" name="cfg_sab_collector_duration" value="<?= $d('sab_collector_duration') ?>" min="0"><span class="form-hint">Original: 20</span></div>
+                <div class="form-group"><label>Kollektoren: Abklingzeit (WT)</label><input type="number" name="cfg_sab_collector_cooldown" value="<?= $d('sab_collector_cooldown') ?>" min="0"><span class="form-hint">Original: 96</span></div>
+                <div class="form-group"><label>Kollektoren: −Energie je Kollektor</label><input type="number" name="cfg_sab_collector_malus" value="<?= $d('sab_collector_malus') ?>" min="0" step="0.1"><span class="form-hint">Original: 6</span></div>
+                <div class="form-group"><label>Raumwerft: Dauer (WT)</label><input type="number" name="cfg_sab_shipyard_duration" value="<?= $d('sab_shipyard_duration') ?>" min="0"><span class="form-hint">Original: 12 – keine neuen Schiffe</span></div>
+                <div class="form-group"><label>Raumwerft: Abklingzeit (WT)</label><input type="number" name="cfg_sab_shipyard_cooldown" value="<?= $d('sab_shipyard_cooldown') ?>" min="0"><span class="form-hint">Original: 96</span></div>
+                <div class="form-group"><label>Missionssystem: Dauer (WT)</label><input type="number" name="cfg_sab_missions_duration" value="<?= $d('sab_missions_duration') ?>" min="0"><span class="form-hint">Original: 20</span></div>
+                <div class="form-group"><label>Missionssystem: Abklingzeit (WT)</label><input type="number" name="cfg_sab_missions_cooldown" value="<?= $d('sab_missions_cooldown') ?>" min="0"><span class="form-hint">Original: 96</span></div>
+                <div class="form-group"><label>Missionssystem: Dauer neuer Missionen +%</label><input type="number" name="cfg_sab_missions_pct" value="<?= $d('sab_missions_pct') ?>" min="0" step="0.1"><span class="form-hint">Original: 10</span></div>
             </div>
         </div>
 

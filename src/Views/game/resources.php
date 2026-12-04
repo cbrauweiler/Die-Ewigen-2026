@@ -8,6 +8,9 @@ $db = \DieEwigen\Core\Database::server($slug);
 $collectorCount = $collectors;
 $costParams     = \DieEwigen\Core\CollectorCost::params($serverCfg);
 $energyPerWt    = (float)($serverCfg['collector_energy_per_wt'] ?? 10);
+// Geheimdienst-Sabotage „Kollektoren“: weniger Energie je Kollektor (wie cron/wt.php)
+$colSabotage    = \DieEwigen\Core\Intel::activeAgainst(\DieEwigen\Core\Database::server($slug), (int)$player['id'], \DieEwigen\Core\Missions::roundWt(\DieEwigen\Core\Database::server($slug)))['collector'] ?? 0;
+if ($colSabotage) $energyPerWt = max(0.0, $energyPerWt - \DieEwigen\Core\Intel::sabotageParams('collector', $serverCfg)['effect']);
 
 $collectorMax   = (int)($serverCfg['collector_max'] ?? 0); // 0 = unbegrenzt
 $hardCap        = $collectorMax > 0 ? $collectorMax : 999999;
@@ -78,6 +81,7 @@ unset($_SESSION['game_error'], $_SESSION['game_success']);
 ?>
 
 <div class="game-page-title">Ressourcen & Energie</div>
+<?php if ($colSabotage): ?><div class="alert alert-error">🕵 Die Kollektoren wurden sabotiert: noch <strong><?= (int)$colSabotage ?> WT</strong> nur <?= \DieEwigen\Core\Intel::num($energyPerWt) ?> Energie je Kollektor.</div><?php endif; ?>
 
 <?php if ($error): ?><div class="alert alert-error"><?= htmlspecialchars($error) ?></div><?php endif; ?>
 <?php if ($success): ?><div class="alert alert-success"><?= htmlspecialchars($success) ?></div><?php endif; ?>

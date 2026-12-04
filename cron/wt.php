@@ -193,9 +193,12 @@ function runWT(\DieEwigen\Core\Database $db, array $server, \DieEwigen\Core\Data
            AND (vacation_until IS NULL OR vacation_until < NOW())
            AND deletion_at IS NULL"
     );
+    // Geheimdienst-Sabotage „Kollektoren“: −sab_collector_malus Energie je Kollektor (Original: 6)
+    $sabotaged = \DieEwigen\Core\Intel::activeAll($db, (int)$db->fetchValue("SELECT COALESCE(MAX(tick_number),0) FROM tick_log WHERE type='wt'"));
+    $sabMalus  = \DieEwigen\Core\Intel::sabotageParams('collector', $cfg)['effect'];
     foreach ($players as $p) {
         $boost = (float)($artifactSectorBonus['collector_pct'][$p['sector_id']] ?? 0);
-        processPlayerWT($db, $p, $cfg, $boost);
+        processPlayerWT($db, $p, $cfg, $boost, isset($sabotaged[(int)$p['id']]['collector']) ? $sabMalus : 0.0);
     }
 
     // 3c. Kollektor-Spawn-Effekte (würfeln pro Spieler im Sektor)
@@ -336,7 +339,7 @@ function processFinished(\DieEwigen\Core\Database $db, array $item, array $cfg):
 }
 
 // =============================================================================
-function processPlayerWT(\DieEwigen\Core\Database $db, array $player, array $cfg, float $collectorBoostPct = 0.0): void
+function processPlayerWT(\DieEwigen\Core\Database $db, array $player, array $cfg, float $collectorBoostPct = 0.0, float $collectorMalus = 0.0): void
 {
     $pid = $player['id'];
     $updates = [];
@@ -366,7 +369,7 @@ function processPlayerWT(\DieEwigen\Core\Database $db, array $player, array $cfg
     $collectorCount = (int)($colRow['quantity'] ?? 0);
 
     if ($collectorCount > 0) {
-        $energyPerWt = (float)($cfg['collector_energy_per_wt'] ?? 10);
+        $energyPerWt = max(0.0, (float)($cfg['collector_energy_per_wt'] ?? 10) - $collectorMalus);
         $totalEnergy = $collectorCount * $energyPerWt;
         // Sektorartefakt-Boost (additiv in %): wandelt 15 → Faktor 1.15
         if ($collectorBoostPct > 0) {
@@ -1397,6 +1400,10 @@ function processAccountDeletions(\DieEwigen\Core\Database $db, \DieEwigen\Core\D
         ];
         foreach ($cleanup as $tbl) {
             try { $db->execute("DELETE FROM {$tbl} WHERE player_id = ?", [$pid]); } catch (\Throwable) {}
+        }
+        foreach (['intel_probe_history' => ['owner_id', 'target_id'], 'intel_target_status' => ['owner_id', 'target_id'],
+                  'intel_sabotage' => ['attacker_id', 'target_id']] as $tbl => [$c1, $c2]) {
+            try { $db->execute("DELETE FROM {$tbl} WHERE {$c1} = ? OR {$c2} = ?", [$pid, $pid]); } catch (\Throwable) {}
         }
         // Hyperfunk- und Battle-Berichte enthalten andere Spalten
         try { $db->execute("DELETE FROM hyperfunk WHERE sender_id = ? OR receiver_id = ?", [$pid, $pid]); } catch (\Throwable) {}

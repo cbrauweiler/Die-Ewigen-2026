@@ -40,6 +40,9 @@ $activeKeys = array_column($activeList, 'mission_key');
 </div>
 <?php else: ?>
 
+<?php if (!empty($missionSabotage)): ?>
+<div class="alert alert-error">🕵 Das Missionssystem wurde sabotiert: Neu gestartete Missionen dauern noch <strong><?= (int)$missionSabotage ?> WT</strong> lang +<?= \DieEwigen\Core\Intel::num((float)$missionSabotagePct) ?> %.</div>
+<?php endif; ?>
 <!-- Kopf: Rundenalter, Skalierung, Kapazität -->
 <div class="card mission-head">
     <div><span class="mh-lbl">Rundenalter</span><span class="mh-val">WT <?= $fmt($wt) ?></span></div>

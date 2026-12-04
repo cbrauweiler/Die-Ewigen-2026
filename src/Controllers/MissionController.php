@@ -53,6 +53,8 @@ class MissionController extends GameController
             'maxActive'   => $maxActive,
             'shipName'    => $shipName,
             'wtMinutes'   => max(1, (int)($this->serverCfg['wt_interval'] ?? 3)),
+            'missionSabotage' => \DieEwigen\Core\Intel::activeAgainst($db, (int)$pid, $wt)['missions'] ?? 0,
+            'missionSabotagePct' => \DieEwigen\Core\Intel::sabotageParams('missions', $this->serverCfg)['effect'],
             'error'       => $error,
             'success'     => $success,
         ]);

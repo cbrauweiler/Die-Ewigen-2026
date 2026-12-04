@@ -340,7 +340,7 @@ CREATE TABLE IF NOT EXISTS `intel_missions` (
     `id`           INT UNSIGNED NOT NULL AUTO_INCREMENT,
     `attacker_id`  INT UNSIGNED NOT NULL,
     `target_id`    INT UNSIGNED NOT NULL,
-    `mission`      ENUM('messages','technology','fleet','alliance','systemstatus') NOT NULL,
+    `mission`      VARCHAR(24)  NOT NULL,
     `agents_sent`  SMALLINT UNSIGNED NOT NULL DEFAULT 1,
     `success`      TINYINT(1)   DEFAULT NULL,
     `agents_lost`  SMALLINT UNSIGNED NOT NULL DEFAULT 0,
@@ -354,13 +354,43 @@ CREATE TABLE IF NOT EXISTS `intel_reports` (
     `id`          INT UNSIGNED NOT NULL AUTO_INCREMENT,
     `owner_id`    INT UNSIGNED NOT NULL,
     `target_id`   INT UNSIGNED NOT NULL,
-    `type`        ENUM('probe','alliance','messages','technology','fleet','systemstatus') NOT NULL,
+    `type`        VARCHAR(24)  NOT NULL,
     `data`        JSON         NOT NULL,
     `gathered_at` DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (`id`),
     UNIQUE KEY `uq_owner_target_type` (`owner_id`, `target_id`, `type`),
     KEY `idx_owner`        (`owner_id`),
     KEY `fk_report_target` (`target_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `intel_probe_history` (
+    `id`          INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `owner_id`    INT UNSIGNED NOT NULL,
+    `target_id`   INT UNSIGNED NOT NULL,
+    `wt`          INT UNSIGNED NOT NULL DEFAULT 0,
+    `data`        JSON         NOT NULL,
+    `gathered_at` DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`id`),
+    KEY `idx_iph` (`owner_id`, `target_id`, `gathered_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `intel_target_status` (
+    `owner_id`  INT UNSIGNED NOT NULL,
+    `target_id` INT UNSIGNED NOT NULL,
+    `status`    TINYINT UNSIGNED NOT NULL DEFAULT 0,
+    PRIMARY KEY (`owner_id`, `target_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `intel_sabotage` (
+    `id`          INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `target_id`   INT UNSIGNED NOT NULL,
+    `attacker_id` INT UNSIGNED NOT NULL,
+    `kind`        VARCHAR(16)  NOT NULL,
+    `started_wt`  INT UNSIGNED NOT NULL,
+    `until_wt`    INT UNSIGNED NOT NULL,
+    `created_at`  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`id`),
+    KEY `idx_sab_target` (`target_id`, `kind`, `until_wt`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- -----------------------------------------------------------------------------

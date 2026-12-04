@@ -609,12 +609,12 @@ class GameController
             $attackerIds = array_unique(array_column($incoming, 'player_id'));
             $ph = implode(',', array_fill(0, count($attackerIds), '?'));
             $reports = $db->fetchAll(
-                "SELECT target_id, data FROM intel_reports WHERE owner_id=? AND target_id IN ({$ph}) AND type='probe'",
+                "SELECT target_id, data FROM intel_reports WHERE owner_id=? AND target_id IN ({$ph})",
                 array_merge([$pid], $attackerIds)
             );
             foreach ($reports as $r) {
                 $d = json_decode($r['data'], true);
-                $probeReports[$r['target_id']] = $d['race'] ?? null;
+                if (!empty($d['race'])) $probeReports[$r['target_id']] = $d['race'];
             }
         }
 

@@ -2,8 +2,16 @@
 $pageTitle = 'Geheimdienst';
 require ROOT . '/src/Views/game/partials/layout_start.php';
 
+use DieEwigen\Core\Intel;
+
+$fmt      = fn($n) => number_format((int)$n, 0, ',', '.');
 $allRaces = require ROOT . '/config/races.php';
-$cfg      = $serverCfg;
+[$preSec, $preSys] = array_pad(array_map('intval', explode(':', $targetCoord)), 2, 0);
+$canProbe = $hasGeheimdienst && empty($probeMissing);
+$canAgent = $hasGeheimdienst && empty($agentMissing);
+$resLabel = ['multiplex' => 'Multiplex', 'dyharra' => 'Dyharra', 'iradium' => 'Iradium', 'eternium' => 'Eternium', 'tronic' => 'Tronic'];
+$logLabel = fn(string $k) => $k === 'probe' ? 'Sonde' : (Intel::MISSIONS[$k]['label'] ?? ucfirst($k));
+$myMods   = Intel::RACE_MOD[$player['race']] ?? [];
 ?>
 
 <?php if ($error): ?><div class="alert alert-error"><?= htmlspecialchars($error) ?></div><?php endif; ?>
@@ -11,282 +19,207 @@ $cfg      = $serverCfg;
 
 <?php if (!$hasGeheimdienst): ?>
 <div class="card">
-    <div class="alert alert-info">
-        Du benötigst das Gebäude <strong>Geheimdienst</strong> um Spionage-Missionen durchzuführen.
-    </div>
+    <div class="alert alert-info">Du benötigst das Gebäude <strong>Geheimdienst</strong>, um Sonden zu bauen und Agenten auszubilden.</div>
 </div>
 <?php else: ?>
 
-<!-- Bauwarteschlange Geheimdienst -->
-<?php if (!empty($buildQueue)): ?>
-<div class="card" style="margin-bottom:1rem; padding:0.75rem 1rem;">
-    <div style="font-size:0.7rem; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.08em; margin-bottom:0.4rem;">Im Bau</div>
-    <?php foreach ($buildQueue as $q):
-        $label = $q['type'] === 'probe' ? 'Sonde' : 'Agent';
-        $pct   = $q['ticks_total'] > 0 ? round((1 - $q['ticks_remaining']/$q['ticks_total'])*100) : 0;
-    ?>
-    <div style="display:flex; align-items:center; gap:0.5rem; font-size:0.78rem; padding:0.3rem 0; border-bottom:1px solid rgba(30,45,80,0.3);">
-        <span class="queue-type-badge" style="min-width:72px; text-align:center;"><?= $label ?></span>
-        <span style="flex:1; color:var(--text-dim);">×<?= number_format($q['quantity']) ?></span>
-        <div class="progress-bar-wrap" style="width:70px; margin:0; flex-shrink:0;"><div class="progress-bar-fill" style="width:<?= $pct ?>%;"></div></div>
-        <span style="color:var(--gold); font-weight:600; min-width:42px; text-align:right;"><?= $q['ticks_remaining'] ?> WT</span>
+<!-- Kopf: Bestände -->
+<div class="card mission-head">
+    <div><span class="mh-lbl">Sonden</span><span class="mh-val"><?= $fmt($probes) ?></span></div>
+    <div title="Agenten auf Missionen stehen erst nach ihrer Rückkehr wieder bereit"><span class="mh-lbl">Agenten verfügbar</span><span class="mh-val" style="color:#c77dff;"><?= $fmt($agents) ?></span></div>
+    <?php if ($agentsOnMission > 0): ?>
+    <div><span class="mh-lbl">Auf Missionen</span><span class="mh-val" style="color:var(--text-dim);"><?= $fmt($agentsOnMission) ?></span></div>
+    <?php endif; ?>
+    <div><span class="mh-lbl">Rundenalter</span><span class="mh-val">WT <?= $fmt($wt) ?></span></div>
+    <div class="mh-hint">Sonden gehen beim Einsatz verloren. Agenten kehren zurück – nur wenn ein Einsatz entdeckt wird oder bei Sabotage werden einige enttarnt. Deine Agenten verteidigen zugleich gegen fremde Einsätze.</div>
+</div>
+
+<?php if ($againstMe): ?>
+<div class="card intel-alert">
+    <div class="section-title" style="margin-bottom:0.4rem;">🕵 Sabotage gegen dich</div>
+    <?php foreach ($againstMe as $kind => $left): ?>
+    <div class="intel-sab-row"><span><?= htmlspecialchars(Intel::effectText($kind, $serverCfg)) ?></span><span class="cost-chip cant-afford">noch <?= $fmt($left) ?> WT</span></div>
+    <?php endforeach; ?>
+</div>
+<?php endif; ?>
+
+<div class="intel-grid">
+    <!-- ═══ Sonde ═══ -->
+    <div class="card intel-card" id="sonde">
+        <div class="intel-card-head"><span class="intel-ico">🔭</span><div class="card-title" style="margin:0;">Sondeneinsatz</div></div>
+        <p class="intel-text">Eine Sonde liefert einen Überblick über ein System: Punkte, Schiffe, Türme, Einheiten im Bau, Kollektoren, Rasse und Rohstoffe – mit der Veränderung seit deinem letzten Bericht.</p>
+        <?php if (!$canProbe): ?>
+            <div class="alert alert-info" style="font-size:0.8rem;">Benötigt: <?= htmlspecialchars(implode(', ', array_column($probeMissing, 'name'))) ?></div>
+        <?php elseif ($probes < 1): ?>
+            <div class="alert alert-info" style="font-size:0.8rem;">Keine Sonden vorhanden – unten unter „Ausbildung &amp; Bau“ bauen.</div>
+        <?php else: ?>
+        <form method="POST" action="<?= url('/game/'.$slug.'/intel/probe') ?>" class="intel-form">
+            <div class="form-group intel-coord">
+                <label>Zielkoordinaten</label>
+                <div class="intel-coord-in">
+                    <input type="number" name="target_sector" value="<?= $preSec ?: '' ?>" min="1" placeholder="Sektor" required>
+                    <span>:</span>
+                    <input type="number" name="target_system" value="<?= $preSys ?: '' ?>" min="1" placeholder="System" required>
+                </div>
+            </div>
+            <button type="submit" class="btn btn-primary">Sonde starten</button>
+        </form>
+        <?php endif; ?>
+        <div class="intel-foot">Entdeckung durch die Scanner des Ziels: Weltraumscanner 15 %, Tachyonscanner 30 %, Neutronenscanner 45 %. Das Ziel erfährt nur den Sektor.</div>
+    </div>
+
+    <!-- ═══ Agenten ═══ -->
+    <div class="card intel-card" id="agent">
+        <div class="intel-card-head"><span class="intel-ico">🕵</span><div class="card-title" style="margin:0;">Agenteneinsatz</div></div>
+        <?php if (!$canAgent): ?>
+            <div class="alert alert-info" style="font-size:0.8rem;">Benötigt: <?= htmlspecialchars(implode(', ', array_column($agentMissing, 'name'))) ?></div>
+        <?php elseif ($agents < 1): ?>
+            <div class="alert alert-info" style="font-size:0.8rem;">Keine Agenten verfügbar – unten unter „Ausbildung &amp; Bau“ ausbilden<?= $agentsOnMission ? ' oder die Rückkehr von der Mission abwarten' : '' ?>.</div>
+        <?php else: ?>
+        <form method="POST" action="<?= url('/game/'.$slug.'/intel/agents') ?>" class="intel-form">
+            <div class="form-group intel-coord">
+                <label>Zielkoordinaten</label>
+                <div class="intel-coord-in">
+                    <input type="number" name="target_sector" value="<?= $preSec ?: '' ?>" min="1" placeholder="Sektor" required>
+                    <span>:</span>
+                    <input type="number" name="target_system" value="<?= $preSys ?: '' ?>" min="1" placeholder="System" required>
+                </div>
+            </div>
+            <div class="form-group" style="width:110px;">
+                <label>Agenten</label>
+                <input type="number" name="agent_count" value="<?= max(1, min($agents, $lastCount ?: $agents)) ?>" min="1" max="<?= $agents ?>">
+            </div>
+            <div class="form-group" style="flex:1 1 200px;">
+                <label>Einsatzziel</label>
+                <select name="mission" id="intel-mission" onchange="intelMissionInfo(this.value)">
+                    <optgroup label="Spionage">
+                    <?php foreach (Intel::MISSIONS as $k => $m): if (!empty($m['sabotage'])) continue; ?>
+                        <option value="<?= $k ?>" <?= $lastMission === $k ? 'selected' : '' ?>><?= $m['icon'] ?> <?= htmlspecialchars($m['label']) ?></option>
+                    <?php endforeach; ?>
+                    </optgroup>
+                    <optgroup label="Sabotage">
+                    <?php foreach (Intel::MISSIONS as $k => $m): if (empty($m['sabotage'])) continue; ?>
+                        <option value="<?= $k ?>" <?= $lastMission === $k ? 'selected' : '' ?>><?= $m['icon'] ?> <?= htmlspecialchars($m['label']) ?></option>
+                    <?php endforeach; ?>
+                    </optgroup>
+                </select>
+            </div>
+            <button type="submit" class="btn btn-primary">Einsatz starten</button>
+        </form>
+        <div class="intel-info" id="intel-mission-info"></div>
+        <?php endif; ?>
+        <div class="intel-foot">
+            Erfolgschance = deine Agenten ÷ Agenten des Ziels × (100 + Rassenmodifikator) %, höchstens <?= (int)($serverCfg['intel_success_cap'] ?? 98) ?> %.
+            Benötigt auf beiden Seiten: gleicher Sektor → Planetare Börse, sonst Weltraumhandelsgilde.
+            <?php if ($myMods): ?><br>Dein Rassenmodifikator:
+                <?php foreach ($myMods as $r => $mod): ?><span class="intel-mod <?= $mod > 0 ? 'pos' : ($mod < 0 ? 'neg' : '') ?>"><?= htmlspecialchars($allRaces[$r]['name'] ?? $r) ?> <?= $mod > 0 ? '+' : '' ?><?= $mod ?></span><?php endforeach; ?>
+            <?php endif; ?>
+        </div>
+    </div>
+</div>
+
+<!-- ═══ Ausbildung & Bau ═══ -->
+<div class="section-title" style="margin:1.25rem 0 0.75rem;">Ausbildung &amp; Bau</div>
+<div class="item-grid">
+<?php foreach ([['probe', $probeDef, $probeMissing, $probes, 'Bauen'], ['agent', $agentDef, $agentMissing, $agents, 'Ausbilden']] as [$type, $def, $missing, $have, $verb]):
+    $cost = array_filter(array_map('intval', $def['cost'] ?? [])); ?>
+    <div class="item-card">
+        <div class="item-card-header">
+            <div class="item-name"><?= $type === 'probe' ? '🔭' : '🕵' ?> <?= htmlspecialchars($def['name'] ?? ($type === 'probe' ? 'Sonde' : 'Agent')) ?></div>
+            <span class="text-muted text-sm">Vorhanden: <strong style="color:var(--text);"><?= $fmt($have) ?></strong></span>
+        </div>
+        <div class="item-desc"><?= htmlspecialchars($def['description'] ?? '') ?></div>
+        <div class="item-costs">
+            <?php foreach ($cost as $r => $v): ?>
+            <span class="cost-chip <?= (float)($resources[$r] ?? 0) >= $v ? 'can-afford' : 'cant-afford' ?>"><?= $fmt($v) ?> <?= $resLabel[$r] ?? $r ?></span>
+            <?php endforeach; ?>
+            <span class="cost-chip"><?= (int)($def['build_ticks'] ?? 1) ?> WT</span>
+        </div>
+        <?php if ($missing): ?>
+            <div class="text-muted text-sm" style="margin-top:0.6rem;">Benötigt: <?= htmlspecialchars(implode(', ', array_column($missing, 'name'))) ?></div>
+        <?php else: ?>
+        <form method="POST" action="<?= url('/game/'.$slug.'/intel/build') ?>" class="intel-build">
+            <input type="hidden" name="type" value="<?= $type ?>">
+            <input type="number" name="quantity" value="1" min="1" max="999999">
+            <button type="submit" class="btn btn-outline btn-sm"><?= $verb ?></button>
+        </form>
+        <?php endif; ?>
+    </div>
+<?php endforeach; ?>
+</div>
+<?php if ($buildQueue): ?>
+<div class="card" style="margin-top:0.75rem; padding:0.6rem 1rem;">
+    <div class="mission-sub" style="font-size:0.64rem; text-transform:uppercase; letter-spacing:0.08em; color:var(--text-muted);">Aktive Produktion</div>
+    <?php foreach ($buildQueue as $q): $pct = $q['ticks_total'] > 0 ? round((1 - $q['ticks_remaining'] / $q['ticks_total']) * 100) : 0; ?>
+    <div class="mission-run">
+        <div class="mr-name"><?= $q['type'] === 'probe' ? '🔭 Sonden' : '🕵 Agenten' ?></div>
+        <div class="mr-detail"><span><?= $fmt($q['quantity']) ?> Stück</span></div>
+        <div class="progress-bar-wrap" style="width:90px; margin:0; flex-shrink:0;"><div class="progress-bar-fill" style="width:<?= $pct ?>%;"></div></div>
+        <span class="mr-eta"><?= (int)$q['ticks_remaining'] ?> WT</span>
     </div>
     <?php endforeach; ?>
 </div>
 <?php endif; ?>
 
-<!-- ═══ 1. SONDE ════════════════════════════════════════════════════════════ -->
-<div class="card" style="margin-bottom:1.25rem;">
-    <div style="display:flex; align-items:center; justify-content:space-between; gap:0.75rem; margin-bottom:0.75rem;">
-        <div class="card-title" style="margin:0;">Sonde</div>
-        <div style="display:flex; align-items:baseline; gap:0.4rem;">
-            <span style="font-size:1.9rem; font-weight:700; color:var(--accent); line-height:1;"><?= number_format($probes) ?></span>
-            <span style="font-size:0.7rem; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.08em;">im Bestand</span>
-        </div>
-    </div>
-    <p class="text-sm text-dim" style="margin-bottom:0.875rem;">
-        Sendet eine Sonde zu einem Ziel und liefert rudimentäre Daten.
-        Sonden kehren nicht zurück.
-        <br />Entdeckung abhängig von den Scannern des Ziels (Weltraum 15&nbsp;%, Tachyon 30&nbsp;%, Neutron 45&nbsp;%).
-    </p>
-
-    <?php if (!$hasTransmitterfeld): ?>
-    <div class="alert alert-info" style="font-size:0.82rem;">
-        Benötigt: <strong>Transmitter-Technologie</strong> (Forschung)
-    </div>
-    <?php elseif ($probes < 1): ?>
-    <div class="alert alert-info" style="font-size:0.82rem;">
-        Keine Sonden im Bestand. Baue zuerst Sonden im Abschnitt "Bauen".
-    </div>
-    <?php else: ?>
-    <form method="POST" action="<?= url('/game/'.$slug.'/intel/probe') ?>">
-        <div style="display:flex; gap:0.5rem; align-items:flex-end; flex-wrap:wrap;">
-            <div class="form-group" style="margin:0; width:90px;">
-                <label>Sektor</label>
-                <input type="number" name="target_sector" value="<?= (int)explode(':', $targetCoord)[0] ?: '' ?>"
-                       min="1" placeholder="1" style="text-align:center;" required>
-            </div>
-            <div style="padding-bottom:0.6rem; color:var(--text-muted); font-size:1.1rem;">:</div>
-            <div class="form-group" style="margin:0; width:90px;">
-                <label>System</label>
-                <input type="number" name="target_system" value="<?= (int)(explode(':', $targetCoord)[1] ?? '') ?: '' ?>"
-                       min="1" placeholder="1" style="text-align:center;" required>
-            </div>
-            <button type="submit" class="btn btn-primary" style="flex-shrink:0; margin-bottom:0.05rem;">
-                🔭 Sonde abschicken
-            </button>
-        </div>
-    </form>
-    <?php endif; ?>
-</div>
-
-<!-- ═══ 2. AGENTEN ══════════════════════════════════════════════════════════ -->
-<div class="card" style="margin-bottom:1.25rem;">
-    <div style="display:flex; align-items:center; justify-content:space-between; gap:0.75rem; margin-bottom:0.75rem;">
-        <div class="card-title" style="margin:0;">Agenten</div>
-        <div style="display:flex; align-items:baseline; gap:0.4rem;">
-            <span style="font-size:1.9rem; font-weight:700; color:#8e44ad; line-height:1;"><?= number_format($agents) ?></span>
-            <span style="font-size:0.7rem; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.08em;">im Bestand</span>
-        </div>
-    </div>
-    <p class="text-sm text-dim" style="margin-bottom:0.875rem;">
-        Erfolgsrate überlegen: <?= round((float)($cfg['agent_success_max']??0.90)*100) ?>%
-        <br />Erfolgsrate unterlegen: <?= round((1.0-(float)($cfg['agent_success_max']??0.90))*100) ?>%
-    </p>
-
-    <?php if (!$hasTransmitterfeld): ?>
-    <div class="alert alert-info" style="font-size:0.82rem;">
-        Benötigt: <strong>Transmitter-Technologie</strong> (Forschung)
-    </div>
-    <?php elseif ($agents < 1): ?>
-    <div class="alert alert-info" style="font-size:0.82rem;">
-        Keine Agenten im Bestand. Baue zuerst Agenten im Abschnitt "Bauen".
-    </div>
-    <?php else: ?>
-    <form method="POST" action="<?= url('/game/'.$slug.'/intel/agents') ?>">
-        <div style="display:flex; gap:0.5rem; align-items:flex-end; flex-wrap:wrap; margin-bottom:0.875rem;">
-            <div class="form-group" style="margin:0;">
-                <label>Sektor</label>
-                <input type="number" name="target_sector" value="<?= (int)explode(':', $targetCoord)[0] ?: '' ?>"
-                       min="1" placeholder="1" style="width:70px; text-align:center;" required>
-            </div>
-            <div style="padding-bottom:0.55rem; color:var(--text-muted); font-size:1.1rem; line-height:2.2rem;">:</div>
-            <div class="form-group" style="margin:0;">
-                <label>System</label>
-                <input type="number" name="target_system" value="<?= (int)(explode(':', $targetCoord)[1] ?? '') ?: '' ?>"
-                       min="1" placeholder="1" style="width:70px; text-align:center;" required>
-            </div>
-            <div class="form-group" style="margin:0; flex:1; min-width:140px;">
-                <label>Mission</label>
-                <select name="mission">
-                    <option value="messages">Nachrichten</option>
-                    <option value="technology">Technologie</option>
-                    <option value="fleet">Flottenaufstellung</option>
-                    <option value="systemstatus">Systemstatus</option>
-                    <option value="alliance">Allianz-Zugehörigkeit</option>
-                </select>
-            </div>
-            <div class="form-group" style="margin:0; width:90px;">
-                <label>Agenten</label>
-                <input type="number" name="agent_count" value="<?= $agents ?>" min="1" max="<?= $agents ?>">
-            </div>
-            <div style="padding-bottom:0.05rem;">
-                <button type="submit" class="btn btn-primary">🕵 Entsenden</button>
-            </div>
-        </div>
-
-        <!-- Missions-Beschreibungen -->
-        <div style="font-size:0.72rem; color:var(--text-muted); margin-bottom:0.875rem; padding:0.5rem 0.75rem; background:var(--bg-mid); border-radius:var(--radius);">
-            <strong>Nachrichten:</strong> Systemmeldungen der letzten 24 h (ohne fremde Angriffe) ·
-            <strong>Technologie:</strong> Gebaute Gebäude &amp; erforschte Technologien ·
-            <strong>Flotte:</strong> Heimatflotte und Flotten 1–3 ·
-            <strong>Systemstatus:</strong> Aufträge der Flotten 1–3 mit ETA ·
-            <strong>Allianz:</strong> Allianz-TAG
-        </div>
-
-    </form>
-    <?php endif; ?>
-</div>
-
-<!-- ═══ 3. BAUEN ════════════════════════════════════════════════════════════ -->
-<div class="card" style="margin-bottom:1.25rem;">
-    <div class="card-title">Bauen / Ausbilden</div>
-
-    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:1.25rem;">
-
-        <?php
-        $renderBuild = function (array $def, array $missing, string $type, string $label, string $color, int $maxQty) use ($slug) {
-            $cost  = $def['cost']        ?? [];
-            $ticks = (int)($def['build_ticks'] ?? 1);
-            $name  = $def['name']        ?? $label;
-            $costParts = [];
-            foreach (['multiplex','dyharra','iradium','eternium','tronic'] as $r) {
-                $v = (int)($cost[$r] ?? 0);
-                if ($v > 0) $costParts[] = number_format($v).' '.ucfirst($r);
-            }
-            ?>
-            <div style="background:var(--bg-mid); border:1px solid var(--border); border-radius:var(--radius); padding:0.875rem;">
-                <div style="font-weight:600; color:<?= $color ?>; margin-bottom:0.5rem;"><?= htmlspecialchars($name) ?></div>
-                <div style="font-size:0.75rem; color:var(--text-muted); margin-bottom:0.6rem;">
-                    <?= implode(' + ', $costParts) ?: '—' ?> · <?= $ticks ?> WT
-                </div>
-                <?php if (!empty($missing)): ?>
-                <div class="alert alert-info" style="font-size:0.75rem; padding:0.4rem 0.6rem; margin-bottom:0.5rem;">
-                    Benötigt:
-                    <?php foreach ($missing as $i => $m): ?>
-                        <?= $i ? ' · ' : '' ?><strong><?= htmlspecialchars($m['name']) ?></strong>
-                    <?php endforeach; ?>
-                </div>
-                <?php else: ?>
-                <form method="POST" action="<?= url('/game/'.$slug.'/intel/build') ?>">
-                    <input type="hidden" name="type" value="<?= $type ?>">
-                    <div style="display:flex; gap:0.5rem; align-items:center;">
-                        <input type="number" name="quantity" value="1" min="1" max="<?= $maxQty ?>"
-                               style="width:80px; text-align:center;">
-                        <button type="submit" class="btn btn-outline btn-sm">
-                            <?= $type === 'agent' ? 'Ausbilden' : 'Bauen' ?>
-                        </button>
-                    </div>
-                </form>
-                <?php endif; ?>
-            </div>
-            <?php
-        };
-        $renderBuild($probeDef, $probeMissing, 'probe', 'Sonde', 'var(--accent)', 9999);
-        $renderBuild($agentDef, $agentMissing, 'agent', 'Agent', '#8e44ad',       999999);
-        ?>
-    </div>
-
-</div>
-
-<!-- ═══ 4. LETZTE MISSIONEN (gruppiert nach Ziel, top 5) ═══════════════════ -->
-<?php if (!empty($missionsByTarget)): ?>
-<div class="card">
-    <div class="card-title">Letzte Missionen</div>
-    <p class="text-sm text-dim" style="margin-bottom:0.875rem;">
-        Letzte 5 Ziele. Klick auf die Koordinate füllt Sonden- und Agenten-Formular oben.
-        Klick auf den Header öffnet die Mission-Liste.
-    </p>
-
-    <?php foreach (array_slice($missionsByTarget, 0, 5, true) as $grp):
-        $coord    = $grp['target_sector'].':'.$grp['target_sys_num'];
-        $count    = count($grp['missions']);
-        $detailId = 'mt-'.(int)$grp['target_id'];
-    ?>
-    <div style="border:1px solid var(--border); border-radius:var(--radius); margin-bottom:0.75rem; overflow:hidden;">
-        <div style="display:flex; align-items:center; gap:0.5rem; padding:0.55rem 0.75rem; background:var(--bg-mid); flex-wrap:wrap;">
-            <a href="#sonde" class="coord-badge"
-               title="Sonden- und Agenten-Formular mit dieser Koordinate vorausfüllen"
-               style="text-decoration:none;"
-               data-sector="<?= (int)$grp['target_sector'] ?>"
-               data-system="<?= (int)$grp['target_sys_num'] ?>"
-               onclick="setIntelCoord(this, event)"><?= htmlspecialchars($coord) ?></a>
-            <span style="font-weight:600; font-size:0.85rem; flex:1; cursor:pointer; user-select:none;"
-                  onclick="toggleMt('<?= $detailId ?>')">
-                <?= htmlspecialchars($grp['target_name'] ?: '—') ?>
+<!-- ═══ Letzte Einsätze ═══ -->
+<div class="section-title" style="margin:1.25rem 0 0.75rem;">Letzte Einsätze</div>
+<div class="card" style="padding:0.5rem 1rem;">
+<?php if (!$recentTargets): ?>
+    <div class="text-muted text-sm" style="padding:0.5rem 0;">Noch keine Einsätze.</div>
+<?php endif; ?>
+<?php foreach ($recentTargets as $t): $c = $t['sector'] . ':' . $t['system']; $st = (int)($targetStatus[$t['id']] ?? 0); ?>
+    <div class="intel-target">
+        <div class="intel-target-head">
+            <span class="coord-badge"><?= $c ?></span>
+            <a href="<?= url('/game/'.$slug.'/intel/target/'.$t['id']) ?>" class="intel-target-name"><?= htmlspecialchars($t['name'] ?: '—') ?></a>
+            <span class="intel-status s<?= $st ?>"><?= Intel::STATUS[$st] ?></span>
+            <span class="intel-target-actions">
+                <a href="#sonde" class="btn btn-ghost btn-sm" onclick="intelSetTarget(<?= $t['sector'] ?>, <?= $t['system'] ?>, 'sonde', event)">Sondenziel</a>
+                <a href="#agent" class="btn btn-ghost btn-sm" onclick="intelSetTarget(<?= $t['sector'] ?>, <?= $t['system'] ?>, 'agent', event)">Infiltration vorbereiten</a>
+                <a href="<?= url('/game/'.$slug.'/intel/target/'.$t['id']) ?>" class="btn btn-outline btn-sm">Dossier</a>
             </span>
-            <span style="font-size:0.7rem; color:var(--text-muted); cursor:pointer; user-select:none;"
-                  onclick="toggleMt('<?= $detailId ?>')">
-                <?= $count ?> Mission<?= $count===1?'':'en' ?>
-            </span>
-            <span id="<?= $detailId ?>-icon" style="color:var(--text-muted); font-size:0.75rem; cursor:pointer; margin-left:0.25rem;"
-                  onclick="toggleMt('<?= $detailId ?>')">▼</span>
         </div>
-        <div id="<?= $detailId ?>" style="display:none;" class="table-wrap">
-        <table style="margin:0;">
-            <thead>
-                <tr>
-                    <th>Mission</th>
-                    <th style="text-align:center; width:70px;">Agenten</th>
-                    <th style="text-align:center; width:120px;">Ergebnis</th>
-                    <th style="width:90px;">Zeit</th>
-                </tr>
-            </thead>
-            <tbody>
-            <?php foreach ($grp['missions'] as $m): ?>
-            <tr>
-                <td style="font-size:0.78rem;"><?= ucfirst($m['mission']) ?></td>
-                <td style="text-align:center; font-size:0.78rem;"><?= $m['agents_sent'] ?: '—' ?></td>
-                <td style="text-align:center;">
-                    <?php if ($m['success']): ?>
-                    <span style="color:var(--neon-green);">✓ Erfolg</span>
-                    <?php else: ?>
-                    <span style="color:var(--red);">✗ Fehlgeschlagen</span>
-                    <?php endif; ?>
-                </td>
-                <td style="font-size:0.72rem; color:var(--text-muted);"><?= date('d.m. H:i', strtotime($m['executed_at'])) ?></td>
-            </tr>
+        <div class="intel-log">
+            <?php foreach ($t['entries'] as $e): ?>
+            <span class="intel-log-item <?= $e['success'] ? 'ok' : 'fail' ?>" title="<?= date('d.m.Y H:i', strtotime($e['executed_at'])) ?>">
+                <?= htmlspecialchars($logLabel($e['mission'])) ?><?php if ((int)$e['agents_sent'] > 0): ?> · <?= $fmt($e['agents_sent']) ?> Ag.<?php endif; ?>
+                <?= $e['success'] ? '✓' : '✗' ?><?php if ((int)$e['agents_lost'] > 0): ?> −<?= $fmt($e['agents_lost']) ?><?php endif; ?>
+            </span>
             <?php endforeach; ?>
-            </tbody>
-        </table>
         </div>
     </div>
-    <?php endforeach; ?>
+<?php endforeach; ?>
 </div>
 
 <script>
-function toggleMt(id) {
-    const el   = document.getElementById(id);
-    const icon = document.getElementById(id + '-icon');
-    if (!el) return;
-    const open = el.style.display !== 'none';
-    el.style.display = open ? 'none' : 'block';
-    if (icon) icon.textContent = open ? '▼' : '▲';
+const INTEL_INFO = <?= json_encode($missionInfo, JSON_UNESCAPED_UNICODE) ?>;
+function intelMissionInfo(key) {
+    const el = document.getElementById('intel-mission-info');
+    const i = INTEL_INFO[key];
+    if (!el || !i) return;
+    let h = '<div>' + i.desc + '</div><div class="intel-info-facts">'
+          + '<span>Verluste bei Misserfolg <b>' + i.fail + '</b></span>'
+          + '<span>bei Erfolg <b>' + i.win + '</b></span>';
+    if (i.effect) {
+        h += '<span>Wirkung <b>' + i.effect + '</b></span><span>Dauer <b>' + i.duration + ' WT</b></span>'
+           + '<span>gegen dasselbe Ziel alle <b>' + i.cooldown + ' WT</b></span>';
+    }
+    el.innerHTML = h + '</div>';
 }
-// Füllt alle Sonden- und Agenten-Formulare mit der angeklickten Koordinate,
-// ohne die Seite neu zu laden.
-function setIntelCoord(el, ev) {
+function intelSetTarget(sec, sys, anchor, ev) {
     if (ev) ev.preventDefault();
-    const sector = el.dataset.sector;
-    const system = el.dataset.system;
-    document.querySelectorAll('input[name="target_sector"]').forEach(i => i.value = sector);
-    document.querySelectorAll('input[name="target_system"]').forEach(i => i.value = system);
-    // Sanftes Scrollen zur Sonden-Sektion, falls weiter unten geklickt wurde.
-    const anchor = document.getElementById('sonde') || document.querySelector('input[name="target_sector"]');
-    if (anchor) anchor.scrollIntoView({behavior: 'smooth', block: 'start'});
+    const box = document.getElementById(anchor);
+    if (!box) return;
+    box.querySelectorAll('input[name="target_sector"]').forEach(i => i.value = sec);
+    box.querySelectorAll('input[name="target_system"]').forEach(i => i.value = sys);
+    box.scrollIntoView({behavior: 'smooth', block: 'center'});
 }
-</script>
+const sel = document.getElementById('intel-mission');
+if (sel) intelMissionInfo(sel.value);
+<?php if ($action === 'agent' || $action === 'probe'): ?>
+document.getElementById('<?= $action === 'agent' ? 'agent' : 'sonde' ?>')?.scrollIntoView({block: 'center'});
 <?php endif; ?>
+</script>
 
 <?php endif; // hasGeheimdienst ?>
 

@@ -62,6 +62,7 @@ class ProductionController extends GameController
             'resources'    => $resources,
             'error'        => $error,
             'success'      => $success,
+            'shipyardSabotage' => \DieEwigen\Core\Intel::activeAgainst($db, (int)$pid, \DieEwigen\Core\Missions::roundWt($db))['shipyard'] ?? 0,
         ]);
     }
 
@@ -78,6 +79,13 @@ class ProductionController extends GameController
 
         if (!isset($buildings['raumwerft'])) {
             $_SESSION['game_error'] = 'Raumwerft erforderlich.';
+            header('Location: ' . url('/game/'.$this->slug.'/production')); exit;
+        }
+
+        // Geheimdienst-Sabotage: Raumwerft produktionsunfähig
+        $sab = \DieEwigen\Core\Intel::activeAgainst($db, $pid, \DieEwigen\Core\Missions::roundWt($db));
+        if (isset($sab['shipyard'])) {
+            $_SESSION['game_error'] = "Die Raumwerft wurde sabotiert und ist noch {$sab['shipyard']} WT produktionsunfähig.";
             header('Location: ' . url('/game/'.$this->slug.'/production')); exit;
         }
 

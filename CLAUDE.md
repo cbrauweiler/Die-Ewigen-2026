@@ -129,6 +129,17 @@
 
 ---
 
+## Geheimdienst nach dem Original (06.12.2026)
+- Regeln zentral in `src/Core/Intel.php` (de_2.0 `secret.php`), Controller `IntelController` (index, sendProbe, sendAgents, target = Dossier, setStatus, build), Views `game/intel.php` + `game/intel_report.php` (Dossier je Ziel, Route `/intel/target/{id}`; alte `/intel/report/{id}/{type}` leitet um).
+- **Sonde**: Einweg; Bericht = online (12 h), Punkte, Schiffe aller Flotten, Türme, Einheiten im Bau (ohne Gebäude/Forschung), Kollektoren, Rasse, 5 Rohstoffe. Verlauf `intel_probe_history` (je Ziel 10) → Differenz + „Rohstoffzuwachs je WT (M+2D+3I+4E)“. Entdeckung 15/30/45 % (Weltraum-/Tachyon-/Neutronenscanner), Ziel erfährt nur den **Sektor**.
+- **Agenten**: Erfolg % = eigene ÷ Ziel-Agenten × (100 + `Intel::RACE_MOD`), max. `intel_success_cap` (98), Ziel ohne Agenten = 98. Würfel 1..100, Erfolg bei Chance ≥ Wurf. Spionage bei Erfolg verlustfrei, Sabotage 1–2 %, Misserfolg je Einsatzart (`MISSIONS[..]['fail']`, 1–10 %), mind. 1, höchstens Agentenzahl des Ziels. Ziel bekommt bei Misserfolg Nachricht mit geschätzter Spanne, bei Sabotage-Erfolg eine Schadensmeldung; Ziel verliert nie Agenten. Keine Konvertierung mehr.
+- **Transmitterstrecke**: gleicher Sektor → beide `planetare_boerse`, sonst beide `weltraumhandelsgilde`. Sektor 1 gesperrt (`intel_block_sector1`).
+- **Einsatzarten**: messages, fleet (je Slot + Punktewert), fleetorders (Angriffsziel verborgen, Verteidigungsziel sichtbar), defense (+ Punktewert), technology, alliance, systemstatus (vom Ziel **entdeckte** Angreifer mit ETA 1/2 KT); jeder Bericht speichert die Rasse → `RaceVisibility` nimmt jeden `intel_reports`-Eintrag mit `race`.
+- **Sabotage** (`intel_sabotage`, kind collector/shipyard/missions): nicht im eigenen Sektor, nicht eigene Allianz/Bündnis (treaty accepted). Abklingzeit **pro Ziel** (`sab_*_cooldown`, 96 WT). Wirkung: Kollektoren −`sab_collector_malus` Energie je Kollektor (`processPlayerWT`, 5. Parameter), Raumwerft blockiert `ProductionController::build` + NPC-Schiffbau, Missionssystem: `Missions::start` Dauer × (1 + `sab_missions_pct`/100). Hinweise auf Ressourcen-, Produktions- und Missionsseite.
+- Migrationen `2026-12-06_intel_original.sql` (server: ENUM→VARCHAR, 3 Tabellen) und `…_config.sql` (portal: alte `agent_*`-Keys weg, Agententext).
+
+---
+
 ## Server-Config Kampf-Parameter
 | Key | Default | Beschreibung |
 |-----|---------|--------------|
@@ -237,7 +248,7 @@ Backups zur Referenz: `install/Backup-PortalDB_*.sql`, `install/Backup-ServerDB_
 ### Controller
 - `src/Controllers/GameController.php` – battleReport(), erhabenerRemaining, origin_sector/system in outgoing query, sector_name in ranking
 - `src/Controllers/MilitaryController.php` – Validierung ignoriert outbound/returning Schiffe, Verluste aus ships+fleets.ships_json, recall defending fleets, vacation-Check
-- `src/Controllers/IntelController.php` – Sonden-Nachricht mit Sektor:System Koordinaten
+- `src/Controllers/IntelController.php` – Sonden-Nachricht ans Ziel nur mit Sektor (Original), Regeln in `Core/Intel.php`
 - `src/Core/BattleReportRenderer.php` – zentrale KB-Render-Klasse
 
 ### Routen (index.php) – wichtige Ergänzungen

@@ -386,6 +386,12 @@ final class Missions
         $factor = self::factor($wt, $cfg);
         $s      = self::scaled($m, $factor, $cfg);
 
+        // Geheimdienst-Sabotage „Missionssystem“: neue Missionen dauern länger (Original +10 %)
+        $duration = max(1, (int)$m['duration_wt']);
+        if (Intel::isSabotaged($db, $pid, 'missions', $wt)) {
+            $duration = (int)ceil($duration * (1 + Intel::sabotageParams('missions', $cfg)['effect'] / 100));
+        }
+
         $db->beginTransaction();
         try {
             // Verfügbarkeit erst in der Transaktion prüfen (Doppelklick)
@@ -409,8 +415,8 @@ final class Missions
                 'loss_pct'        => (int)$m['loss_pct'],
                 'fail_loss_pct'   => (int)$m['fail_loss_pct'],
                 'cooldown_wt'     => (int)$m['cooldown_wt'],
-                'ticks_total'     => max(1, (int)$m['duration_wt']),
-                'ticks_remaining' => max(1, (int)$m['duration_wt']),
+                'ticks_total'     => $duration,
+                'ticks_remaining' => $duration,
                 'started_wt'      => $wt,
                 'started_at'      => date('Y-m-d H:i:s'),
             ]);

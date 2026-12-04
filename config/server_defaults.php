@@ -142,10 +142,17 @@ return [
     // (intel/sonde, intel/agent).
     // Sonden-Entdeckungschance ergibt sich aus den Scanner-Gebäuden des Ziels:
     // Weltraumscanner 15 %, Tachyonscanner 30 %, Neutronenscanner 45 %.
-    // Agenten – Erfolg & Verlust (bleiben Server-Balancing)
-    'agent_success_max'         => 0.90,
-    'agent_loss_on_fail'        => 0.10,
-    'agent_convert_rate'        => 0.10,
+    // Geheimdienst nach dem Original (Core\Intel): Erfolg = eigene/Ziel-Agenten × (100 + Rassenmod.) %
+    'intel_success_cap'         => 98,    // max. Erfolgschance in %
+    'intel_block_sector1'       => 1,     // Sektor 1 (Startsektor) für Sonden/Agenten gesperrt
+    'sab_collector_duration'    => 20,    // Sabotage Kollektoren: Wirkungsdauer (WT)
+    'sab_collector_cooldown'    => 96,    //   erneut gegen dasselbe Ziel erst nach (WT)
+    'sab_collector_malus'       => 6,     //   Energie weniger je Kollektor
+    'sab_shipyard_duration'     => 12,    // Sabotage Raumwerft: keine neuen Schiffe (WT)
+    'sab_shipyard_cooldown'     => 96,
+    'sab_missions_duration'     => 20,    // Sabotage Missionssystem: neue Missionen länger (WT)
+    'sab_missions_cooldown'     => 96,
+    'sab_missions_pct'          => 10,    //   Missionsdauer + %
 
     // -------------------------------------------------------------------------
     // Tronics (Zufallsvergabe pro Spieler pro WT)

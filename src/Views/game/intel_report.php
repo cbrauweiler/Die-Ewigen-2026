@@ -1,231 +1,199 @@
 <?php
-$pageTitle = 'Aufklärungsbericht';
+$pageTitle = 'Geheimdienstinformationen';
 require ROOT . '/src/Views/game/partials/layout_start.php';
 
+use DieEwigen\Core\Intel;
+use DieEwigen\Models\Techtree;
+
+$fmt      = fn($n) => number_format((int)$n, 0, ',', '.');
 $allRaces = require ROOT . '/config/races.php';
-$coord    = ($targetInfo['sector_number'] ?? '?') . ':' . ($targetInfo['system_number'] ?? '?');
-$typeLabels = [
-    'probe'        => 'Sonden-Bericht',
-    'technology'   => 'Agenten: Technologie',
-    'fleet'        => 'Agenten: Flottenaufstellung',
-    'alliance'     => 'Agenten: Allianz',
-    'messages'     => 'Agenten: Nachrichten',
-    'systemstatus' => 'Agenten: Systemstatus',
-];
-// Wenn die Aktion mit ?target=X:Y aufgerufen wurde, diese auch beim Zurück
-// mitnehmen, damit das Formular auf der Übersicht vorausgefüllt bleibt.
-$backUrl = url('/game/'.$slug.'/intel' . (!empty($targetCoord) ? '?target='.urlencode($targetCoord) : ''));
+$coord    = $targetInfo['sector_number'] . ':' . $targetInfo['system_number'];
+$tt       = $knownRace ? new Techtree($knownRace) : null;
+$shipName = fn(string $k) => $tt ? ($tt->name('ships', $k) ?: (Intel::SHIP_CLASSES[$k] ?? $k)) : (Intel::SHIP_CLASSES[$k] ?? $k);
+$stand    = fn(string $type) => isset($reports[$type]) ? date('d.m.Y H:i', strtotime($reports[$type]['at'])) : null;
+$resLabel = ['multiplex' => 'Multiplex', 'dyharra' => 'Dyharra', 'iradium' => 'Iradium', 'eternium' => 'Eternium', 'tronic' => 'Tronic'];
+$intelUrl = url('/game/'.$slug.'/intel?target='.urlencode($coord));
+
+// Differenz zum vorigen Sondenbericht
+$cur  = isset($probeHistory[0]) ? (json_decode($probeHistory[0]['data'], true) ?: []) : null;
+$prev = isset($probeHistory[1]) ? (json_decode($probeHistory[1]['data'], true) ?: []) : null;
+$diff = function ($now, $before) use ($fmt): string {
+    if ($before === null) return '';
+    $d = (int)$now - (int)$before;
+    $cls = $d > 0 ? 'plus' : ($d < 0 ? 'minus' : 'same');
+    return '<span class="intel-diff ' . $cls . '">' . ($d > 0 ? '+' : '') . $fmt($d) . '</span>';
+};
+$card = function (string $type, string $title) use ($stand): string {
+    $s = $stand($type);
+    return '<div class="intel-dossier-head"><span>' . $title . '</span>' . ($s ? '<span class="text-muted">Stand ' . $s . '</span>' : '') . '</div>';
+};
 ?>
 
-<?php if (!empty($error)):   ?><div class="alert alert-error"><?=   htmlspecialchars($error)   ?></div><?php endif; ?>
+<?php if (!empty($error)):   ?><div class="alert alert-error"><?= htmlspecialchars($error) ?></div><?php endif; ?>
 <?php if (!empty($success)): ?><div class="alert alert-success"><?= htmlspecialchars($success) ?></div><?php endif; ?>
 
-<div style="display:flex; align-items:center; gap:0.75rem; margin-bottom:1.25rem;">
-    <a href="<?= $backUrl ?>" class="btn btn-ghost btn-sm">← Zurück</a>
-    <div class="game-page-title" style="margin-bottom:0;">
-        <?= $typeLabels[$type] ?? 'Bericht' ?> –
-        <span class="coord-badge"><?= $coord ?></span>
+<div class="intel-dossier-top">
+    <a href="<?= url('/game/'.$slug.'/intel') ?>" class="btn btn-ghost btn-sm">← Geheimdienst</a>
+    <div class="game-page-title" style="margin:0;">
+        <?= htmlspecialchars($targetInfo['player_name']) ?> <span class="coord-badge"><?= $coord ?></span>
     </div>
-    <span style="font-size:0.72rem; color:var(--text-muted); margin-left:auto;">
-        Erfasst: <?= date('d.m.Y H:i', strtotime($report['gathered_at'])) ?>
-    </span>
 </div>
 
-<div class="card">
-<?php if ($type === 'probe'): ?>
-    <div class="card-title">Sonden-Daten</div>
-    <table style="width:100%; min-width:0; font-size:0.82rem;">
-        <?php if (array_key_exists('online_recent', $data)): ?>
-        <tr><td class="text-dim" style="padding:0.3rem 0; width:40%;">Online (letzte 12 h)</td>
-            <td style="font-weight:600; color:<?= $data['online_recent'] ? 'var(--neon-green)' : 'var(--red)' ?>;">
-                <?= $data['online_recent'] ? 'Ja' : 'Nein' ?>
-            </td></tr>
+<div class="card mission-head">
+    <div><span class="mh-lbl">Rasse</span>
+        <span class="mh-val" style="color:var(--race-<?= htmlspecialchars((string)$knownRace) ?>, var(--accent));"><?= $knownRace ? htmlspecialchars($allRaces[$knownRace]['name'] ?? $knownRace) : '?' ?></span></div>
+    <div><span class="mh-lbl">Allianz</span><span class="mh-val"><?php
+        if (!isset($reports['alliance'])) echo '?';
+        elseif (!empty($reports['alliance']['data']['alliance']['tag'])) echo '[' . htmlspecialchars($reports['alliance']['data']['alliance']['tag']) . ']';
+        else echo '–';
+    ?></span></div>
+    <form method="POST" action="<?= url('/game/'.$slug.'/intel/status') ?>" class="intel-status-form">
+        <span class="mh-lbl">Spielerstatus</span>
+        <input type="hidden" name="target_id" value="<?= (int)$targetInfo['id'] ?>">
+        <select name="status" onchange="this.form.submit()">
+            <?php foreach (Intel::STATUS as $k => $l): ?><option value="<?= $k ?>" <?= $status === $k ? 'selected' : '' ?>><?= $l ?></option><?php endforeach; ?>
+        </select>
+    </form>
+    <div class="intel-target-actions" style="margin-left:auto;">
+        <a href="<?= $intelUrl ?>&action=probe" class="btn btn-ghost btn-sm">🔭 Sondenziel</a>
+        <a href="<?= $intelUrl ?>&action=agent" class="btn btn-ghost btn-sm">🕵 Infiltration vorbereiten</a>
+    </div>
+</div>
+
+<div class="intel-dossier">
+
+<?php if (isset($reports['probe'])): $p = $reports['probe']['data'];
+    $ships = $p['ships'] ?? $p['ships_total'] ?? 0;
+    $def   = $p['defense'] ?? array_sum(array_column($p['defenses'] ?? [], 'qty'));
+    $pv    = $prev ?? null;
+?>
+<div class="card intel-dossier-card" id="probe">
+    <?= $card('probe', '🔭 Sondenbericht') ?>
+    <table class="intel-values">
+        <?php if (array_key_exists('online_recent', $p)): ?>
+        <tr><td>Online (letzte 12 h)</td><td style="color:<?= $p['online_recent'] ? 'var(--neon-green)' : 'var(--red)' ?>;"><?= $p['online_recent'] ? 'ja' : 'nein' ?></td><td></td></tr>
         <?php endif; ?>
-        <tr><td class="text-dim" style="padding:0.3rem 0; width:40%;">Spieler</td>
-            <td style="font-weight:600;"><?= htmlspecialchars($data['username']) ?></td></tr>
-        <tr><td class="text-dim" style="padding:0.3rem 0;">Rasse</td>
-            <td style="color:var(--race-<?= $data['race'] ?>);"><?= $allRaces[$data['race']]['name'] ?? $data['race'] ?></td></tr>
-        <tr><td class="text-dim" style="padding:0.3rem 0;">Punkte</td>
-            <td style="color:var(--gold); font-weight:600;"><?= number_format($data['points']) ?></td></tr>
-        <tr><td class="text-dim" style="padding:0.3rem 0;">Kollektoren</td>
-            <td class="text-accent"><?= number_format($data['collectors']) ?></td></tr>
-        <tr><td class="text-dim" style="padding:0.3rem 0;">Gebäude</td>
-            <td><?= number_format($data['buildings'] ?? 0) ?></td></tr>
-        <tr><td class="text-dim" style="padding:0.3rem 0;">Forschung</td>
-            <td><?= number_format($data['research'] ?? 0) ?></td></tr>
-        <tr><td class="text-dim" style="padding:0.3rem 0;">Schiffe gesamt</td>
-            <td><?= number_format($data['ships_total']) ?></td></tr>
-        <tr><td class="text-dim" style="padding:0.3rem 0;">Im Bau (Schiffe/Def.)</td>
-            <td><?= number_format($data['in_build']) ?></td></tr>
-        <tr><td class="text-dim" style="padding:0.3rem 0; vertical-align:top;">Ressourcen</td>
-            <td>
-                <?php foreach ($data['resources'] as $r => $v): ?>
-                <div style="font-size:0.78rem; padding:0.1rem 0;">
-                    <span class="text-muted"><?= ucfirst($r) ?>:</span> <?= number_format($v) ?>
-                </div>
-                <?php endforeach; ?>
-            </td></tr>
-        <?php if (!empty($data['defenses'])): ?>
-        <tr><td class="text-dim" style="padding:0.3rem 0; vertical-align:top;">Verteidigung</td>
-            <td><?php foreach ($data['defenses'] as $d): ?>
-                <span style="margin-right:0.5rem; font-size:0.78rem;"><?= htmlspecialchars($d['type']) ?>: <?= $d['qty'] ?></span>
-            <?php endforeach; ?></td></tr>
-        <?php endif; ?>
+        <tr><td>Punkte</td><td><?= $fmt($p['points'] ?? 0) ?></td><td><?= $diff($p['points'] ?? 0, $pv['points'] ?? null) ?></td></tr>
+        <tr><td>Schiffseinheiten</td><td><?= $fmt($ships) ?></td><td><?= $diff($ships, $pv ? ($pv['ships'] ?? $pv['ships_total'] ?? null) : null) ?></td></tr>
+        <tr><td>Verteidigungsanlagen</td><td><?= $fmt($def) ?></td><td><?= $diff($def, $pv['defense'] ?? null) ?></td></tr>
+        <tr><td>Einheiten im Bau</td><td><?= $fmt($p['in_build'] ?? 0) ?></td><td><?= $diff($p['in_build'] ?? 0, $pv['in_build'] ?? null) ?></td></tr>
+        <tr><td>Kollektoren</td><td><?= $fmt($p['collectors'] ?? 0) ?></td><td><?= $diff($p['collectors'] ?? 0, $pv['collectors'] ?? null) ?></td></tr>
     </table>
-
-<?php elseif ($type === 'technology'): ?>
-    <div class="card-title">Technologie-Stand</div>
-    <?php
-    $tt = new \DieEwigen\Models\Techtree($player['race']);
-    $builtB = count($data['buildings'] ?? []);
-    $builtR = count($data['research']  ?? []);
-    $totalB = count($tt->all('buildings'));
-    $totalR = count($tt->all('research'));
-    ?>
-    <div style="display:flex; gap:1.5rem; margin-bottom:1rem; font-size:0.82rem;">
-        <span>Gebäude: <strong class="text-accent"><?= $builtB ?></strong> / <?= $totalB ?></span>
-        <span>Forschung: <strong class="text-accent"><?= $builtR ?></strong> / <?= $totalR ?></span>
-    </div>
-    <?php if (!empty($data['buildings'])): ?>
-    <div style="margin-bottom:0.75rem;">
-        <div style="font-size:0.7rem; color:var(--text-muted); margin-bottom:0.3rem;">Gebäude</div>
-        <div style="display:flex; flex-wrap:wrap; gap:0.25rem;">
-            <?php foreach ($data['buildings'] as $k): ?>
-            <span class="ov-ship-chip"><?= htmlspecialchars($tt->name('buildings', $k) ?: $k) ?></span>
-            <?php endforeach; ?>
-        </div>
-    </div>
-    <?php endif; ?>
-    <?php if (!empty($data['research'])): ?>
-    <div>
-        <div style="font-size:0.7rem; color:var(--text-muted); margin-bottom:0.3rem;">Forschungen</div>
-        <div style="display:flex; flex-wrap:wrap; gap:0.25rem;">
-            <?php foreach ($data['research'] as $k): ?>
-            <span class="ov-ship-chip"><?= htmlspecialchars($tt->name('research', $k) ?: $k) ?></span>
-            <?php endforeach; ?>
-        </div>
-    </div>
-    <?php endif; ?>
-
-<?php elseif ($type === 'fleet'): ?>
-    <div class="card-title">Flottenaufstellung</div>
-    <?php
-    $slotNames   = [0=>'Heimatflotte',1=>'Flotte 1',2=>'Flotte 2',3=>'Flotte 3'];
-    $statusNames = ['home'=>'daheim','outbound'=>'unterwegs','defending'=>'verteidigt','returning'=>'Rückflug'];
-    // Reihenfolge = Schiffsklassen wie im Techtree (Jäger zuerst). Neutrale Klassennamen,
-    // damit der Bericht die Rasse nicht verrät (RaceVisibility).
-    $classNames  = ['jaeger'=>'Jäger','jagdboot'=>'Jagdboot','zerstoerer'=>'Zerstörer','kreuzer'=>'Kreuzer',
-                    'schlachtschiff'=>'Schlachtschiff','bomber'=>'Bomber','transmitterschiff'=>'Transmitter','traeger'=>'Träger'];
-    $order = array_keys((new \DieEwigen\Models\Techtree('eternal'))->all('ships'));
-    foreach (array_keys($classNames) as $k) if (!in_array($k, $order, true)) $order[] = $k;
-    $sortShips = function (array $ships) use ($order): array {
-        $out = [];
-        foreach ($order as $k) if ((int)($ships[$k] ?? 0) > 0) $out[$k] = (int)$ships[$k];
-        foreach ($ships as $k => $q) if ((int)$q > 0 && !isset($out[$k])) $out[$k] = (int)$q;
-        return $out;
-    };
-    $fleetTotals = [];
-    ?>
-    <?php foreach ($data['fleets'] ?? [] as $fleet): ?>
-    <div style="margin-bottom:0.75rem; padding:0.6rem; background:var(--bg-mid); border-radius:var(--radius);">
-        <div style="font-size:0.78rem; color:var(--text-dim); margin-bottom:0.3rem;">
-            <?= $slotNames[$fleet['slot_number']] ?? 'Flotte' ?>
-            <span style="color:var(--text-muted); margin-left:0.5rem;"><?= htmlspecialchars($statusNames[$fleet['status']] ?? $fleet['status']) ?></span>
-        </div>
-        <?php $ships = $sortShips(json_decode($fleet['ships_json'] ?? '{}', true) ?: []); ?>
-        <?php if ($ships): ?>
-        <div style="display:flex; flex-wrap:wrap; gap:0.25rem;">
-            <?php foreach ($ships as $shipKey => $qty): $fleetTotals[$shipKey] = ($fleetTotals[$shipKey] ?? 0) + $qty; ?>
-            <span class="ov-ship-chip"><?= htmlspecialchars($classNames[$shipKey] ?? $shipKey) ?>: <?= number_format($qty) ?></span>
-            <?php endforeach; ?>
-        </div>
-        <?php else: ?><span class="text-muted text-sm">Leer</span><?php endif; ?>
-    </div>
-    <?php endforeach; ?>
-    <?php $fleetTotals = $sortShips($fleetTotals); if ($fleetTotals): ?>
-    <div style="padding:0.6rem; border:1px solid rgba(var(--accent-rgb),0.35); border-radius:var(--radius);">
-        <div style="font-size:0.78rem; color:var(--accent); font-weight:600; margin-bottom:0.3rem;">
-            Summe aller Flotten <span style="color:var(--text-muted); font-weight:400; margin-left:0.5rem;"><?= number_format(array_sum($fleetTotals)) ?> Schiffe</span>
-        </div>
-        <div style="display:flex; flex-wrap:wrap; gap:0.25rem;">
-            <?php foreach ($fleetTotals as $shipKey => $qty): ?>
-            <span class="ov-ship-chip" style="font-weight:600;"><?= htmlspecialchars($classNames[$shipKey] ?? $shipKey) ?>: <?= number_format($qty) ?></span>
-            <?php endforeach; ?>
-        </div>
-    </div>
-    <?php endif; ?>
-
-<?php elseif ($type === 'alliance'): ?>
-    <div class="card-title">Allianz-Zugehörigkeit</div>
-    <?php if ($data['alliance']): ?>
-    <div style="font-size:1rem;">
-        <span style="color:var(--accent); font-weight:700;">[<?= htmlspecialchars($data['alliance']['tag']) ?>]</span>
-        <?= htmlspecialchars($data['alliance']['name']) ?>
-    </div>
+    <div class="intel-sub">Rohstoffe</div>
+    <table class="intel-values">
+        <?php foreach ($resLabel as $r => $l): ?>
+        <tr><td><?= $l ?></td><td><?= $fmt($p['resources'][$r] ?? 0) ?></td><td><?= $diff($p['resources'][$r] ?? 0, $pv['resources'][$r] ?? null) ?></td></tr>
+        <?php endforeach; ?>
+    </table>
+    <?php if ($pv): $wts = max(0, (int)$probeHistory[0]['wt'] - (int)$probeHistory[1]['wt']);
+        $gain = 0; foreach (['multiplex' => 1, 'dyharra' => 2, 'iradium' => 3, 'eternium' => 4] as $r => $w) $gain += ((int)($p['resources'][$r] ?? 0) - (int)($pv['resources'][$r] ?? 0)) * $w; ?>
+    <div class="intel-sub">Seit dem letzten Bericht (<?= date('d.m. H:i', strtotime($probeHistory[1]['gathered_at'])) ?>)</div>
+    <table class="intel-values">
+        <tr><td>Wirtschaftsticks seither</td><td><?= $fmt($wts) ?></td><td></td></tr>
+        <tr><td>Rohstoffzuwachs je WT <small class="text-muted">(M + 2D + 3I + 4E)</small></td>
+            <td><?= $wts > 0 && $gain > 0 ? $fmt($gain / $wts) : 'kein Zuwachs' ?></td><td></td></tr>
+    </table>
     <?php else: ?>
-    <p class="text-muted">Kein Allianz-Mitglied.</p>
+    <div class="intel-note">Erster Sondenbericht über dieses Ziel. Ab dem nächsten steht die Veränderung daneben.</div>
     <?php endif; ?>
+</div>
+<?php endif; ?>
 
-<?php elseif ($type === 'messages'): ?>
-    <div class="card-title">Nachrichten der letzten 24 Stunden</div>
-    <?php $msgs = $data['messages'] ?? []; ?>
-    <?php if (empty($msgs)): ?>
-    <p class="text-muted text-sm">Keine relevanten Systemmeldungen in den letzten 24 Stunden.</p>
-    <?php else: ?>
-    <?php foreach ($msgs as $msg): ?>
-    <div style="padding:0.4rem 0; border-bottom:1px solid rgba(30,45,80,0.3); font-size:0.78rem;">
-        <span style="color:var(--text-muted); font-size:0.68rem;"><?= date('d.m. H:i', strtotime($msg['sent_at'])) ?></span>
-        <span style="margin-left:0.5rem;"><?= htmlspecialchars($msg['subject']) ?></span>
-    </div>
-    <?php endforeach; ?>
-    <?php endif; ?>
-
-<?php elseif ($type === 'systemstatus'): ?>
-    <div class="card-title">Systemstatus – Aufträge der Flotten 1–3</div>
-    <?php
-    $fleets = $data['fleets'] ?? [];
-    $missionLabels = [
-        'attack' => 'Angriff',
-        'defend' => 'Verteidigung',
-        'return' => 'Rückkehr',
-    ];
-    $statusLabels = [
-        'outbound'  => 'unterwegs',
-        'returning' => 'auf dem Rückweg',
-        'defending' => 'in Verteidigung',
-    ];
-    ?>
-    <?php if (empty($fleets)): ?>
-    <p class="text-muted text-sm">Alle Flotten 1–3 sind im Heimatorbit.</p>
-    <?php else: ?>
-    <table style="width:100%; font-size:0.82rem;">
-        <thead>
-            <tr style="color:var(--text-muted); font-size:0.7rem; text-transform:uppercase; letter-spacing:0.06em;">
-                <th style="text-align:left; padding:0.3rem 0;">Flotte</th>
-                <th style="text-align:left;">Auftrag</th>
-                <th style="text-align:left;">Status</th>
-                <th style="text-align:right;">ETA</th>
-            </tr>
-        </thead>
+<?php if (isset($reports['fleet'])): $fl = $reports['fleet']['data']['fleets'] ?? [];
+    // Altes Format (Liste mit ships_json) → Slot => Schiffe
+    if ($fl && isset(reset($fl)['ships_json'])) { $tmp = []; foreach ($fl as $f) $tmp[(int)$f['slot_number']] = json_decode($f['ships_json'], true) ?: []; $fl = $tmp; }
+    $classes = array_keys(Intel::SHIP_CLASSES);
+    $used = array_values(array_filter($classes, fn($k) => array_sum(array_map(fn($s) => (int)($s[$k] ?? 0), $fl)) > 0));
+?>
+<div class="card intel-dossier-card intel-wide" id="fleet">
+    <?= $card('fleet', '🚀 Flottenaufstellung') ?>
+    <?php if (!$used): ?><div class="intel-note">Keine Schiffe.</div><?php else: ?>
+    <div class="table-wrap"><table class="intel-table">
+        <thead><tr><th>Schiffstyp</th><th>Heimat</th><th>Flotte I</th><th>Flotte II</th><th>Flotte III</th></tr></thead>
         <tbody>
-        <?php foreach ($fleets as $f):
-            $mission = $missionLabels[$f['mission'] ?? ''] ?? '—';
-            $status  = $statusLabels[$f['status']  ?? ''] ?? $f['status'];
-            $eta     = (int)($f['arrives_in_ticks'] ?? 0);
-        ?>
-        <tr>
-            <td style="padding:0.3rem 0;">Flotte <?= (int)$f['slot_number'] ?></td>
-            <td><?= htmlspecialchars($mission) ?></td>
-            <td style="color:var(--text-dim);"><?= htmlspecialchars($status) ?></td>
-            <td style="text-align:right; color:var(--gold); font-weight:600;">
-                <?= $eta > 0 ? $eta . ' WT' : '—' ?>
-            </td>
-        </tr>
+        <?php foreach ($used as $k): ?>
+            <tr><td><?= htmlspecialchars($shipName($k)) ?></td><?php for ($s = 0; $s <= 3; $s++): ?><td><?= $fmt($fl[$s][$k] ?? 0) ?></td><?php endfor; ?></tr>
         <?php endforeach; ?>
         </tbody>
-    </table>
+        <?php if ($tt): ?>
+        <tfoot><tr><td>Punktewert</td><?php for ($s = 0; $s <= 3; $s++): ?><td><?= $fmt(Intel::unitPoints($tt, 'ships', $fl[$s] ?? [])) ?></td><?php endfor; ?></tr></tfoot>
+        <?php endif; ?>
+    </table></div>
     <?php endif; ?>
-<?php endif; ?>
 </div>
+<?php endif; ?>
+
+<?php if (isset($reports['fleetorders'])): $or = $reports['fleetorders']['data']['orders'] ?? []; ?>
+<div class="card intel-dossier-card" id="fleetorders">
+    <?= $card('fleetorders', '🧭 Aufträge der Flotten') ?>
+    <table class="intel-values">
+        <?php foreach ([1 => 'Flotte I', 2 => 'Flotte II', 3 => 'Flotte III'] as $s => $l): ?>
+        <tr><td><?= $l ?></td><td colspan="2"><?= htmlspecialchars($or[$s] ?? 'Systemverteidigung') ?></td></tr>
+        <?php endforeach; ?>
+    </table>
+</div>
+<?php endif; ?>
+
+<?php if (isset($reports['defense'])): $dfs = $reports['defense']['data']['defenses'] ?? []; ?>
+<div class="card intel-dossier-card" id="defense">
+    <?= $card('defense', '🛡 Verteidigungsanlagen') ?>
+    <table class="intel-values">
+        <?php $towers = $tt ? $tt->all('defenses') : array_fill_keys(array_keys($dfs), []);
+        foreach ($towers as $k => $d): ?>
+        <tr><td><?= htmlspecialchars($tt ? $tt->name('defenses', $k) : $k) ?></td><td colspan="2"><?= $fmt($dfs[$k] ?? 0) ?></td></tr>
+        <?php endforeach; ?>
+        <?php if ($tt): ?><tr class="intel-sum"><td>Punktewert</td><td colspan="2"><?= $fmt(Intel::unitPoints($tt, 'defenses', $dfs)) ?></td></tr><?php endif; ?>
+    </table>
+</div>
+<?php endif; ?>
+
+<?php if (isset($reports['systemstatus']) && isset($reports['systemstatus']['data']['incoming'])): $in = $reports['systemstatus']['data']['incoming']; ?>
+<div class="card intel-dossier-card" id="systemstatus">
+    <?= $card('systemstatus', '📡 Systemstatus') ?>
+    <table class="intel-values">
+        <tr><td>Angreifende Schiffe, Ankunft in 1 KT</td><td colspan="2" style="color:<?= ($in[1] ?? 0) > 0 ? 'var(--red)' : 'inherit' ?>;"><?= $fmt($in[1] ?? 0) ?></td></tr>
+        <tr><td>Angreifende Schiffe, Ankunft in 2 KT</td><td colspan="2" style="color:<?= ($in[2] ?? 0) > 0 ? 'var(--red)' : 'inherit' ?>;"><?= $fmt($in[2] ?? 0) ?></td></tr>
+    </table>
+    <div class="intel-note">Nur Flotten, die die Scanner des Ziels bereits entdeckt haben.</div>
+</div>
+<?php endif; ?>
+
+<?php if (isset($reports['technology'])): $te = $reports['technology']['data']; $vt = $tt ?? new Techtree($player['race']); ?>
+<div class="card intel-dossier-card intel-wide" id="technology">
+    <?= $card('technology', '🔬 Entwicklungen') ?>
+    <?php foreach (['buildings' => 'Gebäude', 'research' => 'Forschungen'] as $cat => $l): ?>
+    <div class="intel-sub"><?= $l ?> (<?= count($te[$cat] ?? []) ?>)</div>
+    <div class="intel-chips">
+        <?php foreach ($te[$cat] ?? [] as $k): ?><span class="ov-ship-chip"><?= htmlspecialchars($vt->name($cat, $k) ?: $k) ?></span><?php endforeach; ?>
+        <?php if (empty($te[$cat])): ?><span class="text-muted text-sm">keine</span><?php endif; ?>
+    </div>
+    <?php endforeach; ?>
+</div>
+<?php endif; ?>
+
+<?php if (isset($reports['messages'])): $ms = $reports['messages']['data']['messages'] ?? []; ?>
+<div class="card intel-dossier-card intel-wide" id="messages">
+    <?= $card('messages', '✉ Nachrichten') ?>
+    <?php if (!$ms): ?><div class="intel-note">Keine Nachrichten.</div><?php endif; ?>
+    <?php foreach ($ms as $m): $atk = ($m['type'] ?? '') === 'combat'; ?>
+    <div class="intel-msg <?= $atk ? 'combat' : '' ?>">
+        <span class="intel-msg-time"><?= date('d.m. H:i', strtotime($m['sent_at'])) ?></span>
+        <div><div class="intel-msg-subj"><?= htmlspecialchars($m['subject']) ?></div>
+        <?php if (!empty($m['body'])): ?><div class="intel-msg-body"><?= htmlspecialchars($m['body']) ?></div><?php endif; ?></div>
+    </div>
+    <?php endforeach; ?>
+</div>
+<?php endif; ?>
+
+</div>
+
+<?php
+$missing = array_diff(array_keys(Intel::MISSIONS), array_keys($reports));
+$missing = array_filter($missing, fn($k) => empty(Intel::MISSIONS[$k]['sabotage']));
+if (!isset($reports['probe'])) array_unshift($missing, 'probe');
+if ($missing): ?>
+<div class="intel-note" style="margin-top:0.75rem;">Noch keine Daten:
+    <?= htmlspecialchars(implode(', ', array_map(fn($k) => $k === 'probe' ? 'Sondenbericht' : Intel::MISSIONS[$k]['label'], $missing))) ?>.</div>
+<?php endif; ?>
 
 <?php require ROOT . '/src/Views/game/partials/layout_end.php'; ?>

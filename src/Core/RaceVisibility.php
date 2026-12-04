@@ -10,7 +10,7 @@ namespace DieEwigen\Core;
  *  - Mitglieder der eigenen Allianz: immer
  *  - Spieler im eigenen Sektor: ja – außer in Sektor 1 (Startsektor), sonst
  *    kennte man bei Rundenbeginn die Rasse jedes Gegners
- *  - alle anderen: nur mit Sondenbericht (intel_reports, type 'probe')
+ *  - alle anderen: nur mit Geheimdienstbericht (intel_reports: Sonde oder gelungener Agenteneinsatz)
  *
  * Nutzung: einmal mit dem Betrachter anlegen, preload() mit allen IDs der Seite
  * aufrufen (eine Abfrage je Datenart), dann race($id, $echteRasse) je Zeile.
@@ -52,11 +52,11 @@ final class RaceVisibility
             $this->sectorNum[(int)$r['player_id']] = (int)$r['number'];
         }
         foreach ($this->db->fetchAll(
-            "SELECT target_id, data FROM intel_reports WHERE owner_id = ? AND type = 'probe' AND target_id IN ($ph)",
+            "SELECT target_id, data FROM intel_reports WHERE owner_id = ? AND target_id IN ($ph) ORDER BY type = 'probe' DESC",
             array_merge([$this->viewerId], $ids)
         ) as $r) {
             $race = json_decode($r['data'] ?? '{}', true)['race'] ?? null;
-            if ($race) $this->probe[(int)$r['target_id']] = $race;
+            if ($race && !isset($this->probe[(int)$r['target_id']])) $this->probe[(int)$r['target_id']] = $race;
         }
     }
 
