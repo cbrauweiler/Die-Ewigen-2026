@@ -515,6 +515,45 @@ $fmt        = fn(?string $dt) => $dt ? date('d.m.Y H:i', strtotime($dt)) : '—'
          ═══════════════════════════════════════════════════════════════════════ -->
     <div class="tab-pane" data-tab-pane="rules">
 
+        <!-- Missionen -->
+        <div class="card" style="margin-bottom:1.25rem;">
+            <div class="card-title">Missionen (Missionszentrale)</div>
+            <div class="config-grid">
+                <div class="form-group">
+                    <label>Missionen</label>
+                    <select name="cfg_missions_enabled">
+                        <option value="1" <?= $val('missions_enabled') != '0' ? 'selected' : '' ?>>An – Menüpunkt „Missionen“</option>
+                        <option value="0" <?= $val('missions_enabled') == '0' ? 'selected' : '' ?>>Aus</option>
+                    </select>
+                    <span class="form-hint">Katalog für alle Server unter Admin → Missionen</span>
+                </div>
+                <div class="form-group">
+                    <label>Gleichzeitige Missionen</label>
+                    <input type="number" name="cfg_mission_max_active" value="<?= $val('mission_max_active') ?>" min="1" max="10">
+                    <span class="form-hint">pro Spieler</span>
+                </div>
+                <div class="form-group">
+                    <label>Belohnungen (%)</label>
+                    <input type="number" name="cfg_mission_reward_pct" value="<?= $val('mission_reward_pct') ?>" min="0" max="1000" step="5">
+                    <span class="form-hint">100 = Katalogwerte, 150 = anderthalbfach</span>
+                </div>
+                <div class="form-group">
+                    <label>Skalierung: WT-Schritt</label>
+                    <input type="number" name="cfg_mission_scale_wt" value="<?= $val('mission_scale_wt') ?>" min="1">
+                    <span class="form-hint">Faktor = 1 + Stufe% · log₂(1 + WT / Schritt) – bei 500: WT 500 = ×2, WT 1.500 = ×3</span>
+                </div>
+                <div class="form-group">
+                    <label>Skalierung: Stufe (%)</label>
+                    <input type="number" name="cfg_mission_scale_pct" value="<?= $val('mission_scale_pct') ?>" min="0" max="500" step="5">
+                    <span class="form-hint">0 = keine Steigerung mit dem Rundenalter</span>
+                </div>
+                <div class="form-group">
+                    <label>Skalierung: max. Faktor</label>
+                    <input type="number" name="cfg_mission_scale_max" value="<?= $val('mission_scale_max') ?>" min="1" max="100" step="0.5">
+                </div>
+            </div>
+        </div>
+
         <!-- NPCs -->
         <div class="card" style="margin-bottom:1.25rem;">
             <div class="card-title">NPCs (Bot-Spieler)</div>

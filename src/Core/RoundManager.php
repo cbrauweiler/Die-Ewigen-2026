@@ -193,6 +193,7 @@ class RoundManager
             'trade_offers', 'trade_ship_deliveries', 'trade_log',
             'erhabener', 'sector_artifacts',
             'npc_profiles',   // NPCs bekommen in jeder Runde eine neue Persönlichkeit
+            'player_missions', // laufende Missionen + Abklingzeiten
             'converters',     // Energieverteilung → Standard 100 % Multiplex (Converters::normalize)
             'tick_log',   // Rundenalter (WT-Zähler) beginnt wieder bei 0 – Siegmodus 'ticks', Artefakte, Tronic-Skalierung
         ];

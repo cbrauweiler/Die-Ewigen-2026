@@ -47,6 +47,9 @@ $navItems += [
     'sector'       => ['icon' => '⬡', 'label' => 'Sektor'],
     'sectorstatus' => ['icon' => '⇡', 'label' => 'Sektorstatus'],
 ];
+if ((int)($serverCfg['missions_enabled'] ?? 1) === 1) {
+    $navItems['missions'] = ['icon' => '✪', 'label' => 'Missionen'];
+}
 if (!$politicsDisabled) {
     $navItems['politics'] = ['icon' => '⚖', 'label' => 'Politik'];
 }

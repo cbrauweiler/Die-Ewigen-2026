@@ -13,6 +13,7 @@
 define('ROOT', dirname(__DIR__));
 require_once ROOT . '/src/Core/Database.php';
 require_once ROOT . '/src/Core/Converters.php';
+require_once ROOT . '/src/Core/Missions.php';
 require_once ROOT . '/src/Models/Player.php';
 require_once ROOT . '/src/Models/Techtree.php';
 
@@ -170,6 +171,16 @@ function runWT(\DieEwigen\Core\Database $db, array $server, \DieEwigen\Core\Data
     // 2c. Handel: eingetroffene Schiffslieferungen + abgelaufene Anbote
     processTradeDeliveries($db);
     processTradeExpirations($db);
+
+    // 2d. Missionen (Missionszentrale): Restdauer runterzählen, fertige auswerten
+    try {
+        $missionsDone = \DieEwigen\Core\Missions::process($db, $cfg);
+        if ($missionsDone) echo "[WT]  {$missionsDone} Mission(en) abgeschlossen
+";
+    } catch (\Throwable $e) {
+        echo "[WT]  Missionen: Fehler {$e->getMessage()}
+";
+    }
 
     // 3a. Sektorartefakte: Sprung-Logik & passive Bonus-Ressourcen vor processPlayerWT,
     //     damit der Kollektor-Output-Bonus beim Wandler-Schritt schon greift.
@@ -947,6 +958,9 @@ function recalcAllPoints(\DieEwigen\Core\Database $db, array $cfg, \DieEwigen\Co
         // Trade-Tabellen existieren evtl. noch nicht — ignorieren
     }
 
+    // Schiffe auf Missionen zählen weiter zu den Punkten
+    $missionShips = \DieEwigen\Core\Missions::shipsOnMission($db);
+
     $players = $db->fetchAll("SELECT id, race FROM players");
     foreach ($players as $p) {
         $pid  = $p['id'];
@@ -977,6 +991,9 @@ function recalcAllPoints(\DieEwigen\Core\Database $db, array $cfg, \DieEwigen\Co
             $pts += (($scores['ships'][$sk][$race] ?? 0) * (int)$qty);
         }
         foreach (($tradeDeliveryShips[$pid] ?? []) as $sk => $qty) {
+            $pts += (($scores['ships'][$sk][$race] ?? 0) * (int)$qty);
+        }
+        foreach (($missionShips[(int)$pid] ?? []) as $sk => $qty) {
             $pts += (($scores['ships'][$sk][$race] ?? 0) * (int)$qty);
         }
 

@@ -327,3 +327,12 @@ Backups zur Referenz: `install/Backup-PortalDB_*.sql`, `install/Backup-ServerDB_
 - **Sektoransicht/-status**: kein „H“-Button mehr, Spielername ist der Hyperfunk-Link (`a.hf-name-link`). Sektoransicht blättert mit ←/→ und per Wischgeste (nicht in horizontal scrollbaren Tabellen).
 - **Kampfbericht**: keine Recyclotron-Zeile mehr (sah auch der Angreifer); nur die eigene Nachricht ans Ziel.
 - Spielversion steht am Ende der Menüleiste (`.gnl-version`).
+
+## Missionen (Stand: 04.12.2026)
+- **`src/Core/Missions.php`** ist die EINZIGE Stelle für die Regeln. Gebäude `missionszentrale` nötig, Menüpunkt „Missionen“ (nach Sektorstatus, `MissionController`, View `game/missions.php`), Server-Setting `missions_enabled`.
+- **Katalog** in der Portal-DB `missions` (Admin → Missionen, `AdminMissionController`, Super-Admin, CSRF). Fehlt die Tabelle/ist sie leer, legt `Missions::ensureCatalog()` sie aus `Missions::DEFAULTS` (10 Missionen) an; „Standardmissionen ergänzen“ fügt nur fehlende Schlüssel hinzu. Einsatz/Belohnung als JSON-Listen `[{type,key,base}]`, Typen in `UNIT_TYPES` (ship/agent/probe) und `REWARD_TYPES` (resource/tronic/collector/agent).
+- **Skalierung**: Faktor = 1 + `mission_scale_pct`/100 · log2(1 + WT/`mission_scale_wt`), max. `mission_scale_max` (Defaults 100 %/500/8 → WT 500 = ×2, 1500 = ×3). Einsatz + Ressourcen × Faktor, Tronic/Kollektoren/Agenten × (1 + (Faktor−1)/2), alles × `mission_reward_pct`. Werte werden beim Start festgeschrieben.
+- **Start** (`Missions::start`): Schiffe NUR aus der Heimatflotte (Slot 0), Agenten (`intel_agents`), Sonden (`intel_probes`); werden aus `ships`/`fleets` abgezogen. Max. `mission_max_active` gleichzeitig, jede Mission nur einmal gleichzeitig, Abklingzeit pro Spieler und Mission (`cooldown_until_wt`), Mindest-Rundenalter `min_round_wt`.
+- **WT** (`Missions::process` in wt.php, Schritt 2d): Restdauer −1; fertig → Erfolg würfeln (`success_pct`), Verluste `loss_pct` bzw. `fail_loss_pct` (±50 %), Rest zurück in Slot 0, Belohnung nur bei Erfolg (Kollektoren gedeckelt bei `collector_max`), Systemnachricht „🛰 Mission …“.
+- **Punkte**: Schiffe auf Mission zählen in `recalcAllPoints` weiter (`Missions::shipsOnMission`). Rundenreset leert `player_missions`.
+- Migrationen `2026-12-04_missions.sql` (portal) + `2026-12-04_player_missions.sql` (server); beide Tabellen legt der Code auch selbst an.

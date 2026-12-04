@@ -37,6 +37,7 @@ $pageTitle ??= 'Die Ewigen';
                             && !str_contains($uri, '/admin/players')
                             && !str_contains($uri, '/admin/support')
                             && !str_contains($uri, '/admin/combat-simulator')
+                            && !str_contains($uri, '/admin/missions')
                             && !$isSectorAdmin;
             ?>
             <a href="<?= url('/admin') ?>" class="nav-link <?= $adminActive ? 'active' : '' ?>">
@@ -46,6 +47,9 @@ $pageTitle ??= 'Die Ewigen';
             <?php if ($auth->isSuperAdmin()): ?>
             <a href="<?= url('/admin/techtree') ?>" class="nav-link <?= str_contains($_SERVER['REQUEST_URI'], '/admin/techtree') ? 'active' : '' ?>">
                 Technologien
+            </a>
+            <a href="<?= url('/admin/missions') ?>" class="nav-link <?= str_contains($_SERVER['REQUEST_URI'], '/admin/missions') ? 'active' : '' ?>">
+                Missionen
             </a>
             <a href="<?= url('/admin/combat-simulator') ?>" class="nav-link <?= str_contains($_SERVER['REQUEST_URI'], '/admin/combat-simulator') ? 'active' : '' ?>">
                 Kampfsimulator

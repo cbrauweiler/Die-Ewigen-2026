@@ -102,6 +102,14 @@ return [
     'defense_bonus'        => 10,   // % HP-Bonus für Verteidiger
     'collector_steal_pct'  => 15,   // Max % der Kollektoren die gestohlen werden
     'recyclotron_rate'     => 30,   // Recyclotron: % der eigenen Verluste (Baukosten, ohne Tronic), die das angegriffene Ziel zurückerhält
+
+    // Missionen (Gebäude Missionszentrale, Katalog unter Admin → Missionen)
+    'missions_enabled'     => 1,    // Menüpunkt „Missionen“ an/aus
+    'mission_max_active'   => 2,    // gleichzeitig laufende Missionen pro Spieler
+    'mission_scale_wt'     => 500,  // Rundenalter-Skalierung: Faktor = 1 + pct/100 · log2(1 + WT/scale_wt)
+    'mission_scale_pct'    => 100,  //   → bei 100 %: WT 500 = ×2, WT 1500 = ×3, WT 3500 = ×4
+    'mission_scale_max'    => 8,    //   Obergrenze des Faktors
+    'mission_reward_pct'   => 100,  // Belohnungen in % (Balancing)
     'attack_point_limit'   => 0.4,  // Min. Punkte-Anteil des Ziels an eigenen Punkten (0.4 = 40%)
 
     // NPCs

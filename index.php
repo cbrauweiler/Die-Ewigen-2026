@@ -93,12 +93,14 @@ use DieEwigen\Controllers\HyperfunkController;
 use DieEwigen\Controllers\ResourceController;
 use DieEwigen\Controllers\BuildController;
 use DieEwigen\Controllers\ProductionController;
+use DieEwigen\Controllers\MissionController;
 use DieEwigen\Controllers\DefenseController;
 use DieEwigen\Controllers\MilitaryController;
 use DieEwigen\Controllers\IntelController;
 use DieEwigen\Controllers\TradeController;
 use DieEwigen\Controllers\AdminTechtreeController;
 use DieEwigen\Controllers\AdminTechtreeCatController;
+use DieEwigen\Controllers\AdminMissionController;
 use DieEwigen\Controllers\AdminSupportController;
 use DieEwigen\Controllers\AllianceController;
 use DieEwigen\Controllers\PoliticsController;
@@ -205,6 +207,8 @@ $router->get ('/game/{slug}/sector',        [GameController::class, 'sector']);
 $router->get ('/game/{slug}/sector/{sector}', [GameController::class, 'sector']);
 $router->post('/game/{slug}/sector/{sector}/rename', [GameController::class, 'sectorRename']);
 $router->get ('/game/{slug}/sectorstatus',  [GameController::class, 'sectorStatus']);
+$router->get ('/game/{slug}/missions',       [MissionController::class, 'index']);
+$router->post('/game/{slug}/missions/start', [MissionController::class, 'start']);
 
 // Geheimdienst
 $router->get ('/game/{slug}/intel',                        [IntelController::class, 'index']);
@@ -263,6 +267,14 @@ $router->get ('/admin/techtree/categories/{id}/delete',  [AdminTechtreeCatContro
 // Admin Techtree
 $router->get ('/admin/combat-simulator',   [AdminController::class, 'combatSimulator']);
 $router->post('/admin/combat-simulator',   [AdminController::class, 'combatSimulator']);
+// Admin Missionen (Katalog)
+$router->get ('/admin/missions',               [AdminMissionController::class, 'index']);
+$router->post('/admin/missions/save',          [AdminMissionController::class, 'save']);
+$router->post('/admin/missions/defaults',      [AdminMissionController::class, 'defaults']);
+$router->get ('/admin/missions/new',           [AdminMissionController::class, 'edit']);
+$router->get ('/admin/missions/{id}',          [AdminMissionController::class, 'edit']);
+$router->post('/admin/missions/{id}/toggle',   [AdminMissionController::class, 'toggle']);
+$router->post('/admin/missions/{id}/delete',   [AdminMissionController::class, 'delete']);
 $router->get ('/admin/techtree',              [AdminTechtreeController::class, 'index']);
 $router->get ('/admin/techtree/new',          [AdminTechtreeController::class, 'edit']);
 $router->post('/admin/techtree/save',         [AdminTechtreeController::class, 'save']);
