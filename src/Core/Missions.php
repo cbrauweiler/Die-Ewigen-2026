@@ -6,7 +6,7 @@ namespace DieEwigen\Core;
 /**
  * Missionen (Gebäude „Missionszentrale“).
  *
- * Der Spieler schickt Einheiten (Schiffe der Heimatflotte, Agenten, Spionagesonden)
+ * Der Spieler schickt Einheiten (Schiffe der Heimatflotte, Agenten)
  * für eine feste Zahl an WTs los. Solange die Mission läuft, sind die Einheiten
  * weg (nicht in `ships`/`fleets`, zählen aber weiter zu den Punkten). Danach
  * kehren sie – abzüglich Verlusten – zurück, bei Erfolg mit Belohnung.
@@ -22,7 +22,9 @@ namespace DieEwigen\Core;
 final class Missions
 {
     public const RESOURCES   = ['multiplex', 'dyharra', 'iradium', 'eternium'];
-    public const UNIT_TYPES  = ['ship' => 'Schiff', 'agent' => 'Agenten', 'probe' => 'Spionagesonden'];
+    // Sonden werden nicht (mehr) eingesetzt; alte 'probe'-Einträge fallen in cleanList() raus,
+    // laufende Missionen mit Sonden geben sie in giveUnits() trotzdem zurück.
+    public const UNIT_TYPES  = ['ship' => 'Schiff', 'agent' => 'Agenten'];
     public const REWARD_TYPES = ['resource' => 'Ressource', 'tronic' => 'Tronic', 'collector' => 'Kollektoren', 'agent' => 'Agenten'];
     public const SHIP_KEYS   = ['jaeger', 'jagdboot', 'zerstoerer', 'kreuzer', 'schlachtschiff', 'bomber', 'transmitterschiff', 'traeger'];
     public const BUILDING    = 'missionszentrale';
@@ -32,14 +34,14 @@ final class Missions
         'bergbau_eskorte' => [
             'name' => 'Bergbau-Eskorte', 'icon' => '⛏', 'sort_order' => 10,
             'description' => 'Ein Bergbaukonsortium braucht Geleitschutz durch ein Asteroidenfeld. Bezahlt wird in Rohstoffen.',
-            'duration_wt' => 30, 'cooldown_wt' => 90, 'success_pct' => 95, 'loss_pct' => 3, 'fail_loss_pct' => 15, 'min_round_wt' => 0,
+            'duration_wt' => 30, 'cooldown_wt' => 90, 'success_pct' => 95, 'loss_pct' => 0, 'fail_loss_pct' => 0, 'min_round_wt' => 0,
             'units'   => [['type' => 'ship', 'key' => 'jaeger', 'base' => 300], ['type' => 'ship', 'key' => 'jagdboot', 'base' => 60]],
             'rewards' => [['type' => 'resource', 'key' => 'multiplex', 'base' => 30000], ['type' => 'resource', 'key' => 'dyharra', 'base' => 12000]],
         ],
         'konvoischutz' => [
             'name' => 'Konvoischutz', 'icon' => '🛡', 'sort_order' => 20,
             'description' => 'Ein Handelskonvoi durchquert umkämpften Raum. Deine Träger und Jäger halten ihm den Rücken frei.',
-            'duration_wt' => 40, 'cooldown_wt' => 120, 'success_pct' => 90, 'loss_pct' => 5, 'fail_loss_pct' => 25, 'min_round_wt' => 0,
+            'duration_wt' => 40, 'cooldown_wt' => 120, 'success_pct' => 90, 'loss_pct' => 0, 'fail_loss_pct' => 0, 'min_round_wt' => 0,
             'units'   => [['type' => 'ship', 'key' => 'kreuzer', 'base' => 15], ['type' => 'ship', 'key' => 'jaeger', 'base' => 250]],
             'rewards' => [['type' => 'resource', 'key' => 'multiplex', 'base' => 20000], ['type' => 'resource', 'key' => 'dyharra', 'base' => 15000],
                           ['type' => 'resource', 'key' => 'iradium', 'base' => 8000], ['type' => 'resource', 'key' => 'eternium', 'base' => 4000]],
@@ -47,7 +49,7 @@ final class Missions
         'piratennest' => [
             'name' => 'Piratennest ausheben', 'icon' => '☠', 'sort_order' => 30,
             'description' => 'Plünderer haben sich in einem Nebel verschanzt. Wer ihr Lager stürmt, behält die Beute – wenn er zurückkommt.',
-            'duration_wt' => 50, 'cooldown_wt' => 160, 'success_pct' => 75, 'loss_pct' => 10, 'fail_loss_pct' => 40, 'min_round_wt' => 0,
+            'duration_wt' => 50, 'cooldown_wt' => 160, 'success_pct' => 75, 'loss_pct' => 0, 'fail_loss_pct' => 0, 'min_round_wt' => 0,
             'units'   => [['type' => 'ship', 'key' => 'zerstoerer', 'base' => 40], ['type' => 'ship', 'key' => 'jagdboot', 'base' => 120]],
             'rewards' => [['type' => 'resource', 'key' => 'iradium', 'base' => 20000], ['type' => 'resource', 'key' => 'eternium', 'base' => 10000],
                           ['type' => 'tronic', 'key' => '', 'base' => 1]],
@@ -55,42 +57,42 @@ final class Missions
         'wrackfeld' => [
             'name' => 'Wrackfeld bergen', 'icon' => '♻', 'sort_order' => 40,
             'description' => 'Nach einer alten Raumschlacht treiben Tausende Wracks im All. Transmitter schleppen das Brauchbare heim.',
-            'duration_wt' => 60, 'cooldown_wt' => 200, 'success_pct' => 90, 'loss_pct' => 5, 'fail_loss_pct' => 20, 'min_round_wt' => 0,
+            'duration_wt' => 60, 'cooldown_wt' => 200, 'success_pct' => 90, 'loss_pct' => 0, 'fail_loss_pct' => 0, 'min_round_wt' => 0,
             'units'   => [['type' => 'ship', 'key' => 'transmitterschiff', 'base' => 30], ['type' => 'ship', 'key' => 'kreuzer', 'base' => 10]],
             'rewards' => [['type' => 'resource', 'key' => 'multiplex', 'base' => 50000], ['type' => 'resource', 'key' => 'iradium', 'base' => 15000]],
         ],
         'kollektorfelder' => [
             'name' => 'Verwaiste Kollektorfelder', 'icon' => '☀', 'sort_order' => 50,
             'description' => 'Eine aufgegebene Kolonie hat ihre Sonnenkollektoren zurückgelassen. Transmitter können sie einfangen und heimstrahlen.',
-            'duration_wt' => 80, 'cooldown_wt' => 400, 'success_pct' => 80, 'loss_pct' => 8, 'fail_loss_pct' => 35, 'min_round_wt' => 0,
+            'duration_wt' => 80, 'cooldown_wt' => 400, 'success_pct' => 80, 'loss_pct' => 0, 'fail_loss_pct' => 0, 'min_round_wt' => 0,
             'units'   => [['type' => 'ship', 'key' => 'transmitterschiff', 'base' => 50], ['type' => 'ship', 'key' => 'zerstoerer', 'base' => 20]],
             'rewards' => [['type' => 'collector', 'key' => '', 'base' => 3]],
         ],
         'tiefenraum' => [
             'name' => 'Tiefenraum-Vermessung', 'icon' => '🔭', 'sort_order' => 60,
-            'description' => 'Sonden vermessen unerforschte Regionen jenseits der Sektorgrenzen. Manche kehren nie zurück – manche bringen Tronic mit.',
-            'duration_wt' => 40, 'cooldown_wt' => 160, 'success_pct' => 85, 'loss_pct' => 20, 'fail_loss_pct' => 60, 'min_round_wt' => 0,
-            'units'   => [['type' => 'probe', 'key' => '', 'base' => 15]],
+            'description' => 'Schnelle Jagdboote vermessen unerforschte Regionen jenseits der Sektorgrenzen – und bringen manchmal Tronic mit.',
+            'duration_wt' => 40, 'cooldown_wt' => 160, 'success_pct' => 85, 'loss_pct' => 0, 'fail_loss_pct' => 0, 'min_round_wt' => 0,
+            'units'   => [['type' => 'ship', 'key' => 'jagdboot', 'base' => 80]],
             'rewards' => [['type' => 'tronic', 'key' => '', 'base' => 2], ['type' => 'resource', 'key' => 'eternium', 'base' => 6000]],
         ],
         'gilde_unterwandern' => [
             'name' => 'Unterwanderung der Handelsgilde', 'icon' => '🕵', 'sort_order' => 70,
             'description' => 'Deine Agenten schleusen sich in die Buchhaltung der Handelsgilde ein und zweigen Eternium ab.',
-            'duration_wt' => 30, 'cooldown_wt' => 180, 'success_pct' => 70, 'loss_pct' => 15, 'fail_loss_pct' => 60, 'min_round_wt' => 0,
+            'duration_wt' => 30, 'cooldown_wt' => 180, 'success_pct' => 70, 'loss_pct' => 0, 'fail_loss_pct' => 0, 'min_round_wt' => 0,
             'units'   => [['type' => 'agent', 'key' => '', 'base' => 8]],
             'rewards' => [['type' => 'resource', 'key' => 'eternium', 'base' => 15000], ['type' => 'tronic', 'key' => '', 'base' => 1]],
         ],
         'schattennetz' => [
             'name' => 'Anwerbung im Schattennetz', 'icon' => '👤', 'sort_order' => 80,
-            'description' => 'Erfahrene Agenten suchen in den Hinterhöfen der Raumhäfen nach neuen Talenten – Sonden halten die Verbindung.',
-            'duration_wt' => 60, 'cooldown_wt' => 300, 'success_pct' => 80, 'loss_pct' => 0, 'fail_loss_pct' => 50, 'min_round_wt' => 0,
-            'units'   => [['type' => 'agent', 'key' => '', 'base' => 5], ['type' => 'probe', 'key' => '', 'base' => 5]],
+            'description' => 'Erfahrene Agenten suchen in den Hinterhöfen der Raumhäfen nach neuen Talenten.',
+            'duration_wt' => 60, 'cooldown_wt' => 300, 'success_pct' => 80, 'loss_pct' => 0, 'fail_loss_pct' => 0, 'min_round_wt' => 0,
+            'units'   => [['type' => 'agent', 'key' => '', 'base' => 5]],
             'rewards' => [['type' => 'agent', 'key' => '', 'base' => 4]],
         ],
         'machtdemonstration' => [
             'name' => 'Machtdemonstration', 'icon' => '⚔', 'sort_order' => 90,
             'description' => 'Eine Flottenparade an der Grenze schüchtert die Nachbarn ein – sie zahlen Tribut in Tronic und Kollektoren.',
-            'duration_wt' => 100, 'cooldown_wt' => 480, 'success_pct' => 85, 'loss_pct' => 5, 'fail_loss_pct' => 20, 'min_round_wt' => 500,
+            'duration_wt' => 100, 'cooldown_wt' => 480, 'success_pct' => 85, 'loss_pct' => 0, 'fail_loss_pct' => 0, 'min_round_wt' => 500,
             'units'   => [['type' => 'ship', 'key' => 'schlachtschiff', 'base' => 6], ['type' => 'ship', 'key' => 'kreuzer', 'base' => 20],
                           ['type' => 'ship', 'key' => 'jaeger', 'base' => 400]],
             'rewards' => [['type' => 'tronic', 'key' => '', 'base' => 3], ['type' => 'collector', 'key' => '', 'base' => 2],
@@ -99,9 +101,8 @@ final class Missions
         'artefaktspur' => [
             'name' => 'Spur eines Artefakts', 'icon' => '✦', 'sort_order' => 100,
             'description' => 'Uralte Signale deuten auf ein Relikt der Vorläufer. Eine schwere Expedition folgt der Spur ins Ungewisse.',
-            'duration_wt' => 120, 'cooldown_wt' => 600, 'success_pct' => 60, 'loss_pct' => 10, 'fail_loss_pct' => 40, 'min_round_wt' => 1000,
-            'units'   => [['type' => 'ship', 'key' => 'traeger', 'base' => 4], ['type' => 'ship', 'key' => 'bomber', 'base' => 20],
-                          ['type' => 'probe', 'key' => '', 'base' => 10]],
+            'duration_wt' => 120, 'cooldown_wt' => 600, 'success_pct' => 60, 'loss_pct' => 0, 'fail_loss_pct' => 0, 'min_round_wt' => 1000,
+            'units'   => [['type' => 'ship', 'key' => 'traeger', 'base' => 4], ['type' => 'ship', 'key' => 'bomber', 'base' => 20]],
             'rewards' => [['type' => 'collector', 'key' => '', 'base' => 5], ['type' => 'tronic', 'key' => '', 'base' => 4]],
         ],
     ];
@@ -292,7 +293,11 @@ final class Missions
 
     // ─── Spielerzustand ──────────────────────────────────────────────────────
 
-    /** Verfügbare Einheiten: Schiffe der Heimatflotte (Slot 0), Agenten, Sonden. */
+    /**
+     * Verfügbare Einheiten: NUR Schiffe der Heimatflotte (Slot 0) – Schiffe in Flotten 1–3
+     * zählen nicht – und Agenten (`intel_agents`). Agenten auf Mission sind dort bereits
+     * abgezogen und stehen auch für Spionage/Abwehr nicht zur Verfügung, bis sie zurück sind.
+     */
     public static function available(Database $db, int $pid): array
     {
         $home = $db->fetchValue("SELECT ships_json FROM fleets WHERE player_id = ? AND slot_number = 0", [$pid]);

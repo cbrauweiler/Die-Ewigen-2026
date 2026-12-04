@@ -34,7 +34,7 @@ $activeKeys = array_column($activeList, 'mission_key');
         <a href="<?= url('/game/'.$slug.'/buildings') ?>">Zu den Gebäuden →</a>
     </div>
     <p class="text-muted text-sm" style="margin-top:0.75rem;">
-        Auf Missionen schickst du Schiffe deiner Heimatflotte, Agenten oder Spionagesonden für einige WT fort.
+        Auf Missionen schickst du Schiffe deiner Heimatflotte oder Agenten für einige WT fort.
         Kehren sie zurück, bringen sie Ressourcen, Tronic, Kollektoren oder neue Agenten mit.
     </p>
 </div>
@@ -45,7 +45,7 @@ $activeKeys = array_column($activeList, 'mission_key');
     <div><span class="mh-lbl">Rundenalter</span><span class="mh-val">WT <?= $fmt($wt) ?></span></div>
     <div title="Mit dem Rundenalter steigen benötigte Einheiten und Belohnungen"><span class="mh-lbl">Missionsstufe</span><span class="mh-val">× <?= str_replace('.', ',', (string)$factor) ?></span></div>
     <div><span class="mh-lbl">Laufende Missionen</span><span class="mh-val"><?= count($activeList) ?> / <?= $maxActive ?></span></div>
-    <div class="mh-hint">Schiffe kommen aus der <strong>Heimatflotte</strong>. Einheiten auf Mission stehen weder zum Angriff noch zur Verteidigung bereit, zählen aber weiter zu deinen Punkten.</div>
+    <div class="mh-hint">Schiffe kommen nur aus der <strong>Heimatflotte</strong> (Heimat: <?= $fmt(array_sum($available['ship'])) ?> Schiffe), Agenten aus deinem Bestand (verfügbar: <?= $fmt($available['agent']) ?>). Einheiten auf Mission stehen weder zum Angriff, zur Verteidigung noch für Spionage bereit, zählen aber weiter zu deinen Punkten.</div>
 </div>
 
 <?php if ($activeList): ?>
@@ -93,7 +93,11 @@ $activeKeys = array_column($activeList, 'mission_key');
         <div class="mission-facts">
             <span title="Dauer"><b><?= (int)$m['duration_wt'] ?> WT</b> <span class="text-muted"><?= $duration((int)$m['duration_wt']) ?></span></span>
             <span title="Erfolgschance">Erfolg <b><?= (int)$m['success_pct'] ?> %</b></span>
+            <?php if ((int)$m['loss_pct'] > 0 || (int)$m['fail_loss_pct'] > 0): ?>
             <span title="Erwartete Verluste bei Erfolg / bei Misserfolg">Verluste ≈ <?= (int)$m['loss_pct'] ?> / <?= (int)$m['fail_loss_pct'] ?> %</span>
+            <?php else: ?>
+            <span title="Alle Einheiten kehren zurück">Keine Verluste</span>
+            <?php endif; ?>
             <span title="Danach erst wieder startbar">Abklingzeit <?= (int)$m['cooldown_wt'] ?> WT</span>
         </div>
 
@@ -101,7 +105,7 @@ $activeKeys = array_column($activeList, 'mission_key');
         <div class="item-costs">
             <?php foreach ($s['units'] as $u): $have = Missions::haveOf($available, $u); ?>
             <span class="cost-chip <?= $have >= $u['qty'] ? 'can-afford' : 'cant-afford' ?>"
-                  title="Vorhanden: <?= $fmt($have) ?>"><?= $fmt($u['qty']) ?> <?= htmlspecialchars(Missions::label($u, $shipName)) ?></span>
+                  title="<?= $u['type'] === 'ship' ? 'In der Heimatflotte' : 'Verfügbar' ?>: <?= $fmt($have) ?>"><?= $fmt($u['qty']) ?> <?= htmlspecialchars(Missions::label($u, $shipName)) ?></span>
             <?php endforeach; ?>
         </div>
 
