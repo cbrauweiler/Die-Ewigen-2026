@@ -574,9 +574,9 @@ function tickNpc(
 
     $tryCollector = function() use ($db, $pid, $cfg, &$res, &$colFree, $colCount, $reload): bool {
         if (!$colFree) return false;
-        $exp   = (float)($cfg['collector_cost_exponent'] ?? 1.12);
-        $costM = (float)($cfg['collector_base_cost_m'] ?? 300) * pow($exp, $colCount);
-        $costD = (float)($cfg['collector_base_cost_d'] ?? 300) * pow($exp, $colCount);
+        $c     = \DieEwigen\Core\CollectorCost::single($colCount, $cfg);
+        $costM = $c['multiplex'];
+        $costD = $c['dyharra'];
         if ((float)$res['multiplex'] < $costM || (float)$res['dyharra'] < $costD) return false;
         $buildTicks = (int)($cfg['collector_build_wt'] ?? 4);
         $db->execute("UPDATE resources SET multiplex=multiplex-?, dyharra=dyharra-? WHERE player_id=?",

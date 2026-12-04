@@ -43,9 +43,12 @@ return [
     // Baukosten in Multiplex + Dyharra, exponentiell steigend
     // Formel: floor(base_cost * exponent^anzahl_vorhandener)
     // -------------------------------------------------------------------------
-    'collector_base_cost_m'     => 100,
-    'collector_base_cost_d'     => 20,
-    'collector_cost_exponent'   => 1.04,  // Kostenwachstum pro Kollektor
+    // Kollektor-Kosten wie im Original: Basis + floor(n²/Teiler·Faktor), n = Bestand + im Bau
+    'collector_base_cost_m'     => 1000,
+    'collector_base_cost_d'     => 100,
+    'collector_cost_factor_m'   => 150,
+    'collector_cost_factor_d'   => 20,
+    'collector_cost_divisor'    => 20,
     'collector_max'             => 500,   // Max. baubare Kollektoren (0=unbegrenzt)
     'collector_energy_per_wt'   => 100,   // Energie pro Kollektor pro WT
     'collector_build_wt'        => 4,     // Bauzeit Kollektor in Wirtschaftsticks

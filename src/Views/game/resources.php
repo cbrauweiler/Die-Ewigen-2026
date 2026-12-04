@@ -6,9 +6,7 @@ $db = \DieEwigen\Core\Database::server($slug);
 
 // Kollektoren
 $collectorCount = $collectors;
-$baseCostM      = (float)($serverCfg['collector_base_cost_m']  ?? 300);
-$baseCostD      = (float)($serverCfg['collector_base_cost_d']  ?? 300);
-$exponent       = (float)($serverCfg['collector_cost_exponent'] ?? 1.6);
+$costParams     = \DieEwigen\Core\CollectorCost::params($serverCfg);
 $energyPerWt    = (float)($serverCfg['collector_energy_per_wt'] ?? 10);
 
 $collectorMax   = (int)($serverCfg['collector_max'] ?? 0); // 0 = unbegrenzt
@@ -30,8 +28,9 @@ $buildWt = (int)($serverCfg['collector_build_wt'] ?? 4);
 $effectiveCount = $collectorCount + $inQueue;
 
 // Kosten für Kollektor #1
-$nextCostM = (int)floor($baseCostM * pow($exponent, $effectiveCount));
-$nextCostD = (int)floor($baseCostD * pow($exponent, $effectiveCount));
+$nextCost  = \DieEwigen\Core\CollectorCost::single($effectiveCount, $serverCfg);
+$nextCostM = $nextCost['multiplex'];
+$nextCostD = $nextCost['dyharra'];
 
 // Sektorartefakt-Boost auf Kollektor-Output (selbe Formel wie processPlayerWT in cron/wt.php)
 $artifactBoostPct = (float)($artifactEffects['collector_pct'] ?? 0);
@@ -71,15 +70,7 @@ foreach ($converterRows as $c) {
 // Wie viele Kollektoren kann sich der Spieler maximal leisten?
 $resM = (float)($resources['multiplex'] ?? 0);
 $resD = (float)($resources['dyharra']   ?? 0);
-$maxBuildable = 0;
-$cumM = 0; $cumD = 0;
-for ($i = 0; $i < min(999, $hardCap - $effectiveCount); $i++) {
-    $cm = (int)floor($baseCostM * pow($exponent, $effectiveCount + $i));
-    $cd = (int)floor($baseCostD * pow($exponent, $effectiveCount + $i));
-    if ($cumM + $cm > $resM || $cumD + $cd > $resD) break;
-    $cumM += $cm; $cumD += $cd;
-    $maxBuildable++;
-}
+$maxBuildable = \DieEwigen\Core\CollectorCost::affordable($effectiveCount, max(0, min(999, $hardCap - $effectiveCount)), $resM, $resD, $serverCfg)['count'];
 
 $error   = $_SESSION['game_error']   ?? null;
 $success = $_SESSION['game_success'] ?? null;
@@ -628,9 +619,7 @@ if (!empty($sectorInfo)):
 
 <script>
 // ─── Kollektoren-Kostenrechner ────────────────────────────────────────────────
-const baseCostM  = <?= $baseCostM ?>;
-const baseCostD  = <?= $baseCostD ?>;
-const exponent   = <?= $exponent ?>;
+const costP      = <?= json_encode($costParams) ?>; // Original-Formel, s. CollectorCost.php
 const effCount   = <?= $effectiveCount ?>;
 const resM       = <?= $resM ?>;
 const resD       = <?= $resD ?>;
@@ -645,8 +634,9 @@ function calcCosts(qty) {
     qty = Math.max(1, Math.min(Math.min(999, hardCap), parseInt(qty) || 1));
     let totalM = 0, totalD = 0, infinite = false;
     for (let i = 0; i < qty; i++) {
-        totalM += Math.floor(baseCostM * Math.pow(exponent, effCount + i));
-        totalD += Math.floor(baseCostD * Math.pow(exponent, effCount + i));
+        const n2 = (effCount + i) * (effCount + i) / costP.divisor;
+        totalM += Math.floor(costP.base_m + Math.floor(n2 * costP.fac_m));
+        totalD += Math.floor(costP.base_d + Math.floor(n2 * costP.fac_d));
         if (totalM >= PRICE_CAP || totalD >= PRICE_CAP) { infinite = true; break; }
     }
     const overM = infinite || totalM > resM;

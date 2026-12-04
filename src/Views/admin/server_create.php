@@ -176,18 +176,33 @@ $d = fn(string $key, mixed $fallback = '') =>
                 an aktive Wandler fließt. Energie ist kein lagerbarer Rohstoff.
             </div>
             <div class="config-grid">
+                <div class="form-group" style="grid-column:1/-1;">
+                    <span class="form-hint">Kosten nach dem Original: <strong>Basis + ⌊n² ÷ Teiler × Faktor⌋</strong>, n = vorhandene + im Bau befindliche Kollektoren (steigt beim Mehrfachbau je Kollektor). Original: Multiplex 1000 + n²/20·150, Dyharra 100 + n²/20·20.</span>
+                </div>
                 <div class="form-group">
                     <label>Basiskosten Multiplex</label>
-                    <input type="number" name="cfg_collector_base_cost_m" value="<?= $d('collector_base_cost_m') ?>" min="1">
+                    <input type="number" name="cfg_collector_base_cost_m" value="<?= $d('collector_base_cost_m') ?>" min="0">
+                    <span class="form-hint">Kosten des 1. Kollektors (Original 1000)</span>
                 </div>
                 <div class="form-group">
                     <label>Basiskosten Dyharra</label>
-                    <input type="number" name="cfg_collector_base_cost_d" value="<?= $d('collector_base_cost_d') ?>" min="1">
+                    <input type="number" name="cfg_collector_base_cost_d" value="<?= $d('collector_base_cost_d') ?>" min="0">
+                    <span class="form-hint">Kosten des 1. Kollektors (Original 100)</span>
                 </div>
                 <div class="form-group">
-                    <label>Preisexponent</label>
-                    <input type="number" name="cfg_collector_cost_exponent" value="<?= $d('collector_cost_exponent') ?>" min="1" max="2" step="0.01">
-                    <span class="form-hint">Basiskosten × Exponent^Anzahl</span>
+                    <label>Steigerungsfaktor Multiplex</label>
+                    <input type="number" name="cfg_collector_cost_factor_m" value="<?= $d('collector_cost_factor_m') ?>" min="0" step="0.01">
+                    <span class="form-hint">Faktor auf n²/Teiler (Original 150)</span>
+                </div>
+                <div class="form-group">
+                    <label>Steigerungsfaktor Dyharra</label>
+                    <input type="number" name="cfg_collector_cost_factor_d" value="<?= $d('collector_cost_factor_d') ?>" min="0" step="0.01">
+                    <span class="form-hint">Faktor auf n²/Teiler (Original 20)</span>
+                </div>
+                <div class="form-group">
+                    <label>Teiler (n²)</label>
+                    <input type="number" name="cfg_collector_cost_divisor" value="<?= $d('collector_cost_divisor') ?>" min="1" step="0.01">
+                    <span class="form-hint">Original 20 – größer = flachere Kurve</span>
                 </div>
                 <div class="form-group">
                     <label>Energie pro Kollektor/WT</label>

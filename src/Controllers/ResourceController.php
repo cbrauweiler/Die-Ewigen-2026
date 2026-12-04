@@ -24,16 +24,13 @@ class ResourceController extends GameController
             exit;
         }
 
-        $baseCostM   = (float)($cfg['collector_base_cost_m']  ?? 300);
-        $baseCostD   = (float)($cfg['collector_base_cost_d']  ?? 300);
-        $exponent    = (float)($cfg['collector_cost_exponent'] ?? 1.6);
         $wtSeconds   = (int)($cfg['wt_interval'] ?? 60) * 60;
         $speedFactor = (float)($cfg['speed_factor'] ?? 1.0);
 
         $count    = $this->playerModel->collectors($this->player['id']);
         $colMax   = (int)($cfg['collector_max'] ?? 0);
         $inQueue = (int)$db->fetchValue(
-            "SELECT COUNT(*) FROM build_queue WHERE player_id = ? AND type = 'collector'",
+            "SELECT COALESCE(SUM(quantity),0) FROM build_queue WHERE player_id = ? AND type = 'collector'",
             [$this->player['id']]
         );
         $effectiveCount = $count + $inQueue;
@@ -57,18 +54,11 @@ class ResourceController extends GameController
             header('Location: ' . url('/game/' . $this->slug . '/resources'));
             exit;
         }
-        $toBuild   = 0;
-        $totalM    = 0;
-        $totalD    = 0;
-
-        for ($i = 0; $i < $requested; $i++) {
-            $cm = (int)floor($baseCostM * pow($exponent, $effectiveCount + $i));
-            $cd = (int)floor($baseCostD * pow($exponent, $effectiveCount + $i));
-            if ($totalM + $cm > $resM || $totalD + $cd > $resD) break;
-            $totalM += $cm;
-            $totalD += $cd;
-            $toBuild++;
-        }
+        // Original-Formel (CollectorCost): n = Bestand + im Bau, steigt je Kollektor
+        $buy     = \DieEwigen\Core\CollectorCost::affordable($effectiveCount, $requested, $resM, $resD, $cfg);
+        $toBuild = $buy['count'];
+        $totalM  = $buy['multiplex'];
+        $totalD  = $buy['dyharra'];
 
         if ($toBuild === 0) {
             $_SESSION['game_error'] = 'Nicht genug Ressourcen für einen Kollektor.';

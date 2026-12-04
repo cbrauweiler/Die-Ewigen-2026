@@ -121,6 +121,14 @@
 
 ---
 
+## Kollektor-Kosten (Original, 05.12.2026)
+- Zentral in `src/Core/CollectorCost.php` (`single`, `affordable`, `params`) – genutzt von ResourceController, `game/resources.php` (inkl. JS-Rechner), `Techtree::cost`, `cron/npc.php`.
+- Formel wie de_2.0 `resource.php`: Multiplex = `base_m + ⌊n²/divisor·factor_m⌋` (1000 + n²/20·150), Dyharra = `base_d + ⌊n²/divisor·factor_d⌋` (100 + n²/20·20); n = Bestand + im Bau, steigt beim Mehrfachbau je Kollektor.
+- Keys: `collector_base_cost_m/d`, `collector_cost_factor_m/d`, `collector_cost_divisor` (alter `collector_cost_exponent` entfernt, Migration `2026-12-05_collector_cost_original.sql`).
+- Nicht übernommen: Original-Baukostenreduzierung (2 % je Sektorspieler mit Spezialisierung, max. 20 %) – Spezialisierungen gibt es hier nicht; Sektor-1-Limit 25.
+
+---
+
 ## Server-Config Kampf-Parameter
 | Key | Default | Beschreibung |
 |-----|---------|--------------|

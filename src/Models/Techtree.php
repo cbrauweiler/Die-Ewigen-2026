@@ -136,10 +136,7 @@ class Techtree
     public function cost(string $category, string $key, int $currentLevel = 0, array $serverCfg = []): array
     {
         if ($category === 'buildings' && $key === 'collector') {
-            return [
-                'multiplex' => (int)floor((float)($serverCfg['collector_base_cost_m'] ?? 300) * pow((float)($serverCfg['collector_cost_exponent'] ?? 1.6), $currentLevel)),
-                'dyharra'   => (int)floor((float)($serverCfg['collector_base_cost_d'] ?? 300) * pow((float)($serverCfg['collector_cost_exponent'] ?? 1.6), $currentLevel)),
-            ];
+            return \DieEwigen\Core\CollectorCost::single($currentLevel, $serverCfg);
         }
         return $this->items[$category][$key]['cost'] ?? [];
     }
