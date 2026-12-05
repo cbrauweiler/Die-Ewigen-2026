@@ -330,3 +330,24 @@ a.hf-name-link:hover, a.hf-name-link:focus-visible { color: var(--accent); borde
     .geh-los { margin-left: 0; }
     .geh-liste-spalten { columns: 1; }
 }
+
+/* ─── Allianzflottenstatus (alliance.php, Tab Flotten, wie ally_fleet.php) ─── */
+.ally-fl-summen { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.6rem; }
+.ally-fl-summen > div { display: flex; flex-direction: column; gap: 0.15rem; padding: 0.5rem 0.75rem; background: var(--bg-mid); border-radius: var(--radius); }
+.ally-fl-summen b { font-size: 1.1rem; font-variant-numeric: tabular-nums; }
+.ally-fl-gesamt { border: 1px solid rgba(var(--accent-rgb), 0.35); }
+.ally-fl-gesamt b { color: var(--accent); }
+.ally-fl-tabelle { width: 100%; font-size: 0.8rem; }
+.ally-fl-tabelle th:not(:first-child):not(:nth-child(2)):not(:nth-child(3)),
+.ally-fl-tabelle td:not(:first-child):not(:nth-child(2)):not(:nth-child(3)) { text-align: right; font-variant-numeric: tabular-nums; }
+.ally-fl-tabelle td small { display: block; font-size: 0.66rem; opacity: 0.8; }
+.ally-fl-legende { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; padding: 0.6rem 1rem; border-top: 1px solid var(--border); font-size: 0.72rem; }
+.ally-fl-legende span:not(.mh-lbl) { padding: 0.05rem 0.5rem; border: 1px solid var(--border); border-radius: 999px; color: var(--text-muted); }
+
+/* ─── Portal: Mein Konto ───────────────────────────────────────────────────── */
+.account-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1rem; margin-bottom: 1.25rem; align-items: start; }
+.account-grid .card { margin: 0; }
+.account-danger { border-color: rgba(231, 76, 60, 0.45); }
+.account-danger .card-title { color: #f87171; }
+.account-danger p { font-size: 0.88rem; line-height: 1.55; color: var(--text-dim); }
+.account-danger-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0 1rem; }

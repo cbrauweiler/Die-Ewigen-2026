@@ -139,8 +139,18 @@ unset($_SESSION['portal_success'], $_SESSION['portal_error']);
             if ($ps):
                 $vacStart = $ps['vacation_started_at'] ?? null;
                 $delAt    = $ps['deletion_at']         ?? null;
-                $isPaused = !empty($vacStart) || !empty($delAt);
-                if ($delAt):
+                $vacInactive = !empty($vacStart) && !empty($ps['vacation_inactive']) && empty($delAt);
+                // Urlaub wegen Inaktivität sperrt nicht: er endet beim Betreten des Servers
+                $isPaused = (!empty($vacStart) && !$vacInactive) || !empty($delAt);
+                if ($vacInactive):
+            ?>
+            <div style="margin-top:0.75rem; padding:0.6rem 0.75rem; background:rgba(74,158,255,0.08);
+                        border:1px solid rgba(74,158,255,0.4); border-radius:4px; font-size:0.8rem;
+                        color:var(--accent); line-height:1.5;">
+                <strong>🌴 Urlaubsmodus wegen Inaktivität</strong> seit <?= date('d.m.Y H:i', strtotime($vacStart)) ?>.<br>
+                Dein System wurde nach Sektor 1 verschoben. Der Urlaubsmodus endet, sobald du den Server betrittst.
+            </div>
+            <?php elseif ($delAt):
                     $relocAt    = strtotime($delAt) + 86400;
                     $finalAt    = strtotime($delAt) + 7 * 86400;
                     $delEndable = strtotime($delAt) + 86400; // gleiche Mindestlaufzeit wie Urlaub

@@ -331,7 +331,7 @@ class Player
     {
         try {
             $this->db->execute(
-                "UPDATE players SET vacation_started_at = NOW() WHERE id = ?",
+                "UPDATE players SET vacation_started_at = NOW(), vacation_inactive = 0 WHERE id = ?",
                 [$playerId]
             );
         } catch (\Throwable) {}
@@ -343,7 +343,7 @@ class Player
     {
         try {
             $this->db->execute(
-                "UPDATE players SET vacation_started_at = NULL WHERE id = ?",
+                "UPDATE players SET vacation_started_at = NULL, vacation_inactive = 0 WHERE id = ?",
                 [$playerId]
             );
         } catch (\Throwable) {}

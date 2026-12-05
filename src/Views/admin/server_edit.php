@@ -378,6 +378,21 @@ $fmt        = fn(?string $dt) => $dt ? date('d.m.Y H:i', strtotime($dt)) : '—'
             </div>
         </div>
 
+        <!-- Inaktivität -->
+        <div class="card" style="margin-bottom:1.25rem;">
+            <div class="card-title">Inaktive Accounts</div>
+            <p style="margin:-0.5rem 0 1rem 0; color:var(--text-dim); font-size:0.9rem;">
+                Wer so viele Tage nicht eingeloggt war, kommt in einen Urlaubsmodus, der sich jederzeit sofort beenden lässt, und wird nach Sektor 1 verschoben. NPCs sind ausgenommen.
+            </p>
+            <div class="config-grid">
+                <div class="form-group">
+                    <label>Inaktiv nach (Tagen)</label>
+                    <input type="number" name="cfg_inactivity_days" value="<?= $val('inactivity_days') ?>" min="0" max="365">
+                    <span class="form-hint">0 = abgeschaltet</span>
+                </div>
+            </div>
+        </div>
+
         <!-- Zufallsgeschenke -->
         <div class="card" style="margin-bottom:1.25rem;">
             <div class="card-title">Zufallsgeschenke pro Spieler pro WT</div>

@@ -63,6 +63,19 @@ class GameController
 
         // Pause-Sperre: bei aktivem Urlaubs- oder Löschmodus darf der Server nicht
         // betreten werden. Abbrechen geht ausschließlich über die Server-Kachel im Portal.
+        // Urlaub wegen Inaktivität (vom WT gesetzt) endet sofort, sobald der Spieler den Server betritt
+        if (!empty($player['vacation_started_at']) && !empty($player['vacation_inactive']) && empty($player['deletion_at'])) {
+            try {
+                \DieEwigen\Core\Database::server($slug)->execute(
+                    "UPDATE players SET vacation_started_at = NULL, vacation_inactive = 0 WHERE id = ?", [$player['id']]
+                );
+                $player['vacation_started_at'] = null;
+                $player['vacation_inactive']   = 0;
+                $this->player = $player;
+                $_SESSION['game_success'] = 'Willkommen zurück! Der Urlaubsmodus wegen Inaktivität wurde beendet. '
+                    . 'Dein System liegt jetzt in Sektor 1.';
+            } catch (\Throwable) {}
+        }
         $isPaused = !empty($player['vacation_started_at']) || !empty($player['deletion_at']);
         if ($isPaused) {
             $_SESSION['portal_error'] = !empty($player['deletion_at'])
@@ -119,6 +132,7 @@ class GameController
             "ALTER TABLE players ADD COLUMN IF NOT EXISTS vacation_started_at DATETIME DEFAULT NULL",
             "ALTER TABLE players ADD COLUMN IF NOT EXISTS deletion_at DATETIME DEFAULT NULL",
             "ALTER TABLE players ADD COLUMN IF NOT EXISTS deletion_relocated TINYINT(1) NOT NULL DEFAULT 0",
+            "ALTER TABLE players ADD COLUMN IF NOT EXISTS vacation_inactive TINYINT(1) NOT NULL DEFAULT 0",
         ];
         foreach ($statements as $sql) {
             try { $db->execute($sql); } catch (\Throwable) {}

@@ -32,6 +32,10 @@
                 Löschmodus aktiviert. Du wurdest abgemeldet. Sektor-1-Verschiebung in 24 Stunden,
                 finale Löschung in 7 Tagen. Auf der Portalseite kannst du den Modus abbrechen.
             </div>
+        <?php elseif ($notice === 'account_deleted'): ?>
+            <div class="alert alert-success">
+                Dein Account wurde gelöscht. Danke fürs Spielen!
+            </div>
         <?php endif; ?>
 
         <?php if (!empty($error)): ?>

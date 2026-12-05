@@ -46,6 +46,7 @@ CREATE TABLE IF NOT EXISTS `players` (
     `vacation_started_at`      DATETIME     DEFAULT NULL,
     `deletion_at`              DATETIME     DEFAULT NULL,
     `deletion_relocated`       TINYINT(1)   NOT NULL DEFAULT 0,
+    `vacation_inactive`        TINYINT(1)   NOT NULL DEFAULT 0,
     `option_hide_blocked`      TINYINT(1)   NOT NULL DEFAULT 0,
     `option_hide_built`        TINYINT(1)   NOT NULL DEFAULT 0,
     `option_energy_ui`         VARCHAR(16)  NOT NULL DEFAULT 'modern',

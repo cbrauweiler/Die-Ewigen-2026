@@ -87,6 +87,7 @@ if (is_file(ROOT . '/storage/maintenance.flag')) {
 use DieEwigen\Core\Router;
 use DieEwigen\Controllers\AuthController;
 use DieEwigen\Controllers\PortalController;
+use DieEwigen\Controllers\AccountController;
 use DieEwigen\Controllers\AdminController;
 use DieEwigen\Controllers\GameController;
 use DieEwigen\Controllers\HyperfunkController;
@@ -123,6 +124,9 @@ $router->get('/portal', [PortalController::class, 'dashboard']);
 $router->get('/',       [PortalController::class, 'dashboard']);
 $router->post('/portal/server/{slug}/vacation-off', [PortalController::class, 'cancelVacation']);
 $router->post('/portal/server/{slug}/deletion-off', [PortalController::class, 'cancelDeletion']);
+$router->get ('/portal/account',        [AccountController::class, 'show']);
+$router->post('/portal/account',        [AccountController::class, 'update']);
+$router->post('/portal/account/delete', [AccountController::class, 'delete']);
 
 // Admin
 $router->get ('/admin',                        [AdminController::class, 'dashboard']);

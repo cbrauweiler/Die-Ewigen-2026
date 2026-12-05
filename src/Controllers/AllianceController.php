@@ -189,28 +189,65 @@ class AllianceController extends GameController
             );
 
         } elseif ($tab === 'fleets') {
-            if (!in_array($myRole, ['founder', 'co_leader', 'fleet_admin'])) {
-                $this->redirectWithError($this->slug, 'Zugriff verweigert.');
-            }
-            $memberFleets = $db->fetchAll(
-                "SELECT f.slot_number, f.status, f.ships_json,
-                        f.arrives_in_ticks, f.ticks_total, f.mission,
-                        p.player_name, p.race,
-                        sec_o.number AS sector_num, sys_o.system_number,
-                        sec_t.number AS target_sector, sys_t.system_number AS target_system,
-                        tp.player_name AS target_name
-                 FROM fleets f
-                 JOIN alliance_members am ON am.player_id = f.player_id
-                 JOIN players p ON p.id = f.player_id
-                 LEFT JOIN systems sys_o ON sys_o.player_id = p.id
-                 LEFT JOIN sectors sec_o ON sec_o.id = sys_o.sector_id
-                 LEFT JOIN players tp ON tp.id = f.target_player_id
-                 LEFT JOIN systems sys_t ON sys_t.player_id = tp.id
-                 LEFT JOIN sectors sec_t ON sec_t.id = sys_t.sector_id
-                 WHERE am.alliance_id = ? AND f.status NOT IN ('home')
-                 ORDER BY f.arrives_in_ticks ASC",
+            // Wie im Original (ally_fleet.php): Summen nach Auftrag für alle Mitglieder sichtbar,
+            // die Einzelflotten (Heimat, I–III je Mitglied) nur für Leader, Co-Leader und Fleet Commander.
+            $fleetDetails = in_array($myRole, ['founder', 'co_leader', 'fleet_admin'], true);
+            $members = $db->fetchAll(
+                "SELECT p.id, p.player_name, p.race, sec.number AS sector_num, sys.system_number
+                 FROM alliance_members am
+                 JOIN players p ON p.id = am.player_id
+                 LEFT JOIN systems sys ON sys.player_id = p.id
+                 LEFT JOIN sectors sec ON sec.id = sys.sector_id
+                 WHERE am.alliance_id = ?
+                 ORDER BY sec.number, sys.system_number",
                 [$alliance['id']]
             );
+            $ids = array_map(fn($m) => (int)$m['id'], $members);
+            $slots = []; $onMission = [];
+            if ($ids) {
+                $ph = implode(',', array_fill(0, count($ids), '?'));
+                foreach ($db->fetchAll(
+                    "SELECT player_id, slot_number, status, mission, ships_json, arrives_in_ticks, defend_ticks_remaining
+                     FROM fleets WHERE player_id IN ({$ph})", $ids
+                ) as $f) {
+                    $slots[(int)$f['player_id']][(int)$f['slot_number']] = $f;
+                }
+                // Schiffe auf Missionen (kommen aus der Heimatflotte, Original: Auftrag 4)
+                try {
+                    foreach ($db->fetchAll(
+                        "SELECT player_id, units_json FROM player_missions WHERE status = 'active' AND player_id IN ({$ph})", $ids
+                    ) as $pm) {
+                        foreach (json_decode($pm['units_json'] ?? '[]', true) ?: [] as $u) {
+                            if (($u['type'] ?? '') === 'ship') {
+                                $onMission[(int)$pm['player_id']] = ($onMission[(int)$pm['player_id']] ?? 0) + (int)($u['qty'] ?? 0);
+                            }
+                        }
+                    }
+                } catch (\Throwable) { /* Missionstabelle noch nicht angelegt */ }
+            }
+            $fleetTotals = ['attack' => 0, 'defend' => 0, 'return' => 0, 'mission' => 0, 'home' => 0, 'all' => 0];
+            $fleetRows   = [];
+            foreach ($members as $m) {
+                $pid2 = (int)$m['id'];
+                $row  = ['member' => $m, 'cells' => [], 'mission' => (int)($onMission[$pid2] ?? 0), 'total' => 0];
+                for ($slot = 0; $slot <= 3; $slot++) {
+                    $f    = $slots[$pid2][$slot] ?? null;
+                    $size = $f ? array_sum(array_map('intval', json_decode($f['ships_json'] ?? '{}', true) ?: [])) : 0;
+                    $state = 'home'; $time = null;
+                    if ($f && $slot > 0) {
+                        if ($f['status'] === 'returning' || $f['mission'] === 'return') { $state = 'return'; $time = $f['arrives_in_ticks']; }
+                        elseif ($f['status'] === 'defending') { $state = 'defend'; $time = $f['defend_ticks_remaining']; }
+                        elseif ($f['status'] === 'outbound') { $state = $f['mission'] === 'defend' ? 'defend' : 'attack'; $time = $f['arrives_in_ticks']; }
+                    }
+                    $row['cells'][$slot] = ['size' => $size, 'state' => $state, 'time' => $time];
+                    $row['total'] += $size;
+                    $fleetTotals[$state] += $size;
+                }
+                $row['total'] += $row['mission'];
+                $fleetTotals['mission'] += $row['mission'];
+                $fleetTotals['all'] += $row['total'];
+                $fleetRows[] = $row;
+            }
         }
 
         $this->render('alliance', get_defined_vars());

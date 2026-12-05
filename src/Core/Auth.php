@@ -191,6 +191,68 @@ class Auth
     }
 
     // -------------------------------------------------------------------------
+    // Account-Daten ändern (Portal → Mein Konto)
+    // -------------------------------------------------------------------------
+
+    /** Passwort des eingeloggten Accounts prüfen. */
+    public function verifyPassword(string $password): bool
+    {
+        $row = $this->db->fetchOne("SELECT password_hash FROM accounts WHERE id = ?", [$this->accountId()]);
+        return $row && password_verify($password, $row['password_hash']);
+    }
+
+    /** @return array{success: bool, error?: string} */
+    public function changeUsername(string $username): array
+    {
+        $username = trim($username);
+        if (strlen($username) < 3 || strlen($username) > 32) {
+            return ['success' => false, 'error' => 'Benutzername muss 3–32 Zeichen lang sein.'];
+        }
+        if (!preg_match('/^[a-zA-Z0-9_\-äöüÄÖÜ]+$/', $username)) {
+            return ['success' => false, 'error' => 'Benutzername enthält ungültige Zeichen.'];
+        }
+        if ($this->db->fetchOne("SELECT id FROM accounts WHERE username = ? AND id <> ?", [$username, $this->accountId()])) {
+            return ['success' => false, 'error' => 'Benutzername bereits vergeben.'];
+        }
+        $this->db->update('accounts', ['username' => $username], 'id = ?', [$this->accountId()]);
+        $_SESSION['username'] = $username;
+        ActionLog::account('change_username', (int)$this->accountId(), ['username' => $username]);
+        return ['success' => true];
+    }
+
+    /** @return array{success: bool, error?: string} */
+    public function changeEmail(string $email): array
+    {
+        $email = strtolower(trim($email));
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            return ['success' => false, 'error' => 'Ungültige E-Mail-Adresse.'];
+        }
+        if ($this->db->fetchOne("SELECT id FROM accounts WHERE email = ? AND id <> ?", [$email, $this->accountId()])) {
+            return ['success' => false, 'error' => 'E-Mail-Adresse bereits registriert.'];
+        }
+        $this->db->update('accounts', ['email' => $email], 'id = ?', [$this->accountId()]);
+        ActionLog::account('change_email', (int)$this->accountId());
+        return ['success' => true];
+    }
+
+    /** Neues Passwort setzen; alle anderen Sitzungen des Accounts werden beendet. */
+    public function changePassword(string $password): array
+    {
+        $minLen = $this->cfg['password']['min_length'] ?? 8;
+        if (strlen($password) < $minLen) {
+            return ['success' => false, 'error' => "Passwort muss mindestens $minLen Zeichen lang sein."];
+        }
+        $hash = password_hash($password, $this->cfg['password']['algorithm'], ['cost' => $this->cfg['password']['cost']]);
+        $this->db->update('accounts', ['password_hash' => $hash], 'id = ?', [$this->accountId()]);
+        session_regenerate_id(true);
+        try {
+            $this->db->execute("DELETE FROM sessions WHERE account_id = ? AND id <> ?", [$this->accountId(), session_id()]);
+        } catch (\Throwable) {}
+        ActionLog::account('change_password', (int)$this->accountId());
+        return ['success' => true];
+    }
+
+    // -------------------------------------------------------------------------
     // Rollen
     // -------------------------------------------------------------------------
 

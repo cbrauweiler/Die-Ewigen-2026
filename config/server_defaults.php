@@ -170,6 +170,7 @@ return [
     'gift_agent_chance'         => 0.005,  // 0.5% Chance auf Gratis-Agent pro WT
     'gift_agent_min'            => 1,
     'gift_agent_max'            => 1,
+    'inactivity_days'           => 14,    // Inaktive Accounts (kein Login seit X Tagen) → Urlaubsmodus + Sektor 1, 0 = aus; nie NPCs
 
     // Sektorartefakte (springen zwischen Sektoren)
     'artifact_enabled'              => 0,     // 1 = aktiviert, 0 = aus

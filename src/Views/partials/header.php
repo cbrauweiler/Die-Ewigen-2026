@@ -71,6 +71,7 @@ $pageTitle ??= 'Die Ewigen';
         </div>
         <div class="nav-right">
             <span class="nav-user">Willkommen, <strong><?= htmlspecialchars($auth->username()) ?></strong></span>
+            <a href="<?= url('/portal/account') ?>" class="btn btn-ghost btn-sm <?= str_contains($_SERVER['REQUEST_URI'], '/portal/account') ? 'active' : '' ?>">Mein Konto</a>
             <a href="<?= url('/auth/logout') ?>" class="btn btn-ghost btn-sm">Abmelden</a>
         </div>
     </div>

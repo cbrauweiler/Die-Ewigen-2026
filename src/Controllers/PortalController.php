@@ -55,8 +55,7 @@ class PortalController
                 if ($memberships[$srv['id']]) {
                     try {
                         $row = $sdb->fetchOne(
-                            "SELECT vacation_started_at, deletion_at
-                             FROM players WHERE account_id = ?",
+                            "SELECT * FROM players WHERE account_id = ?",
                             [$accountId]
                         );
                         if ($row && (!empty($row['vacation_started_at']) || !empty($row['deletion_at']))) {
@@ -89,14 +88,15 @@ class PortalController
         try {
             $sdb = Database::named($srv['db_name']);
             $row = $sdb->fetchOne(
-                "SELECT id, vacation_started_at FROM players WHERE account_id = ?",
+                "SELECT * FROM players WHERE account_id = ?",
                 [$this->auth->accountId()]
             );
             if ($row && !empty($row['vacation_started_at'])) {
                 $started = strtotime($row['vacation_started_at']);
-                if (time() >= $started + 86400) {
+                // Urlaub wegen Inaktivität ist sofort beendbar, der manuelle erst nach 24 h
+                if (!empty($row['vacation_inactive']) || time() >= $started + 86400) {
                     $sdb->execute(
-                        "UPDATE players SET vacation_started_at = NULL WHERE id = ?",
+                        "UPDATE players SET vacation_started_at = NULL, vacation_inactive = 0 WHERE id = ?",
                         [(int)$row['id']]
                     );
                     $_SESSION['portal_success'] = 'Urlaubsmodus deaktiviert.';

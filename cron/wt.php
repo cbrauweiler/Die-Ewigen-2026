@@ -75,6 +75,7 @@ function runWT(\DieEwigen\Core\Database $db, array $server, \DieEwigen\Core\Data
         "ALTER TABLE players ADD COLUMN IF NOT EXISTS vacation_started_at DATETIME DEFAULT NULL",
         "ALTER TABLE players ADD COLUMN IF NOT EXISTS deletion_at DATETIME DEFAULT NULL",
         "ALTER TABLE players ADD COLUMN IF NOT EXISTS deletion_relocated TINYINT(1) NOT NULL DEFAULT 0",
+        "ALTER TABLE players ADD COLUMN IF NOT EXISTS vacation_inactive TINYINT(1) NOT NULL DEFAULT 0",
         "CREATE TABLE IF NOT EXISTS `sector_fleets` (
             `id`               INT UNSIGNED NOT NULL AUTO_INCREMENT,
             `origin_sector_id` INT UNSIGNED NOT NULL,
@@ -119,6 +120,9 @@ function runWT(\DieEwigen\Core\Database $db, array $server, \DieEwigen\Core\Data
              VALUES ('sector_artifacts','general','Allgemein','var(--gold)',1,1)"
         );
     } catch (\Throwable) {}
+
+    // 0. Inaktive Accounts → Urlaubsmodus (sofort beendbar) + Sektor 1
+    processInactivePlayers($db, $cfg);
 
     // Pausierte Spieler (manueller Urlaub, befristeter Urlaub oder Löschmodus)
     // bekommen weder Ressourcen noch Baufortschritt.
@@ -434,6 +438,12 @@ function processPlayerWT(\DieEwigen\Core\Database $db, array $player, array $cfg
 // bei WT 1 ≈ 2, bei 1000 ≈ 7, bei 30k+ erreicht sie die harte Obergrenze 10.
 function distributeRandomGifts(\DieEwigen\Core\Database $db, array $players, array $cfg): void
 {
+    // Sektor 1 (Startsektor/Verbannung) bekommt keine Zufallsereignisse
+    // (über systems, das ist die maßgebliche Position des Systems)
+    $inSector1 = array_flip(array_map('intval', array_column($db->fetchAll(
+        "SELECT sys.player_id FROM systems sys JOIN sectors sec ON sec.id = sys.sector_id WHERE sec.number = 1"
+    ), 'player_id')));
+    $players = array_values(array_filter($players, fn($p) => !isset($inSector1[(int)$p['id']])));
     if (empty($players)) return;
 
     // Aktuelles Rundenalter (vorheriger Tick — der aktuelle wird erst nach runWT() geloggt)
@@ -768,7 +778,8 @@ function markPlayersForRelocation(\DieEwigen\Core\Database $db, array $cfg): voi
              JOIN systems sys ON sys.player_id = p.id
              JOIN sectors sec ON sec.id = sys.sector_id
              WHERE sec.number = 1 AND p.points >= ?
-               AND COALESCE(p.relocation_pending, 0) = 0",   // NPCs ziehen genauso um wie Spieler
+               AND COALESCE(p.relocation_pending, 0) = 0
+               AND p.vacation_started_at IS NULL AND p.deletion_at IS NULL",   // NPCs ziehen genauso um wie Spieler; pausierte bleiben in Sektor 1
             [$threshold]
         );
 
@@ -799,7 +810,8 @@ function checkSectorPromotion(\DieEwigen\Core\Database $db, array $cfg): void
          FROM players p
          JOIN systems sys ON sys.player_id = p.id
          JOIN sectors sec ON sec.id = sys.sector_id
-         WHERE sec.number = 1 AND p.points >= ?",
+         WHERE sec.number = 1 AND p.points >= ?
+           AND p.vacation_started_at IS NULL AND p.deletion_at IS NULL",
         [$threshold]
     );
 
@@ -892,7 +904,7 @@ function checkSectorPromotion(\DieEwigen\Core\Database $db, array $cfg): void
 
         // Sektorzähler aktualisieren
         $db->execute(
-            "UPDATE sectors SET player_count = GREATEST(0, player_count - 1) WHERE id = ?",
+            "UPDATE sectors SET player_count = IF(player_count > 0, player_count - 1, 0) WHERE id = ?",
             [$p['old_sector_id']]
         );
         $db->execute(
@@ -1318,7 +1330,70 @@ function sendSystemMessage(\DieEwigen\Core\Database $db, int $playerId, string $
 // =============================================================================
 // Löschmodus: Stage 1 (≥1d) verschiebt das System in Sektor 1, Stage 2 (≥7d)
 // löscht den Spieler komplett aus der Server-DB. Während des gesamten Modus
-// werden Ressourcen und Baufortschritt bereits oben übersprungen.
+// werden Ressourcen und Baufortschritt bereits oben übersprungen./** System eines Spielers nach Sektor 1 verschieben (nächste freie Systemnummer, Sektorzähler pflegen). */
+function moveToStartSector(\DieEwigen\Core\Database $db, int $pid, int $startSecId): void
+{
+    if ($startSecId <= 0) return;
+    $oldSec = (int)$db->fetchValue("SELECT sector_id FROM systems WHERE player_id = ?", [$pid]);
+    if ($oldSec === $startSecId) return;
+    // Nächste freie System-Nummer in Sektor 1 (in Sektor 1 gibt es kein Limit)
+    $nextNum = (int)$db->fetchValue(
+        "SELECT COALESCE(MAX(system_number),0) + 1 FROM systems WHERE sector_id = ?",
+        [$startSecId]
+    );
+    $db->execute("UPDATE systems SET sector_id = ?, system_number = ? WHERE player_id = ?", [$startSecId, $nextNum, $pid]);
+    $db->execute("UPDATE players SET sector_id = ?, relocation_pending = 0 WHERE id = ?", [$startSecId, $pid]);
+    if ($oldSec) {
+        $db->execute("UPDATE sectors SET player_count = IF(player_count > 0, player_count - 1, 0) WHERE id = ?", [$oldSec]);
+    }
+    $db->execute("UPDATE sectors SET player_count = player_count + 1 WHERE id = ?", [$startSecId]);
+}
+
+/**
+ * Inaktive Accounts (kein Request seit inactivity_days Tagen) in einen Urlaubsmodus versetzen,
+ * der sich sofort wieder beenden lässt (vacation_inactive = 1), und nach Sektor 1 verschieben.
+ * NPCs, bereits pausierte Spieler und Spieler im Löschmodus sind ausgenommen.
+ */
+function processInactivePlayers(\DieEwigen\Core\Database $db, array $cfg): void
+{
+    $days = (int)($cfg['inactivity_days'] ?? 14);
+    if ($days <= 0) return;
+    try {
+        $inactive = $db->fetchAll(
+            "SELECT id FROM players
+             WHERE COALESCE(is_npc, 0) = 0
+               AND vacation_started_at IS NULL
+               AND deletion_at IS NULL
+               AND COALESCE(last_active, created_at) < (NOW() - INTERVAL ? DAY)",
+            [$days]
+        );
+    } catch (\Throwable) {
+        return; // Spalten fehlen auf altem Server
+    }
+    if (!$inactive) return;
+    $startSecId = (int)$db->fetchValue("SELECT id FROM sectors WHERE number = 1 LIMIT 1");
+    foreach ($inactive as $p) {
+        $pid = (int)$p['id'];
+        $db->execute("UPDATE players SET vacation_started_at = NOW(), vacation_inactive = 1 WHERE id = ?", [$pid]);
+        // Laufende Angriffe von und auf den Spieler zurückrufen (wie beim manuellen Urlaub)
+        foreach (['player_id', 'target_player_id'] as $col) {
+            $db->execute(
+                "UPDATE fleets SET status='returning', mission='return', target_player_id=NULL,
+                        arrives_in_ticks=GREATEST(1, ticks_total - arrives_in_ticks)
+                 WHERE {$col} = ? AND status = 'outbound'",
+                [$pid]
+            );
+        }
+        moveToStartSector($db, $pid, $startSecId);
+        sendSystemMessage($db, $pid, 'Urlaubsmodus wegen Inaktivität',
+            "Du warst seit über {$days} Tagen nicht mehr im Spiel. Dein Account wurde in den Urlaubsmodus versetzt " .
+            "und dein System nach Sektor 1 verschoben. Der Urlaubsmodus endet automatisch, sobald du den Server wieder betrittst.", 'system');
+        echo "[WT]  Inaktiv seit {$days} Tagen: Spieler {$pid} → Urlaubsmodus + Sektor 1
+";
+    }
+}
+
+
 // =============================================================================
 function processAccountDeletions(\DieEwigen\Core\Database $db, \DieEwigen\Core\Database $portalDb, int $serverId): void
 {
@@ -1340,30 +1415,7 @@ function processAccountDeletions(\DieEwigen\Core\Database $db, \DieEwigen\Core\D
 
         foreach ($stage1 as $p) {
             $pid = (int)$p['id'];
-            if ($startSecId > 0) {
-                // Nächste freie System-Nummer in Sektor 1 (in Sektor 1 gibt es kein Limit)
-                $nextNum = (int)$db->fetchValue(
-                    "SELECT COALESCE(MAX(system_number),0) + 1 FROM systems WHERE sector_id = ?",
-                    [$startSecId]
-                );
-                // Alten Sektor merken für Zähler-Update
-                $oldSec = $db->fetchValue("SELECT sector_id FROM systems WHERE player_id = ?", [$pid]);
-                $db->execute(
-                    "UPDATE systems SET sector_id = ?, system_number = ? WHERE player_id = ?",
-                    [$startSecId, $nextNum, $pid]
-                );
-                $db->execute("UPDATE players SET sector_id = ? WHERE id = ?", [$startSecId, $pid]);
-                if ($oldSec) {
-                    $db->execute(
-                        "UPDATE sectors SET player_count = GREATEST(0, player_count - 1) WHERE id = ?",
-                        [(int)$oldSec]
-                    );
-                }
-                $db->execute(
-                    "UPDATE sectors SET player_count = player_count + 1 WHERE id = ?",
-                    [$startSecId]
-                );
-            }
+            moveToStartSector($db, $pid, $startSecId);
             $db->execute("UPDATE players SET deletion_relocated = 1 WHERE id = ?", [$pid]);
             sendSystemMessage($db, $pid, 'Account-Löschung: Sektor 1',
                 "Du befindest dich seit über 24h im Löschmodus. Dein System wurde nach Sektor 1 verschoben. " .
@@ -1380,36 +1432,7 @@ function processAccountDeletions(\DieEwigen\Core\Database $db, \DieEwigen\Core\D
     );
     foreach ($stage2 as $p) {
         $pid = (int)$p['id'];
-        // Sektor-Zähler dekrementieren
-        $secId = $db->fetchValue("SELECT sector_id FROM systems WHERE player_id = ?", [$pid]);
-        if ($secId) {
-            $db->execute(
-                "UPDATE sectors SET player_count = GREATEST(0, player_count - 1) WHERE id = ?",
-                [(int)$secId]
-            );
-        }
-        // Abhängige Tabellen aufräumen. Tabellen die evtl. noch nicht existieren
-        // werden einzeln in try/catch gepackt, damit eine fehlende Tabelle die
-        // Schleife nicht abbricht.
-        $cleanup = [
-            'systems', 'fleets', 'ships', 'defenses', 'buildings', 'research',
-            'collectors', 'resources', 'messages', 'erhabener', 'intel_agents',
-            'intel_probes', 'intel_reports', 'build_queue', 'converters',
-            'alliance_members', 'alliance_requests', 'trade_offers',
-            'trade_ship_deliveries',
-        ];
-        foreach ($cleanup as $tbl) {
-            try { $db->execute("DELETE FROM {$tbl} WHERE player_id = ?", [$pid]); } catch (\Throwable) {}
-        }
-        foreach (['intel_probe_history' => ['owner_id', 'target_id'], 'intel_target_status' => ['owner_id', 'target_id'],
-                  'intel_sabotage' => ['attacker_id', 'target_id']] as $tbl => [$c1, $c2]) {
-            try { $db->execute("DELETE FROM {$tbl} WHERE {$c1} = ? OR {$c2} = ?", [$pid, $pid]); } catch (\Throwable) {}
-        }
-        // Hyperfunk- und Battle-Berichte enthalten andere Spalten
-        try { $db->execute("DELETE FROM hyperfunk WHERE sender_id = ? OR receiver_id = ?", [$pid, $pid]); } catch (\Throwable) {}
-        try { $db->execute("DELETE FROM battle_reports WHERE attacker_id = ? OR defender_id = ?", [$pid, $pid]); } catch (\Throwable) {}
-        // Schließlich der Spieler selbst
-        $db->execute("DELETE FROM players WHERE id = ?", [$pid]);
+        \DieEwigen\Core\PlayerPurge::purge($db, $pid);
 
         // Portal-Mitgliedschaft entfernen, damit der Account beim nächsten Server-Besuch
         // wieder neu beitreten muss (oder, falls leer, nur die Mitgliedschaft löscht).

@@ -233,7 +233,7 @@ function renderFlashMessages($error, $success): void {
 <?php
 $tabs = ['overview' => '◈ Übersicht', 'members' => '♟ Mitglieder', 'diplomacy' => '⚖ Diplomatie'];
 if ($canManage) $tabs['requests'] = '✉ Anfragen';
-if ($canFleets) $tabs['fleets']   = '⚔ Flotten';
+$tabs['fleets'] = '⚔ Flotten';
 ?>
 <div style="display:flex; gap:0; border-bottom:1px solid var(--border); margin-bottom:1.25rem; overflow-x:auto;">
     <?php foreach ($tabs as $key => $label): ?>
@@ -884,81 +884,72 @@ function submitDiplomacy(type) {
 <?php endif; ?>
 
 
-<?php elseif ($tab === 'fleets' && $canFleets): ?>
-<!-- ──────────────────────────────────────────────────── TAB: FLOTTENBEWEGUNGEN ── -->
-
-<?php if (empty($memberFleets)): ?>
-<div class="card" style="text-align:center; color:var(--text-muted); padding:2rem; font-size:0.85rem;">
-    Keine aktiven Flottenbewegungen in der Allianz.
+<?php elseif ($tab === 'fleets'): ?>
+<!-- ──────────────────────────────────────── TAB: ALLIANZFLOTTENSTATUS (wie ally_fleet.php) ── -->
+<?php
+$flFmt    = fn($n) => number_format((int)$n, 0, ',', '.');
+$flStates = [
+    'attack'  => ['Angriff',      'var(--red)'],
+    'defend'  => ['Verteidigung', 'var(--neon-green, #2ecc71)'],
+    'return'  => ['Rückflug',     'var(--gold)'],
+    'mission' => ['Mission',      '#a78bfa'],
+    'home'    => ['Stationiert',  'var(--text)'],
+];
+$raceNamesAll = array_map(fn($r) => $r['name'] ?? '', $allRaces ?? (require ROOT . '/config/races.php'));
+?>
+<div class="card" style="margin-bottom:1rem;">
+    <div class="section-title" style="margin-bottom:0.75rem;">Allianzflottenstatus</div>
+    <div class="ally-fl-summen">
+        <?php foreach (['attack' => 'Angriffsflotten', 'defend' => 'Verteidigungsflotten', 'return' => 'Zurückkehrende Flotten', 'mission' => 'Auf Mission', 'home' => 'Stationierte Flotten'] as $k => $l): ?>
+        <div><span class="mh-lbl"><?= $l ?></span><b style="color:<?= $flStates[$k][1] ?>;"><?= $flFmt($fleetTotals[$k]) ?></b></div>
+        <?php endforeach; ?>
+        <div class="ally-fl-gesamt"><span class="mh-lbl">Flotten gesamt</span><b><?= $flFmt($fleetTotals['all']) ?></b></div>
+    </div>
 </div>
-<?php else: ?>
+
+<?php if ($fleetDetails): ?>
 <div class="card" style="padding:0; overflow:hidden;">
 <div class="table-wrap">
-<table style="width:100%;">
+<table class="ally-fl-tabelle">
     <thead>
         <tr>
-            <th>Spieler</th>
-            <th style="text-align:center; width:70px;">Von</th>
-            <th>Status</th>
-            <th style="text-align:center; width:70px;">Ziel</th>
-            <th style="text-align:right;">ETA / Rückkehr</th>
-            <th>Schiffe</th>
+            <th style="text-align:left;">Name</th>
+            <th style="text-align:center;" title="Rasse">R</th>
+            <th style="text-align:center;">Koords</th>
+            <th>Heimat</th>
+            <th>Flotte I</th>
+            <th>Flotte II</th>
+            <th>Flotte III</th>
+            <th title="Schiffe auf Missionen (aus der Heimatflotte)">Mission</th>
+            <th>Gesamt</th>
         </tr>
     </thead>
     <tbody>
-    <?php
-    $statusLabels = [
-        'outbound'   => ['label' => 'Unterwegs', 'color' => 'var(--accent)'],
-        'defending'  => ['label' => 'Verteidigt', 'color' => '#a78bfa'],
-        'returning'  => ['label' => 'Rückkehr', 'color' => 'var(--gold)'],
-    ];
-    foreach ($memberFleets as $i => $f):
-        $ships = json_decode($f['ships_json'] ?? '{}', true) ?? [];
-        $ships = array_filter($ships, fn($q) => $q > 0);
-        $st  = $statusLabels[$f['status']] ?? ['label' => $f['status'], 'color' => 'var(--text-dim)'];
-        $eta = (int)($f['arrives_in_ticks'] ?? 0);
-    ?>
-    <tr style="<?= $i%2===1?'background:rgba(255,255,255,0.015);':'' ?>">
-        <td style="font-weight:600;">
-            <span style="color:var(--race-<?= $f['race'] ?>);">◆</span>
-            <?= htmlspecialchars($f['player_name']) ?>
+    <?php foreach ($fleetRows as $i => $r): $m = $r['member']; ?>
+    <tr style="<?= $i % 2 ? 'background:rgba(255,255,255,0.015);' : '' ?>">
+        <td style="font-weight:600;"><?= htmlspecialchars($m['player_name']) ?></td>
+        <td style="text-align:center;"><span style="color:var(--race-<?= htmlspecialchars($m['race']) ?>);" title="<?= htmlspecialchars($raceNamesAll[$m['race']] ?? $m['race']) ?>">◆</span></td>
+        <td style="text-align:center;"><span class="coord-badge" style="font-size:0.72rem;"><?= ($m['sector_num'] ?? '?') . ':' . ($m['system_number'] ?? '?') ?></span></td>
+        <?php foreach ($r['cells'] as $c): ?>
+        <td style="color:<?= $flStates[$c['state']][1] ?>;" title="<?= $flStates[$c['state']][0] ?>">
+            <?= $flFmt($c['size']) ?><?php if ($c['time'] !== null): ?><small>(<?= (int)$c['time'] ?>)</small><?php endif; ?>
         </td>
-        <td style="text-align:center;">
-            <span class="coord-badge" style="font-size:0.72rem;">
-                <?= ($f['sector_num'] ?? '?') . ':' . ($f['system_number'] ?? '?') ?>
-            </span>
-        </td>
-        <td>
-            <span style="font-size:0.78rem; color:<?= $st['color'] ?>; font-weight:600;">
-                <?= $st['label'] ?>
-                <span style="color:var(--text-muted); font-weight:400;">· Slot <?= $f['slot_number'] ?></span>
-            </span>
-        </td>
-        <td style="text-align:center;">
-            <?php if ($f['target_sector'] && $f['target_system']): ?>
-            <span class="coord-badge" style="font-size:0.72rem;">
-                <?= $f['target_sector'] . ':' . $f['target_system'] ?>
-            </span>
-            <?php else: ?>
-            <span style="color:var(--text-muted);">—</span>
-            <?php endif; ?>
-        </td>
-        <td style="text-align:right; font-size:0.8rem; color:var(--text-dim);">
-            <?= $eta > 0 ? $eta . ' KT' : ($f['status'] === 'returning' ? ($f['ticks_total'] ?? '?') . ' KT' : '—') ?>
-        </td>
-        <td style="font-size:0.78rem; color:var(--text-dim);">
-            <?php if (!empty($ships)): ?>
-            <?= implode(', ', array_map(fn($k,$v) => "{$v}×{$k}", array_keys($ships), $ships)) ?>
-            <?php else: ?>
-            <span style="color:var(--text-muted);">—</span>
-            <?php endif; ?>
-        </td>
+        <?php endforeach; ?>
+        <td style="color:<?= $r['mission'] ? $flStates['mission'][1] : 'var(--text-muted)' ?>;"><?= $flFmt($r['mission']) ?></td>
+        <td style="font-weight:700; color:var(--accent);"><?= $flFmt($r['total']) ?></td>
     </tr>
     <?php endforeach; ?>
     </tbody>
 </table>
 </div>
+<div class="ally-fl-legende">
+    <span class="mh-lbl">Legende</span>
+    <?php foreach ($flStates as [$l, $col]): ?><span style="color:<?= $col ?>; border-color:<?= $col ?>;"><?= $l ?></span><?php endforeach; ?>
+    <span>(Zeit des Auftrags in KT)</span>
 </div>
+</div>
+<?php else: ?>
+<div class="text-muted text-sm" style="margin-top:0.5rem;">Die einzelnen Flotten der Mitglieder sehen nur Leader, Co-Leader und Fleet Commander.</div>
 <?php endif; ?>
 
 <?php endif; ?>
