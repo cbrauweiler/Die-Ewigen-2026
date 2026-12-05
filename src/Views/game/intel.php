@@ -256,12 +256,12 @@ $fleetSlots = function (array $data): array {
 <form method="POST" action="<?= url($base . '/probe') ?>" class="card geh-karte" id="sonde">
     <div class="geh-titel">🔭 Sonden-Geheimdienstaktion</div>
     <div class="geh-zeile">
-        <div class="geh-feld geh-bestand"><span class="geh-typ">Vorhanden</span><b><?= $fmt($probes) ?></b></div>
+        <div class="geh-feld geh-bestand"><span class="geh-typ">Vorhanden</span><span class="geh-wertbox"><b><?= $fmt($probes) ?></b></span></div>
         <div class="geh-feld"><span class="geh-typ">Zielkoordinaten</span>
             <span class="intel-coord-in">
-                <input type="number" name="target_sector" value="<?= $preSec ?: '' ?>" min="1" placeholder="Sektor" required>
+                <input type="number" name="target_sector" value="<?= $preSec ?: '' ?>" min="1" placeholder="Sek." required>
                 <span>:</span>
-                <input type="number" name="target_system" value="<?= $preSys ?: '' ?>" min="1" placeholder="System" required>
+                <input type="number" name="target_system" value="<?= $preSys ?: '' ?>" min="1" placeholder="Sys." required>
             </span>
         </div>
         <div class="geh-feld geh-los"><button type="submit" class="btn btn-primary">Sonde starten</button></div>
@@ -278,8 +278,8 @@ $fleetSlots = function (array $data): array {
     <div class="geh-titel">🕵 Agenten-Geheimdienstaktion</div>
     <div class="geh-zeile">
         <div class="geh-feld geh-bestand" title="Agenten auf Missionen stehen erst nach ihrer Rückkehr wieder bereit">
-            <span class="geh-typ">Vorhanden</span><b><?= $fmt($agents) ?></b>
-            <?php if ($agentsOnMission > 0): ?><small class="text-muted">+ <?= $fmt($agentsOnMission) ?> auf Missionen</small><?php endif; ?>
+            <span class="geh-typ">Vorhanden</span>
+            <span class="geh-wertbox"><b><?= $fmt($agents) ?></b><?php if ($agentsOnMission > 0): ?><small class="text-muted">+ <?= $fmt($agentsOnMission) ?> unterwegs</small><?php endif; ?></span>
         </div>
         <div class="geh-feld"><span class="geh-typ">Einsetzen</span>
             <input type="number" name="agent_count" class="geh-anzahl" value="<?= max(0, min($agents, $lastCount ?: $agents)) ?>" min="1" max="<?= max(1, $agents) ?>"></div>
@@ -290,19 +290,17 @@ $fleetSlots = function (array $data): array {
                 <?php endforeach; ?>
             </select>
         </div>
-    </div>
-    <div class="geh-zeile">
         <div class="geh-feld"><span class="geh-typ">Zielkoordinaten</span>
             <span class="intel-coord-in">
-                <input type="number" name="target_sector" value="<?= $preSec ?: '' ?>" min="1" placeholder="Sektor" required>
+                <input type="number" name="target_sector" value="<?= $preSec ?: '' ?>" min="1" placeholder="Sek." required>
                 <span>:</span>
-                <input type="number" name="target_system" value="<?= $preSys ?: '' ?>" min="1" placeholder="System" required>
+                <input type="number" name="target_system" value="<?= $preSys ?: '' ?>" min="1" placeholder="Sys." required>
             </span>
         </div>
-        <div class="geh-feld geh-breit"><span class="geh-typ">Rassenmodifikator</span>
-            <span><?php foreach ($myMods as $r => $mod): ?><span class="intel-mod <?= $mod > 0 ? 'pos' : ($mod < 0 ? 'neg' : '') ?>"><?= htmlspecialchars($allRaces[$r]['name'] ?? $r) ?> <?= $mod > 0 ? '+' : '' ?><?= $mod ?></span><?php endforeach; ?></span>
-        </div>
         <div class="geh-feld geh-los"><button type="submit" class="btn btn-primary" <?= $agents < 1 ? 'disabled' : '' ?>>Einsatz starten</button></div>
+    </div>
+    <div class="geh-mods"><span class="geh-typ">Rassenmodifikator</span>
+        <?php foreach ($myMods as $r => $mod): ?><span class="intel-mod <?= $mod > 0 ? 'pos' : ($mod < 0 ? 'neg' : '') ?>"><?= htmlspecialchars($allRaces[$r]['name'] ?? $r) ?> <?= $mod > 0 ? '+' : '' ?><?= $mod ?></span><?php endforeach; ?>
     </div>
     <div class="intel-info" id="intel-mission-info"></div>
 </form>
@@ -338,7 +336,7 @@ $fleetSlots = function (array $data): array {
                 <span class="cost-chip"><?= (int)($def['build_ticks'] ?? 1) ?> WT</span>
             </div>
         </div>
-        <div class="geh-feld geh-bestand"><span class="geh-typ">Vorhanden</span><b><?= $fmt($have) ?></b></div>
+        <div class="geh-feld geh-bestand"><span class="geh-typ">Vorhanden</span><span class="geh-wertbox"><b><?= $fmt($have) ?></b></span></div>
         <div class="geh-feld"><span class="geh-typ">Anzahl</span>
             <?php if ($missing): ?>
                 <span class="text-muted text-sm" title="Benötigt: <?= htmlspecialchars(implode(', ', array_column($missing, 'name'))) ?>">gesperrt</span>

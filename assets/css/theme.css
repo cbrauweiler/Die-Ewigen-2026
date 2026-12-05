@@ -257,12 +257,18 @@ a.hf-name-link:hover, a.hf-name-link:focus-visible { color: var(--accent); borde
 .geh-typ { display: block; font-size: 0.62rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-muted); }
 .geh-zeile { display: flex; flex-wrap: wrap; gap: 0.6rem 1rem; align-items: flex-end; }
 .geh-feld { display: flex; flex-direction: column; gap: 0.2rem; }
-.geh-feld select { min-width: 220px; }
-.geh-breit { flex: 1 1 220px; }
+.geh-feld select { min-width: 180px; }
+.geh-breit { flex: 1 1 200px; }
+.geh-feld select { width: 100%; }
 .geh-los { margin-left: auto; }
 .geh-bestand { min-width: 90px; }
-.geh-bestand b { font-size: 1.15rem; font-variant-numeric: tabular-nums; line-height: 1.2; }
-.geh-bestand small { font-size: 0.68rem; }
+/* Bestand so hoch wie die Eingabefelder (0.9rem Schrift + 2 × 0.6rem Polster + Rahmen), Wert mittig */
+.geh-wertbox { display: flex; align-items: center; gap: 0.45rem; min-height: calc(0.9rem * 1.2 + 1.2rem + 2px); }
+.geh-wertbox b { font-size: 1.15rem; font-variant-numeric: tabular-nums; line-height: 1; }
+.geh-wertbox small { font-size: 0.68rem; white-space: nowrap; }
+.geh-mods { display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem; }
+.geh-mods .geh-typ { display: inline; margin-right: 0.4rem; }
+.geh-mods .intel-mod { margin-top: 0; }
 .geh-anzahl { width: 120px; text-align: center; }
 .intel-coord-in { display: flex; align-items: center; gap: 0.3rem; }
 .intel-coord-in input { width: 78px; text-align: center; }
