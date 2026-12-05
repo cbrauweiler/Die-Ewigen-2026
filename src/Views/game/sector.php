@@ -347,18 +347,16 @@ if ($currentNum !== 1):
     } catch (\Throwable $e) {}
 
     if (isset($sbBuilt['sektor_raumbasis'])):
-        $hasSfb = isset($sbBuilt['sektor_sprungfeldbegrenzer']);
-        $hasW   = isset($sbBuilt['sektor_raumwerft']);
-        $imgKey = 'sb' . ($hasSfb ? 'sfb' : '') . ($hasW ? 'w' : '');
-        $imgUrl = url('/assets/img/sectorbase/' . $imgKey . '.png');
         $hour   = (int)date('H');
         $isNight = ($hour < 6 || $hour >= 20);
         $nightFilter = $isNight
-            ? 'filter:brightness(0.55) saturate(0.85) hue-rotate(-15deg) contrast(1.05);'
+            ? 'filter:brightness(0.75) saturate(0.85) hue-rotate(-15deg);'
             : '';
 ?>
 <div style="margin-top:1.25rem; display:flex; justify-content:center;">
-    <img src="<?= $imgUrl ?>" alt="Sektorraumbasis" style="max-width:100%; <?= $nightFilter ?>">
+    <div style="width:100%; max-width:560px; <?= $nightFilter ?>">
+        <?php require ROOT . '/src/Views/game/partials/sectorbase.php'; ?>
+    </div>
 </div>
 <?php
     endif;
