@@ -50,34 +50,58 @@ class IntelController extends GameController
         $lastMission = $_SESSION['intel_last_mission'] ?? 'messages';
         $lastCount   = (int)($_SESSION['intel_last_count'] ?? $agents);
 
-        // Letzte Einsätze: die letzten 5 Ziele (Sonden + Agenten), je Ziel die Einsätze
+        // Letzte Einsätze wie im Original: die letzten 5 Ziele (Koordinaten + Name)
         $log = $db->fetchAll(
-            "SELECT m.*, tp.player_name AS target_name, sys.system_number AS target_sys, sec.number AS target_sector
+            "SELECT m.target_id, MAX(m.executed_at) AS last_at, tp.player_name AS target_name,
+                    sys.system_number AS target_sys, sec.number AS target_sector
              FROM intel_missions m
              JOIN players tp ON tp.id = m.target_id
              JOIN systems sys ON sys.player_id = tp.id
              JOIN sectors sec ON sec.id = sys.sector_id
-             WHERE m.attacker_id = ? ORDER BY m.executed_at DESC, m.id DESC LIMIT 60",
+             WHERE m.attacker_id = ?
+             GROUP BY m.target_id, tp.player_name, sys.system_number, sec.number
+             ORDER BY last_at DESC LIMIT 5",
             [$pid]
         );
-        $recentTargets = [];
-        foreach ($log as $m) {
-            $tid = (int)$m['target_id'];
-            if (!isset($recentTargets[$tid])) {
-                if (count($recentTargets) >= 5) continue;
-                $recentTargets[$tid] = [
-                    'id' => $tid, 'name' => $m['target_name'], 'sector' => (int)$m['target_sector'], 'system' => (int)$m['target_sys'],
-                    'last_at' => $m['executed_at'], 'entries' => [],
-                ];
-            }
-            if (count($recentTargets[$tid]['entries']) < 8) $recentTargets[$tid]['entries'][] = $m;
+        $recentTargets = array_map(fn($m) => [
+            'id' => (int)$m['target_id'], 'name' => $m['target_name'],
+            'sector' => (int)$m['target_sector'], 'system' => (int)$m['target_sys'],
+        ], $log);
+
+        // Berichte oben auf der Seite (wie im Original direkt über den Formularen):
+        //   ?bericht=<typ>&ziel=<id>  → Karte des Berichts (nach Sonde/Agenteneinsatz)
+        //   ?dossier=<id>             → Geheimdienstinformationen über das Ziel
+        //   ?ziel=<id>                → nur die Links zum Ziel (nach gescheitertem Einsatz/Sabotage)
+        $shownTarget = null; $shownReport = null; $shownType = null; $dossier = null; $probeHistory = []; $status = 0;
+        $zielId = (int)($_GET['dossier'] ?? $_GET['ziel'] ?? 0);
+        if ($zielId > 0) {
+            $shownTarget = $db->fetchOne(
+                "SELECT p.id, p.player_name, p.race, sys.system_number, sec.number AS sector_number
+                 FROM players p JOIN systems sys ON sys.player_id = p.id JOIN sectors sec ON sec.id = sys.sector_id WHERE p.id = ?",
+                [$zielId]
+            );
         }
-        $statusRows = $recentTargets ? $db->fetchAll(
-            "SELECT target_id, status FROM intel_target_status WHERE owner_id = ? AND target_id IN (" .
-            implode(',', array_fill(0, count($recentTargets), '?')) . ")",
-            array_merge([$pid], array_keys($recentTargets))
-        ) : [];
-        $targetStatus = array_column($statusRows, 'status', 'target_id');
+        if ($shownTarget) {
+            $tid = (int)$shownTarget['id'];
+            $targetCoord = $targetCoord !== '' ? $targetCoord : $shownTarget['sector_number'] . ':' . $shownTarget['system_number'];
+            $reports = [];
+            foreach ($db->fetchAll("SELECT type, data, gathered_at FROM intel_reports WHERE owner_id = ? AND target_id = ?", [$pid, $tid]) as $r) {
+                $reports[$r['type']] = ['data' => json_decode($r['data'], true) ?: [], 'at' => $r['gathered_at']];
+            }
+            $knownRace = null;
+            foreach ($reports as $r) { if (!empty($r['data']['race'])) { $knownRace = $r['data']['race']; break; } }
+            $probeHistory = $db->fetchAll(
+                "SELECT wt, data, gathered_at FROM intel_probe_history WHERE owner_id = ? AND target_id = ? ORDER BY gathered_at DESC, id DESC LIMIT 2",
+                [$pid, $tid]
+            );
+            if (isset($_GET['dossier'])) {
+                $dossier = $reports;
+                $status  = (int)($db->fetchValue("SELECT status FROM intel_target_status WHERE owner_id = ? AND target_id = ?", [$pid, $tid]) ?? 0);
+            } else {
+                $type = (string)($_GET['bericht'] ?? '');
+                if (isset($reports[$type])) { $shownType = $type; $shownReport = $reports[$type]; }
+            }
+        }
 
         // Sabotagen, die gerade gegen mich laufen
         $againstMe = Intel::activeAgainst($db, $pid, $wt);
@@ -125,8 +149,8 @@ class IntelController extends GameController
                 'Die Scanner haben eine Sonde aus Sektor ' . Intel::sectorOf($db, $pid) . ' entdeckt.');
         }
 
-        $_SESSION['game_success'] = 'Sondenbericht erstellt.' . ($detected ? ' Die Sonde wurde von den Scannern des Ziels entdeckt.' : '');
-        header('Location: ' . url('/game/' . $this->slug . '/intel/target/' . (int)$target['id'] . '#probe'));
+        if ($detected) $_SESSION['game_error'] = 'Die Sonde wurde von den Scannern des Ziels entdeckt.';
+        header('Location: ' . url('/game/' . $this->slug . '/intel?bericht=probe&ziel=' . (int)$target['id']));
         exit;
     }
 
@@ -224,64 +248,29 @@ class IntelController extends GameController
 
         if (!$success) {
             $_SESSION['game_error'] = "Der Einsatz „{$def['label']}“ ist gescheitert. {$lost} " . ($lost === 1 ? 'Agent wurde' : 'Agenten wurden') . ' enttarnt.';
-            header('Location: ' . url('/game/' . $this->slug . '/intel' . $coordQuery)); exit;
+            header('Location: ' . url('/game/' . $this->slug . '/intel?ziel=' . $tid)); exit;
         }
         if ($kind) {
             $_SESSION['game_success'] = "Sabotage erfolgreich: " . Intel::effectText($kind, $cfg) . ' für ' . Intel::sabotageParams($kind, $cfg)['duration'] .
                 ' WT.' . ($lost > 0 ? " Agentenverluste: {$lost}." : '');
-            header('Location: ' . url('/game/' . $this->slug . '/intel' . $coordQuery)); exit;
+            header('Location: ' . url('/game/' . $this->slug . '/intel?ziel=' . $tid)); exit;
         }
-        $_SESSION['game_success'] = "Einsatz „{$def['label']}“ erfolgreich.";
-        header('Location: ' . url('/game/' . $this->slug . '/intel/target/' . $tid . '#' . $mission));
+        header('Location: ' . url('/game/' . $this->slug . '/intel?bericht=' . $mission . '&ziel=' . $tid));
         exit;
     }
 
-    // ─── Dossier eines Ziels ──────────────────────────────────────────────────
+    // ─── Dossier eines Ziels (alte URL) ───────────────────────────────────────
     public function target(array $params): void
     {
-        if (!$this->init($params['slug'])) return;
-        $page = 'intel';
-        $db   = Database::server($this->slug);
-        $pid  = (int)$this->player['id'];
-        $tid  = (int)($params['target'] ?? 0);
-        Intel::ensureTables($db);
-
-        $targetInfo = $db->fetchOne(
-            "SELECT p.id, p.player_name, p.race, sys.system_number, sec.number AS sector_number
-             FROM players p JOIN systems sys ON sys.player_id = p.id JOIN sectors sec ON sec.id = sys.sector_id WHERE p.id = ?", [$tid]
-        );
-        if (!$targetInfo) {
-            $_SESSION['game_error'] = 'Ziel nicht gefunden.';
-            header('Location: ' . url('/game/' . $this->slug . '/intel')); exit;
-        }
-        $reports = [];
-        foreach ($db->fetchAll("SELECT type, data, gathered_at FROM intel_reports WHERE owner_id = ? AND target_id = ?", [$pid, $tid]) as $r) {
-            $reports[$r['type']] = ['data' => json_decode($r['data'], true) ?: [], 'at' => $r['gathered_at']];
-        }
-        if (!$reports) {
-            $_SESSION['game_error'] = 'Über dieses Ziel liegen noch keine Informationen vor.';
-            header('Location: ' . url('/game/' . $this->slug . '/intel?target=' . $targetInfo['sector_number'] . ':' . $targetInfo['system_number'])); exit;
-        }
-        $probeHistory = $db->fetchAll(
-            "SELECT wt, data, gathered_at FROM intel_probe_history WHERE owner_id = ? AND target_id = ? ORDER BY gathered_at DESC, id DESC LIMIT 2",
-            [$pid, $tid]
-        );
-        $status = (int)($db->fetchValue("SELECT status FROM intel_target_status WHERE owner_id = ? AND target_id = ?", [$pid, $tid]) ?? 0);
-        // Rasse kennt man aus jedem Bericht (Sonde oder gelungener Agenteneinsatz)
-        $knownRace = null;
-        foreach ($reports as $r) { if (!empty($r['data']['race'])) { $knownRace = $r['data']['race']; break; } }
-
-        $error   = $_SESSION['game_error']   ?? null;
-        $success = $_SESSION['game_success'] ?? null;
-        unset($_SESSION['game_error'], $_SESSION['game_success']);
-
-        $this->render('intel_report', get_defined_vars());
+        header('Location: ' . url('/game/' . $params['slug'] . '/intel?dossier=' . (int)($params['target'] ?? 0)));
+        exit;
     }
 
     /** Alte Bericht-URL → Dossier. */
     public function report(array $params): void
     {
-        header('Location: ' . url('/game/' . $params['slug'] . '/intel/target/' . (int)$params['target'] . '#' . preg_replace('/[^a-z_]/', '', (string)($params['type'] ?? ''))));
+        $type = preg_replace('/[^a-z_]/', '', (string)($params['type'] ?? ''));
+        header('Location: ' . url('/game/' . $params['slug'] . '/intel?bericht=' . $type . '&ziel=' . (int)$params['target']));
         exit;
     }
 
@@ -299,53 +288,70 @@ class IntelController extends GameController
                 "INSERT INTO intel_target_status (owner_id, target_id, status) VALUES (?,?,?) ON DUPLICATE KEY UPDATE status = VALUES(status)",
                 [$pid, $tid, $st]
             );
-            $_SESSION['game_success'] = 'Spielerstatus: ' . Intel::STATUS[$st] . '.';
-        }
-        header('Location: ' . url('/game/' . $this->slug . '/intel/target/' . $tid)); exit;
+                    }
+        header('Location: ' . url('/game/' . $this->slug . '/intel?dossier=' . $tid)); exit;
     }
 
     // ─── Bauen ────────────────────────────────────────────────────────────────
     public function build(array $params): void
     {
         if (!$this->init($params['slug'])) return;
-        $db   = Database::server($this->slug);
-        $pid  = $this->player['id'];
-        $type = ($_POST['type'] ?? 'probe') === 'agent' ? 'agent' : 'probe';
-        $qty  = max(1, min(999999, (int)($_POST['quantity'] ?? 1)));
+        $db  = Database::server($this->slug);
+        $pid = (int)$this->player['id'];
 
-        $itemKey  = $type === 'agent' ? 'agent' : 'sonde';
-        $techtree = new \DieEwigen\Models\Techtree($this->player['race']);
-        $def      = $techtree->get('intel', $itemKey);
-        if (!$def) $this->fail('Eintrag im Techtree nicht gefunden.');
+        // Wie im Original ein Formular für beide Einheiten (qty_probe / qty_agent); alte Form type+quantity bleibt gültig
+        $wanted = [
+            'probe' => (int)($_POST['qty_probe'] ?? 0),
+            'agent' => (int)($_POST['qty_agent'] ?? 0),
+        ];
+        if (isset($_POST['type'])) $wanted[($_POST['type'] === 'agent') ? 'agent' : 'probe'] = (int)($_POST['quantity'] ?? 0);
+        $wanted = array_filter(array_map(fn($q) => max(0, min(999999, $q)), $wanted));
+        if (!$wanted) $this->fail('Bitte eine Anzahl eingeben.');
 
+        $techtree  = new \DieEwigen\Models\Techtree($this->player['race']);
         $buildings = $this->playerModel->buildings($pid);
         $research  = $this->playerModel->research($pid);
-        if (!$techtree->requirementsMet('intel', $itemKey, $buildings, $research)) {
-            $names = array_map(fn($m) => $m['name'], $techtree->missingRequirements('intel', $itemKey, $buildings, $research));
-            $this->fail('Voraussetzungen fehlen: ' . implode(', ', $names));
+        $res       = $this->playerModel->resources($pid);
+        $done = []; $short = [];
+
+        $db->beginTransaction();
+        try {
+            foreach ($wanted as $type => $qty) {
+                $itemKey = $type === 'agent' ? 'agent' : 'sonde';
+                $label   = $type === 'agent' ? 'Agenten' : 'Sonden';
+                $def     = $techtree->get('intel', $itemKey);
+                if (!$def || !$techtree->requirementsMet('intel', $itemKey, $buildings, $research)) {
+                    $short[] = "{$label}: Voraussetzungen fehlen";
+                    continue;
+                }
+                // Wie im Original: so viele bauen, wie die Rohstoffe reichen
+                $unitCost = array_filter(array_map('intval', $def['cost'] ?? []));
+                $afford   = $qty;
+                foreach ($unitCost as $r => $v) $afford = min($afford, (int)floor((float)($res[$r] ?? 0) / $v));
+                if ($afford < 1) { $short[] = "{$label}: nicht genug Rohstoffe"; continue; }
+
+                $ticks = max(1, (int)$def['build_ticks']);
+                if ($unitCost) {
+                    $sets = implode(', ', array_map(fn($r) => "`{$r}` = `{$r}` - ?", array_keys($unitCost)));
+                    $db->execute("UPDATE resources SET {$sets} WHERE player_id=?", [...array_map(fn($v) => $v * $afford, array_values($unitCost)), $pid]);
+                    foreach ($unitCost as $r => $v) $res[$r] = (float)($res[$r] ?? 0) - $v * $afford;
+                }
+                $db->insert('build_queue', [
+                    'player_id' => $pid, 'type' => $type, 'item_type' => $type, 'quantity' => $afford,
+                    'ticks_total' => $ticks, 'ticks_remaining' => $ticks, 'started_at' => date('Y-m-d H:i:s'),
+                    'finishes_at' => date('Y-m-d H:i:s', strtotime("+{$ticks} hours")),
+                ]);
+                $done[] = number_format($afford, 0, ',', '.') . ' ' . $label . ($afford < $qty ? ' (Rohstoffe reichten nicht für ' . number_format($qty, 0, ',', '.') . ')' : '') . " – fertig in {$ticks} WT";
+            }
+            $db->commit();
+        } catch (\Throwable $e) {
+            $db->rollback();
+            throw $e;
         }
 
-        // Wie im Original: so viele bauen, wie die Rohstoffe reichen
-        $unitCost = array_filter(array_map('intval', $def['cost'] ?? []));
-        $res      = $this->playerModel->resources($pid);
-        $afford   = $qty;
-        foreach ($unitCost as $r => $v) $afford = min($afford, (int)floor((float)($res[$r] ?? 0) / $v));
-        if ($afford < 1) $this->fail('Nicht genug Rohstoffe.');
-
-        $ticks = max(1, (int)$def['build_ticks']);
-        if ($unitCost) {
-            $sets = implode(', ', array_map(fn($r) => "`{$r}` = `{$r}` - ?", array_keys($unitCost)));
-            $db->execute("UPDATE resources SET {$sets} WHERE player_id=?", [...array_map(fn($v) => $v * $afford, array_values($unitCost)), $pid]);
-        }
-        $db->insert('build_queue', [
-            'player_id' => $pid, 'type' => $type, 'item_type' => $type, 'quantity' => $afford,
-            'ticks_total' => $ticks, 'ticks_remaining' => $ticks, 'started_at' => date('Y-m-d H:i:s'),
-            'finishes_at' => date('Y-m-d H:i:s', strtotime("+{$ticks} hours")),
-        ]);
-
-        $label = $type === 'probe' ? 'Sonde(n)' : 'Agent(en)';
-        $_SESSION['game_success'] = ($afford < $qty ? "Rohstoffe reichten für {$afford} von {$qty}: " : '') . "{$afford} {$label} in Produktion – fertig in {$ticks} WT.";
-        header('Location: ' . url('/game/' . $this->slug . '/intel')); exit;
+        if ($done)  $_SESSION['game_success'] = 'In Auftrag gegeben: ' . implode(', ', $done) . '.';
+        if ($short) $_SESSION['game_error']   = implode('. ', $short) . '.';
+        header('Location: ' . url('/game/' . $this->slug . '/intel#bau')); exit;
     }
 
     // ─── Hilfsmethoden ────────────────────────────────────────────────────────
