@@ -268,6 +268,7 @@ Backups zur Referenz: `install/Backup-PortalDB_*.sql`, `install/Backup-ServerDB_
 - ov-card: `overflow:hidden`, `min-width:0` (verhindert Grid-Overflow)
 - Mobile: App-Leiste unten (`.app-bar`, siehe Live-Chat) statt der alten burger-/reload-fab
 - Gesamt-Spalte im Militärmenü: `display:none`
+- Portal-Header (`partials/header.php`): kein „Portal“-Link (Logo führt dorthin); Admin-Links als Glas-Pill `.nav-pill` (nur gerendert, wenn der Nutzer welche hat; mobil 2. Zeile, horizontal wischbar); „Mein Konto“/„Abmelden“ im `<details class="nav-user-menu">`-Dropdown hinter „Willkommen, …“ (schließt per Außenklick/Esc)
 - Badge-Klassen vereinheitlicht: `.badge-active`, `.badge-closed`, `.badge-invite`, `.badge-member`, `.badge-maint`
 
 ---

@@ -22,13 +22,10 @@ $pageTitle ??= 'Die Ewigen';
 <nav class="nav">
     <div class="nav-inner">
         <a href="<?= url('/portal') ?>" class="nav-logo">DIE EWIGEN</a>
-        <div class="nav-links">
-            <a href="<?= url('/portal') ?>" class="nav-link <?= str_contains($_SERVER['REQUEST_URI'], '/portal') ? 'active' : '' ?>">
-                Portal
-            </a>
-            <?php if ($auth->isAdminLevel()): ?>
-            <?php
-                $uri = $_SERVER['REQUEST_URI'];
+        <?php
+            $uri = $_SERVER['REQUEST_URI'];
+            $navItems = [];
+            if ($auth->isAdminLevel()) {
                 $isSectorAdmin = str_contains($uri, '/admin/sectors')
                               || preg_match('#/admin/server/\d+/sectors#', $uri)
                               || preg_match('#/admin/server/\d+/sector/\d+#', $uri);
@@ -39,41 +36,45 @@ $pageTitle ??= 'Die Ewigen';
                             && !str_contains($uri, '/admin/combat-simulator')
                             && !str_contains($uri, '/admin/missions')
                             && !$isSectorAdmin;
-            ?>
-            <a href="<?= url('/admin') ?>" class="nav-link <?= $adminActive ? 'active' : '' ?>">
-                Server-Admin
-            </a>
-            <?php endif; ?>
-            <?php if ($auth->isSuperAdmin()): ?>
-            <a href="<?= url('/admin/techtree') ?>" class="nav-link <?= str_contains($_SERVER['REQUEST_URI'], '/admin/techtree') ? 'active' : '' ?>">
-                Technologien
-            </a>
-            <a href="<?= url('/admin/missions') ?>" class="nav-link <?= str_contains($_SERVER['REQUEST_URI'], '/admin/missions') ? 'active' : '' ?>">
-                Missionen
-            </a>
-            <a href="<?= url('/admin/combat-simulator') ?>" class="nav-link <?= str_contains($_SERVER['REQUEST_URI'], '/admin/combat-simulator') ? 'active' : '' ?>">
-                Kampfsimulator
-            </a>
-            <?php endif; ?>
-            <?php if ($auth->isAdminLevel()): ?>
-            <a href="<?= url('/admin/players') ?>" class="nav-link <?= str_contains($_SERVER['REQUEST_URI'], '/admin/players') ? 'active' : '' ?>">
-                Spieler
-            </a>
-            <a href="<?= url('/admin/sectors') ?>" class="nav-link <?= $isSectorAdmin ? 'active' : '' ?>">
-                Sektoren
-            </a>
-            <?php endif; ?>
-            <?php if ($auth->isAdminLevel() || $auth->isAnySupporter()): ?>
-            <a href="<?= url('/admin/support') ?>" class="nav-link <?= str_contains($_SERVER['REQUEST_URI'], '/admin/support') ? 'active' : '' ?>">
-                Support
-            </a>
-            <?php endif; ?>
+                $navItems[] = ['/admin', 'Server-Admin', $adminActive];
+            }
+            if ($auth->isSuperAdmin()) {
+                $navItems[] = ['/admin/techtree', 'Technologien', str_contains($uri, '/admin/techtree')];
+                $navItems[] = ['/admin/missions', 'Missionen', str_contains($uri, '/admin/missions')];
+                $navItems[] = ['/admin/combat-simulator', 'Kampfsimulator', str_contains($uri, '/admin/combat-simulator')];
+            }
+            if ($auth->isAdminLevel()) {
+                $navItems[] = ['/admin/players', 'Spieler', str_contains($uri, '/admin/players')];
+                $navItems[] = ['/admin/sectors', 'Sektoren', (bool)$isSectorAdmin];
+            }
+            if ($auth->isAdminLevel() || $auth->isAnySupporter()) {
+                $navItems[] = ['/admin/support', 'Support', str_contains($uri, '/admin/support')];
+            }
+        ?>
+        <?php if ($navItems): ?>
+        <div class="nav-pill">
+            <?php foreach ($navItems as [$href, $label, $active]): ?>
+            <a href="<?= url($href) ?>" class="nav-link <?= $active ? 'active' : '' ?>"><?= $label ?></a>
+            <?php endforeach; ?>
         </div>
-        <div class="nav-right">
-            <span class="nav-user">Willkommen, <strong><?= htmlspecialchars($auth->username()) ?></strong></span>
-            <a href="<?= url('/portal/account') ?>" class="btn btn-ghost btn-sm <?= str_contains($_SERVER['REQUEST_URI'], '/portal/account') ? 'active' : '' ?>">Mein Konto</a>
-            <a href="<?= url('/auth/logout') ?>" class="btn btn-ghost btn-sm">Abmelden</a>
-        </div>
+        <?php endif; ?>
+        <details class="nav-user-menu">
+            <summary class="nav-user">Willkommen, <strong><?= htmlspecialchars($auth->username()) ?></strong><span class="nav-caret" aria-hidden="true">▾</span></summary>
+            <div class="nav-dropdown">
+                <a href="<?= url('/portal/account') ?>" class="<?= str_contains($uri, '/portal/account') ? 'active' : '' ?>">Mein Konto</a>
+                <a href="<?= url('/auth/logout') ?>">Abmelden</a>
+            </div>
+        </details>
     </div>
 </nav>
+<script>
+document.addEventListener('click', function (e) {
+    document.querySelectorAll('details.nav-user-menu[open]').forEach(function (d) {
+        if (!d.contains(e.target)) d.removeAttribute('open');
+    });
+});
+document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') document.querySelectorAll('details.nav-user-menu[open]').forEach(function (d) { d.removeAttribute('open'); });
+});
+</script>
 <?php endif; ?>
