@@ -33,9 +33,11 @@ $shipKeys = function (array $slots) use ($tt, $ownTt): array {
 };
 $stand    = fn(?array $r) => $r ? date('d.m.Y - H:i', strtotime($r['at'])) : '';
 $werte    = function (array $rows): string {
+    // Hat eine Zeile eine Differenzspalte, bekommen alle eine (sonst stehen die Werte versetzt)
+    $hasDiff = (bool)array_filter($rows, fn($r) => array_key_exists(2, $r));
     $h = '<div class="geh-werte">';
     foreach ($rows as $r) {
-        $h .= '<div class="geh-wert"><span>' . $r[0] . '</span><b>' . $r[1] . '</b>' . (isset($r[2]) ? '<small>' . $r[2] . '</small>' : '') . '</div>';
+        $h .= '<div class="geh-wert"><span>' . $r[0] . '</span><b>' . $r[1] . '</b>' . ($hasDiff ? '<small>' . ($r[2] ?? '') . '</small>' : '') . '</div>';
     }
     return $h . '</div>';
 };

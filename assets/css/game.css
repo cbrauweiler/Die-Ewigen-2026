@@ -655,6 +655,9 @@
     transition: background 0.15s, box-shadow 0.15s;
 }
 
+.action-form { display: inline-flex; margin: 0; }
+button.action-btn { padding: 0; cursor: pointer; font-family: inherit; line-height: 1; }
+
 .action-s {
     color: #4a9eff;
     background: rgba(74,158,255,0.12);

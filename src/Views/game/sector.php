@@ -314,7 +314,7 @@ foreach ($sectorPlayers as $sp) {
         <td style="text-align:center;">
             <?php if (!$isMe): ?>
             <div style="display:flex; gap:0.25rem; justify-content:center;">
-                <a href="<?= url('/game/'.$slug.'/intel?action=probe&target='.$coord) ?>" class="action-btn action-s" title="Sonde (<?= $coord ?>)">S</a>
+                <form method="POST" action="<?= url('/game/'.$slug.'/intel/probe') ?>" class="action-form"><?php [$sSec, $sSys] = array_map('intval', explode(':', $coord . ':')); ?><input type="hidden" name="target_sector" value="<?= $sSec ?>"><input type="hidden" name="target_system" value="<?= $sSys ?>"><button type="submit" class="action-btn action-s" title="Sonde sofort losschicken (<?= htmlspecialchars($coord) ?>)">S</button></form>
                 <a href="<?= url('/game/'.$slug.'/intel?action=agent&target='.$coord) ?>" class="action-btn action-a" title="Agent (<?= $coord ?>)">A</a>
                 <a href="<?= url('/game/'.$slug.'/military?target='.$coord) ?>" class="action-btn action-m" title="Militär (<?= $coord ?>)">M</a>
             </div>

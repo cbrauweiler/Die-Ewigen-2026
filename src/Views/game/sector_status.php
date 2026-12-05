@@ -109,7 +109,7 @@ function ssAllyCell(string $tag, ?int $allianceId, ?string $race, ?int $myAlliId
             <td style="text-align:right; font-weight:600; color:var(--gold);"><?= $eta ?></td>
             <td style="text-align:center;">
                 <div style="display:flex; gap:0.2rem; justify-content:center;">
-                    <a href="<?= url('/game/'.$slug.'/intel?action=probe&target='.$originCoord) ?>" class="action-btn action-s" title="Sonde">S</a>
+                    <form method="POST" action="<?= url('/game/'.$slug.'/intel/probe') ?>" class="action-form"><?php [$sSec, $sSys] = array_map('intval', explode(':', $originCoord . ':')); ?><input type="hidden" name="target_sector" value="<?= $sSec ?>"><input type="hidden" name="target_system" value="<?= $sSys ?>"><button type="submit" class="action-btn action-s" title="Sonde sofort losschicken (<?= htmlspecialchars($originCoord) ?>)">S</button></form>
                     <a href="<?= url('/game/'.$slug.'/intel?action=agent&target='.$originCoord) ?>" class="action-btn action-a" title="Agent">A</a>
                     <a href="<?= url('/game/'.$slug.'/military?target='.$originCoord) ?>" class="action-btn action-m" title="Militär">M</a>
                 </div>
@@ -177,7 +177,7 @@ function ssAllyCell(string $tag, ?int $allianceId, ?string $race, ?int $myAlliId
             <td style="text-align:center;">
                 <?php if ($f['target_player_id']): ?>
                 <div style="display:flex; gap:0.2rem; justify-content:center;">
-                    <a href="<?= url('/game/'.$slug.'/intel?action=probe&target='.$targetCoordStr) ?>" class="action-btn action-s" title="Sonde">S</a>
+                    <form method="POST" action="<?= url('/game/'.$slug.'/intel/probe') ?>" class="action-form"><?php [$sSec, $sSys] = array_map('intval', explode(':', $targetCoordStr . ':')); ?><input type="hidden" name="target_sector" value="<?= $sSec ?>"><input type="hidden" name="target_system" value="<?= $sSys ?>"><button type="submit" class="action-btn action-s" title="Sonde sofort losschicken (<?= htmlspecialchars($targetCoordStr) ?>)">S</button></form>
                     <a href="<?= url('/game/'.$slug.'/intel?action=agent&target='.$targetCoordStr) ?>" class="action-btn action-a" title="Agent">A</a>
                     <a href="<?= url('/game/'.$slug.'/military?target='.$targetCoordStr) ?>" class="action-btn action-m" title="Militär">M</a>
                 </div>
