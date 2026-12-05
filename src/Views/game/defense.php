@@ -77,7 +77,7 @@ require ROOT . '/src/Views/game/partials/layout_start.php';
                 🔒 <?= implode(', ', array_map(fn($m) => $m['name'], $missing)) ?>
             </div>
             <?php elseif ($def['description']): ?>
-            <div style="font-size:0.65rem; color:var(--text-muted);"><?= htmlspecialchars(mb_substr($def['description'],0,60)) ?>…</div>
+            <div style="font-size:0.65rem; color:var(--text-muted);" title="<?= htmlspecialchars($def['description']) ?>"><?= htmlspecialchars(mb_strimwidth($def['description'], 0, 64, '…')) ?></div>
             <?php endif; ?>
         </td>
         <?php foreach ($resKeys as $res): ?>
