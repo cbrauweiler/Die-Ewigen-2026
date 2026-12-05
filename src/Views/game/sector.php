@@ -354,7 +354,7 @@ if ($currentNum !== 1):
             : '';
 ?>
 <div style="margin-top:1.25rem; display:flex; justify-content:center;">
-    <div style="width:100%; max-width:560px; <?= $nightFilter ?>">
+    <div style="width:100%; max-width:720px; <?= $nightFilter ?>">
         <?php require ROOT . '/src/Views/game/partials/sectorbase.php'; ?>
     </div>
 </div>

@@ -268,7 +268,7 @@ Backups zur Referenz: `install/Backup-PortalDB_*.sql`, `install/Backup-ServerDB_
 - ov-card: `overflow:hidden`, `min-width:0` (verhindert Grid-Overflow)
 - Mobile: App-Leiste unten (`.app-bar`, siehe Live-Chat) statt der alten burger-/reload-fab
 - Gesamt-Spalte im Militärmenü: `display:none`
-- Sektorraumbasis in der Sektoransicht: modulare Inline-SVG `game/partials/sectorbase.php` (ersetzt die alten PNGs) – je Sektorgebäude ein Modul (Handelszentrum links, Raumwerft rechts, Scannerphalanx oben, Sprungfeldbegrenzer als Feld-Sphäre), Farben über `--accent`/`--gold`, CSS-Animationen mit negativen Delays, aus bei prefers-reduced-motion
+- Sektorraumbasis in der Sektoransicht: modulare Inline-SVG `game/partials/sectorbase.php` im Stil realer Raumfahrt-Hardware (Hauptachse, rotierender Torus, Solarflügel, Radiatoren); je Sektorgebäude ein Modul: Handelszentrum = Dock-Terminal mit Frachtern/Shuttle links, Raumwerft = Trockendock rechts, Scannerphalanx = Sensormast oben, Sprungfeldbegrenzer = Emitter-Spulen + Verzerrungsblase. Lichter über `--accent`, CSS-Animationen mit negativen Delays, aus bei prefers-reduced-motion
 - Bauwarteschlangen-Anzeigen laufen über `Core\BuildQueue::grouped()`: sortiert nach Rest-WT, gleiche Art+Objekt+Rest-WT zu einer Zeile summiert (nur Anzeige)
 - Portal-Header (`partials/header.php`): kein „Portal“-Link (Logo führt dorthin); Admin-Links als Glas-Pill `.nav-pill` (nur gerendert, wenn der Nutzer welche hat; mobil 2. Zeile, horizontal wischbar); „Mein Konto“/„Abmelden“ im `<details class="nav-user-menu">`-Dropdown hinter „Willkommen, …“ (schließt per Außenklick/Esc)
 - Badge-Klassen vereinheitlicht: `.badge-active`, `.badge-closed`, `.badge-invite`, `.badge-member`, `.badge-maint`
