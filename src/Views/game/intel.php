@@ -322,46 +322,102 @@ $fleetSlots = function (array $data): array {
     <?php endforeach; ?>
 </div>
 
-<?php /* ═══════════════ Sonden und Agenten ═══════════════ */ ?>
-<form method="POST" action="<?= url($base . '/build') ?>" class="card geh-karte" id="bau">
-    <div class="geh-titel">Sonden und Agenten</div>
-    <?php foreach ([['probe', $probeDef, $probeMissing, $probes, '🔭'], ['agent', $agentDef, $agentMissing, $agents, '🕵']] as [$type, $def, $missing, $have, $ico]):
-        $cost = array_filter(array_map('intval', $def['cost'] ?? [])); ?>
-    <div class="geh-einheit">
-        <span class="geh-einheit-bild"><?= $ico ?></span>
-        <div class="geh-einheit-text">
-            <span class="geh-einheit-name" title="<?= htmlspecialchars($def['description'] ?? '') ?>"><?= htmlspecialchars($def['name'] ?? ($type === 'probe' ? 'Sonde' : 'Agent')) ?></span>
-            <div class="geh-einheit-kosten">
-                <?php foreach ($cost as $r => $v): ?><span class="cost-chip"><?= $fmt($v) ?> <?= $resLabel[$r] ?? $r ?></span><?php endforeach; ?>
-                <span class="cost-chip"><?= (int)($def['build_ticks'] ?? 1) ?> WT</span>
-            </div>
-        </div>
-        <div class="geh-feld geh-bestand"><span class="geh-typ">Vorhanden</span><span class="geh-wertbox"><b><?= $fmt($have) ?></b></span></div>
-        <div class="geh-feld"><span class="geh-typ">Anzahl</span>
-            <?php if ($missing): ?>
-                <span class="text-muted text-sm" title="Benötigt: <?= htmlspecialchars(implode(', ', array_column($missing, 'name'))) ?>">gesperrt</span>
-            <?php else: ?>
-                <input type="number" name="qty_<?= $type ?>" class="geh-anzahl geh-bau" data-cost="<?= htmlspecialchars(json_encode($cost)) ?>" min="0" max="999999" placeholder="0" oninput="intelBuildSum()">
-            <?php endif; ?>
-        </div>
+<?php /* ═══════════════ Sonden und Agenten (Optik wie Produktion) ═══════════════ */
+$resKeys   = ['multiplex', 'dyharra', 'iradium', 'eternium', 'tronic'];
+$resColors = ['multiplex' => '#4a9eff', 'dyharra' => '#2ecc71', 'iradium' => '#e67e22', 'eternium' => '#8e44ad', 'tronic' => 'var(--gold)'];
+$units     = [['probe', $probeDef, $probeMissing, $probes, 'Sonde'], ['agent', $agentDef, $agentMissing, $agents, 'Agent']];
+?>
+<div class="geh-titel" id="bau" style="margin-top:0.4rem;">Sonden und Agenten</div>
+
+<?php if ($buildQueue): ?>
+<div class="card geh-karte" style="padding:0.75rem 1rem; gap:0;">
+    <div style="font-size:0.7rem; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.08em; margin-bottom:0.4rem;">Aktive Ausbildung/Produktion</div>
+    <?php foreach ($buildQueue as $bq):
+        $bqDef = $bq['type'] === 'probe' ? $probeDef : $agentDef;
+        $pct   = $bq['ticks_total'] > 0 ? round((1 - $bq['ticks_remaining'] / $bq['ticks_total']) * 100) : 0; ?>
+    <div style="display:flex; align-items:center; gap:0.5rem; font-size:0.78rem; padding:0.3rem 0; border-bottom:1px solid rgba(30,45,80,0.3);">
+        <span class="queue-type-badge" style="min-width:72px; text-align:center;"><?= $bq['type'] === 'probe' ? 'Sonde' : 'Agent' ?></span>
+        <span style="flex:1; color:var(--text-dim);"><?= htmlspecialchars($bqDef['name'] ?? ($bq['type'] === 'probe' ? 'Sonden' : 'Agenten')) ?> ×<?= $fmt($bq['quantity']) ?></span>
+        <div class="progress-bar-wrap" style="width:70px; margin:0; flex-shrink:0;"><div class="progress-bar-fill" style="width:<?= $pct ?>%;"></div></div>
+        <span style="color:var(--gold); font-weight:600; min-width:42px; text-align:right;"><?= (int)$bq['ticks_remaining'] ?> WT</span>
     </div>
     <?php endforeach; ?>
-    <div class="geh-summe">
-        <div><span class="geh-typ">Kosten für deine ausgewählten Geheimdiensteinheiten</span>
-            <div class="geh-summe-werte" id="geh-summe">
-                <?php foreach ($resLabel as $r => $l): ?><span class="cost-chip" data-res="<?= $r ?>" data-have="<?= (int)($resources[$r] ?? 0) ?>"><b>0</b> <?= $l ?></span><?php endforeach; ?>
-            </div>
-        </div>
-        <button type="submit" class="btn btn-primary">Ausbilden/Bauen</button>
-    </div>
-    <?php if ($buildQueue): ?>
-    <div class="geh-produktion">
-        <span class="geh-typ">Aktive Ausbildung/Produktion</span>
-        <?php foreach ($buildQueue as $bq): ?>
-        <div class="geh-auftrag"><span><?= $bq['type'] === 'probe' ? 'Sonden' : 'Agenten' ?></span><b><?= $fmt($bq['quantity']) ?></b><span class="cost-chip">noch <?= (int)$bq['ticks_remaining'] ?> WT</span></div>
+</div>
+<?php endif; ?>
+
+<form method="POST" action="<?= url($base . '/build') ?>" class="geh" style="gap:0.9rem;">
+<div class="card" style="padding:0; overflow:hidden; margin:0;">
+<div class="table-wrap">
+<table style="width:100%;">
+    <thead>
+        <tr>
+            <th style="text-align:left; min-width:160px;">Einheit</th>
+            <th style="text-align:right; color:#4a9eff;" title="Multiplex">M</th>
+            <th style="text-align:right; color:#2ecc71;" title="Dyharra">D</th>
+            <th style="text-align:right; color:#e67e22;" title="Iradium">I</th>
+            <th style="text-align:right; color:#8e44ad;" title="Eternium">E</th>
+            <th style="text-align:right; color:var(--gold);" title="Tronic">T</th>
+            <th style="text-align:center;" title="Bauzeit">WT</th>
+            <th style="text-align:center; min-width:60px;">Bestand</th>
+            <th style="text-align:center; min-width:80px;">Anzahl</th>
+        </tr>
+    </thead>
+    <tbody>
+    <?php foreach ($units as $i => [$type, $def, $missing, $have, $fallback]):
+        $cost = array_filter(array_map('intval', $def['cost'] ?? [])); ?>
+    <tr style="<?= $i % 2 ? 'background:rgba(255,255,255,0.02);' : '' ?><?= $missing ? 'opacity:0.5;' : '' ?>"
+        data-cost="<?= htmlspecialchars(json_encode($cost)) ?>" data-ticks="<?= (int)($def['build_ticks'] ?? 1) ?>">
+        <td style="padding:0.4rem 0.75rem;">
+            <div style="font-weight:600; font-size:0.82rem;"><?= htmlspecialchars($def['name'] ?? $fallback) ?></div>
+            <?php if ($missing): ?>
+            <div style="font-size:0.65rem; color:var(--red);">🔒 <?= htmlspecialchars(implode(', ', array_column($missing, 'name'))) ?></div>
+            <?php elseif (!empty($def['description'])): ?>
+            <div style="font-size:0.65rem; color:var(--text-muted);" title="<?= htmlspecialchars($def['description']) ?>"><?= htmlspecialchars(mb_strimwidth($def['description'], 0, 70, '…')) ?></div>
+            <?php endif; ?>
+        </td>
+        <?php foreach ($resKeys as $r): ?>
+        <td style="text-align:right; padding:0.4rem 0.5rem; font-size:0.8rem; color:<?= isset($cost[$r]) ? $resColors[$r] : 'var(--text-muted)' ?>;">
+            <?= isset($cost[$r]) ? $fmt($cost[$r]) : '—' ?>
+        </td>
         <?php endforeach; ?>
+        <td style="text-align:center; font-size:0.78rem; color:var(--gold);"><?= (int)($def['build_ticks'] ?? 1) ?></td>
+        <td style="text-align:center; font-size:0.78rem; color:var(--accent);"><?= $fmt($have) ?></td>
+        <td style="text-align:center; padding:0.3rem 0.5rem;">
+            <?php if (!$missing): ?>
+            <input type="number" name="qty_<?= $type ?>" value="0" min="0" max="999999" class="geh-bau"
+                   style="width:70px; text-align:center; padding:0.2rem 0.3rem; font-size:0.82rem;"
+                   oninput="intelBuildSum()" onfocus="this.select()">
+            <?php else: ?>
+            <span style="color:var(--text-muted); font-size:0.75rem;">—</span>
+            <?php endif; ?>
+        </td>
+    </tr>
+    <?php endforeach; ?>
+    </tbody>
+</table>
+</div>
+</div>
+
+<div class="card" style="margin:0;">
+    <div style="display:flex; align-items:center; gap:1.25rem; flex-wrap:wrap;">
+        <div style="font-size:0.75rem; color:var(--text-muted); font-weight:600; min-width:60px;">Gesamt:</div>
+        <?php foreach ($resKeys as $r): ?>
+        <div style="font-size:0.82rem;">
+            <span style="color:var(--text-muted); font-size:0.7rem;"><?= ucfirst($r) ?>:</span>
+            <span id="geh-total-<?= $r ?>" style="font-weight:700; color:<?= $resColors[$r] ?>; margin-left:0.3rem;">0</span>
+            <span id="geh-afford-<?= $r ?>" style="font-size:0.65rem; margin-left:0.2rem;"></span>
+        </div>
+        <?php endforeach; ?>
+        <div style="font-size:0.82rem;">
+            <span style="color:var(--text-muted); font-size:0.7rem;">WT:</span>
+            <span id="geh-total-wt" style="font-weight:700; color:var(--gold); margin-left:0.3rem;">0</span>
+        </div>
+        <div style="margin-left:auto;">
+            <button type="submit" id="geh-build-btn" class="btn btn-primary" disabled
+                    title="Reichen die Rohstoffe nicht, wird so viel gebaut, wie möglich ist">Ausbilden/Bauen →</button>
+        </div>
     </div>
-    <?php endif; ?>
+</div>
 </form>
 
 <?php /* ═══════════════ Sabotageauswirkungen ═══════════════ */ ?>
@@ -397,19 +453,29 @@ function intelSetTarget(sec, sys, anchor, ev) {
     box.querySelectorAll('input[name="target_system"]').forEach(i => i.value = sys);
     box.scrollIntoView({behavior: 'smooth', block: 'center'});
 }
+const INTEL_RES = <?= json_encode(array_map(fn($r) => (float)($resources[$r] ?? 0), array_combine($resKeys, $resKeys))) ?>;
 function intelBuildSum() {
-    const sum = {};
+    const totals = {multiplex: 0, dyharra: 0, iradium: 0, eternium: 0, tronic: 0};
+    let maxWt = 0, any = false;
     document.querySelectorAll('.geh-bau').forEach(inp => {
         const n = Math.max(0, parseInt(inp.value, 10) || 0);
-        const c = JSON.parse(inp.dataset.cost || '{}');
-        for (const r in c) sum[r] = (sum[r] || 0) + c[r] * n;
+        if (!n) return;
+        any = true;
+        const row = inp.closest('tr');
+        const c = JSON.parse(row.dataset.cost || '{}');
+        for (const r in c) totals[r] = (totals[r] || 0) + c[r] * n;
+        maxWt = Math.max(maxWt, parseInt(row.dataset.ticks, 10) || 0);
     });
-    document.querySelectorAll('#geh-summe [data-res]').forEach(el => {
-        const v = sum[el.dataset.res] || 0, have = parseInt(el.dataset.have, 10);
-        el.querySelector('b').textContent = v.toLocaleString('de-DE');
-        el.classList.toggle('cant-afford', v > have);
-        el.classList.toggle('can-afford', v > 0 && v <= have);
-    });
+    for (const r in totals) {
+        const el = document.getElementById('geh-total-' + r), af = document.getElementById('geh-afford-' + r);
+        if (!el) continue;
+        el.textContent = totals[r].toLocaleString('de-DE');
+        const ok = !totals[r] || INTEL_RES[r] >= totals[r];
+        el.style.color = ok ? '' : 'var(--red)';
+        af.textContent = ok ? '' : '✗';
+    }
+    document.getElementById('geh-total-wt').textContent = maxWt;
+    document.getElementById('geh-build-btn').disabled = !any;
 }
 const sel = document.getElementById('intel-mission');
 if (sel) intelMissionInfo(sel.value);
