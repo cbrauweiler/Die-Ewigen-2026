@@ -31,7 +31,7 @@ if (empty($categories)) {
 <div class="card" style="margin-bottom:1rem; padding:0.75rem 1rem;">
     <div style="font-size:0.7rem; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.08em; margin-bottom:0.4rem;">In Forschung</div>
     <div style="display:flex; flex-direction:column; gap:0.25rem;">
-        <?php foreach ($activeQueue as $q):
+        <?php foreach (\DieEwigen\Core\BuildQueue::grouped($activeQueue) as $q):
             $qDef3 = $techtree->get('research', $q['item_type']);
             $qScore3 = $qDef3['score'] ?? 0;
             $qPct3 = $q['ticks_total'] > 0 ? round((1-$q['ticks_remaining']/$q['ticks_total'])*100) : 0;

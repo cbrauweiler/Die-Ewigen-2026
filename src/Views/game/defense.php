@@ -18,11 +18,11 @@ require ROOT . '/src/Views/game/partials/layout_start.php';
 <?php if (!empty($buildQueue)): ?>
 <div class="card" style="margin-bottom:1rem; padding:0.75rem 1rem;">
     <div style="font-size:0.7rem; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.08em; margin-bottom:0.4rem;">Im Bau</div>
-    <?php foreach ($buildQueue as $q):
+    <?php foreach (\DieEwigen\Core\BuildQueue::grouped($buildQueue) as $q):
         $name = $tt->name('defenses', $q['item_type']) ?: $q['item_type'];
         $pct  = $q['ticks_total'] > 0 ? round((1 - $q['ticks_remaining']/$q['ticks_total'])*100) : 0;
     ?>
-    <?php $qDef2 = $tt->get('ships', $q['item_type']); $qScore2 = ($qDef2['score'] ?? 0) * (int)$q['quantity']; ?>
+    <?php $qDef2 = $tt->get('defenses', $q['item_type']); $qScore2 = ($qDef2['score'] ?? 0) * (int)$q['quantity']; ?>
     <div style="display:flex; align-items:center; gap:0.5rem; font-size:0.78rem; padding:0.3rem 0; border-bottom:1px solid rgba(30,45,80,0.3);">
         <span class="queue-type-badge" style="min-width:72px; text-align:center;">Verteidigung</span>
         <span style="flex:1; color:var(--text-dim);"><?= htmlspecialchars($name) ?> ×<?= number_format($q['quantity']) ?></span>

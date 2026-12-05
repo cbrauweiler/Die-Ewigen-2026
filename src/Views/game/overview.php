@@ -379,7 +379,7 @@ function toggleAnn(id) {
 <div class="card" style="margin-top:1rem;">
     <div class="ov-section-title" style="margin-bottom:0.5rem;">Bauwarteschlange</div>
     <div style="display:flex; flex-direction:column; gap:0.25rem;">
-        <?php foreach ($queue as $q):
+        <?php foreach (\DieEwigen\Core\BuildQueue::grouped($queue) as $q):
             $qCat  = $q['type'] === 'building' ? 'buildings' : ($q['type'] === 'research' ? 'research' : $q['type']);
             $qName = match($q['type']) {
                 'collector' => 'Kollektor',

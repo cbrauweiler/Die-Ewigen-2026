@@ -561,7 +561,7 @@ $unitJobs = array_filter($queueRows ?? [], fn($q) => in_array($q['type'], ['ship
 <div class="card" style="margin-bottom:1rem;">
     <div class="card-title">Bauwarteschlange</div>
     <div style="display:flex; flex-direction:column; gap:0.5rem;">
-        <?php foreach ($unitJobs as $q):
+        <?php foreach (\DieEwigen\Core\BuildQueue::grouped($unitJobs) as $q):
             $tt  = max(1, (int)$q['ticks_total']);
             $tr  = (int)$q['ticks_remaining'];
             $pct = round(($tt - $tr) / $tt * 100);

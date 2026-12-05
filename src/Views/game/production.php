@@ -20,7 +20,7 @@ $allRaces = require ROOT . '/config/races.php';
 <?php if (!empty($buildQueue)): ?>
 <div class="card" style="margin-bottom:1rem; padding:0.75rem 1rem;">
     <div style="font-size:0.7rem; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.08em; margin-bottom:0.4rem;">Im Bau</div>
-    <?php foreach ($buildQueue as $q):
+    <?php foreach (\DieEwigen\Core\BuildQueue::grouped($buildQueue) as $q):
         $name = $tt->name('ships', $q['item_type']) ?: $q['item_type'];
         $pct  = $q['ticks_total'] > 0 ? round((1 - $q['ticks_remaining']/$q['ticks_total'])*100) : 0;
     ?>

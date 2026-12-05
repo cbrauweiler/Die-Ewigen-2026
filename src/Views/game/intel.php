@@ -334,7 +334,7 @@ $units     = [['probe', $probeDef, $probeMissing, $probes, 'Sonde'], ['agent', $
 <?php if ($buildQueue): ?>
 <div class="card geh-karte" style="padding:0.75rem 1rem; gap:0;">
     <div style="font-size:0.7rem; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.08em; margin-bottom:0.4rem;">Aktive Ausbildung/Produktion</div>
-    <?php foreach ($buildQueue as $bq):
+    <?php foreach (\DieEwigen\Core\BuildQueue::grouped($buildQueue) as $bq):
         $bqDef = $bq['type'] === 'probe' ? $probeDef : $agentDef;
         $pct   = $bq['ticks_total'] > 0 ? round((1 - $bq['ticks_remaining'] / $bq['ticks_total']) * 100) : 0; ?>
     <div style="display:flex; align-items:center; gap:0.5rem; font-size:0.78rem; padding:0.3rem 0; border-bottom:1px solid rgba(30,45,80,0.3);">
