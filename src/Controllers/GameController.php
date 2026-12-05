@@ -1092,7 +1092,7 @@ class GameController
     }
     public function battleReport(array $params): void
     {
-        $this->auth->requireLogin();
+        if (!$this->init($params['slug'])) return;
         $id  = (int)($params['id'] ?? 0);
         $db  = \DieEwigen\Core\Database::server($this->slug);
         $report = $db->fetchOne("SELECT * FROM battle_reports WHERE id=?", [$id]);
