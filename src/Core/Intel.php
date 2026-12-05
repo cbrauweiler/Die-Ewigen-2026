@@ -375,6 +375,7 @@ final class Intel
         return match (true) {
             ($f['status'] ?? 'home') === 'home'                                  => 'Systemverteidigung',
             $f['status'] === 'returning'                                         => "Rückflug, Reisezeit {$t} KT",
+            $f['status'] === 'mission'                                           => "Mission, noch {$t} KT",
             $f['status'] === 'defending'                                         => "Verteidigt {$tgt}, noch " . (int)($f['defend_ticks_remaining'] ?? 0) . ' KT',
             $f['status'] === 'outbound' && ($f['mission'] ?? '') === 'defend'    => "Verteidigung {$tgt}, Reisezeit {$t} KT",
             $f['status'] === 'outbound'                                          => "Angriff, Reisezeit {$t} KT",

@@ -176,15 +176,7 @@ function runWT(\DieEwigen\Core\Database $db, array $server, \DieEwigen\Core\Data
     processTradeDeliveries($db);
     processTradeExpirations($db);
 
-    // 2d. Missionen (Missionszentrale): Restdauer runterzählen, fertige auswerten
-    try {
-        $missionsDone = \DieEwigen\Core\Missions::process($db, $cfg);
-        if ($missionsDone) echo "[WT]  {$missionsDone} Mission(en) abgeschlossen
-";
-    } catch (\Throwable $e) {
-        echo "[WT]  Missionen: Fehler {$e->getMessage()}
-";
-    }
+    // 2d. Missionen laufen seit 08.12.2026 im KT (cron/kt.php)
 
     // 3a. Sektorartefakte: Sprung-Logik & passive Bonus-Ressourcen vor processPlayerWT,
     //     damit der Kollektor-Output-Bonus beim Wandler-Schritt schon greift.

@@ -38,9 +38,9 @@ class AdminMissionController
         if ($id && !$mission) { header('Location: ' . url('/admin/missions')); exit; }
         $mission ??= [
             'id' => 0, 'key' => '', 'name' => '', 'icon' => '✪', 'description' => '',
-            'duration_wt' => 40, 'cooldown_wt' => 120, 'success_pct' => 85, 'loss_pct' => 5, 'fail_loss_pct' => 30,
-            'min_round_wt' => 0, 'active' => 1, 'sort_order' => 100,
-            'units' => [['type' => 'ship', 'key' => 'jaeger', 'base' => 100]],
+            'duration_kt' => 10, 'cooldown_kt' => 30, 'success_pct' => 85, 'loss_pct' => 0, 'fail_loss_pct' => 0,
+            'min_round_wt' => 0, 'active' => 1, 'sort_order' => 100, 'cargo' => 10000,
+            'units' => [],
             'rewards' => [['type' => 'resource', 'key' => 'multiplex', 'base' => 20000]],
         ];
         [$error, $success] = $this->flash();
@@ -65,8 +65,9 @@ class AdminMissionController
         }
         $units   = Missions::cleanList($this->rows('unit'), true);
         $rewards = Missions::cleanList($this->rows('reward'), false);
-        if (!$units || !$rewards) {
-            $_SESSION['admin_error'] = 'Mindestens ein Einsatz und eine Belohnung (jeweils mit Basis > 0) sind nötig.';
+        $cargo   = max(0, (int)($_POST['cargo'] ?? 0));
+        if ((!$units && $cargo <= 0) || !$rewards) {
+            $_SESSION['admin_error'] = 'Nötig sind Frachtraum oder Agenten als Einsatz und mindestens eine Belohnung (jeweils > 0).';
             header('Location: ' . $back); exit;
         }
 
@@ -75,11 +76,12 @@ class AdminMissionController
             'name'          => mb_substr($name, 0, 96),
             'icon'          => mb_substr(trim((string)($_POST['icon'] ?? '✪')) ?: '✪', 0, 8),
             'description'   => trim((string)($_POST['description'] ?? '')),
-            'duration_wt'   => max(1, (int)($_POST['duration_wt'] ?? 40)),
-            'cooldown_wt'   => max(0, (int)($_POST['cooldown_wt'] ?? 120)),
+            'duration_kt'   => max(1, (int)($_POST['duration_kt'] ?? 10)),
+            'cooldown_kt'   => max(0, (int)($_POST['cooldown_kt'] ?? 30)),
+            'cargo'         => $cargo,
             'success_pct'   => $pct('success_pct', 85),
-            'loss_pct'      => $pct('loss_pct', 5),
-            'fail_loss_pct' => $pct('fail_loss_pct', 30),
+            'loss_pct'      => $pct('loss_pct', 0),
+            'fail_loss_pct' => $pct('fail_loss_pct', 0),
             'min_round_wt'  => max(0, (int)($_POST['min_round_wt'] ?? 0)),
             'units'         => json_encode($units),
             'rewards'       => json_encode($rewards),

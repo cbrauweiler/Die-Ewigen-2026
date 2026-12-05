@@ -203,7 +203,7 @@ class AllianceController extends GameController
                 [$alliance['id']]
             );
             $ids = array_map(fn($m) => (int)$m['id'], $members);
-            $slots = []; $onMission = [];
+            $slots = [];
             if ($ids) {
                 $ph = implode(',', array_fill(0, count($ids), '?'));
                 foreach ($db->fetchAll(
@@ -212,24 +212,12 @@ class AllianceController extends GameController
                 ) as $f) {
                     $slots[(int)$f['player_id']][(int)$f['slot_number']] = $f;
                 }
-                // Schiffe auf Missionen (kommen aus der Heimatflotte, Original: Auftrag 4)
-                try {
-                    foreach ($db->fetchAll(
-                        "SELECT player_id, units_json FROM player_missions WHERE status = 'active' AND player_id IN ({$ph})", $ids
-                    ) as $pm) {
-                        foreach (json_decode($pm['units_json'] ?? '[]', true) ?: [] as $u) {
-                            if (($u['type'] ?? '') === 'ship') {
-                                $onMission[(int)$pm['player_id']] = ($onMission[(int)$pm['player_id']] ?? 0) + (int)($u['qty'] ?? 0);
-                            }
-                        }
-                    }
-                } catch (\Throwable) { /* Missionstabelle noch nicht angelegt */ }
             }
             $fleetTotals = ['attack' => 0, 'defend' => 0, 'return' => 0, 'mission' => 0, 'home' => 0, 'all' => 0];
             $fleetRows   = [];
             foreach ($members as $m) {
                 $pid2 = (int)$m['id'];
-                $row  = ['member' => $m, 'cells' => [], 'mission' => (int)($onMission[$pid2] ?? 0), 'total' => 0];
+                $row  = ['member' => $m, 'cells' => [], 'total' => 0];
                 for ($slot = 0; $slot <= 3; $slot++) {
                     $f    = $slots[$pid2][$slot] ?? null;
                     $size = $f ? array_sum(array_map('intval', json_decode($f['ships_json'] ?? '{}', true) ?: [])) : 0;
@@ -237,14 +225,13 @@ class AllianceController extends GameController
                     if ($f && $slot > 0) {
                         if ($f['status'] === 'returning' || $f['mission'] === 'return') { $state = 'return'; $time = $f['arrives_in_ticks']; }
                         elseif ($f['status'] === 'defending') { $state = 'defend'; $time = $f['defend_ticks_remaining']; }
+                        elseif ($f['status'] === 'mission') { $state = 'mission'; $time = $f['arrives_in_ticks']; }
                         elseif ($f['status'] === 'outbound') { $state = $f['mission'] === 'defend' ? 'defend' : 'attack'; $time = $f['arrives_in_ticks']; }
                     }
                     $row['cells'][$slot] = ['size' => $size, 'state' => $state, 'time' => $time];
                     $row['total'] += $size;
                     $fleetTotals[$state] += $size;
                 }
-                $row['total'] += $row['mission'];
-                $fleetTotals['mission'] += $row['mission'];
                 $fleetTotals['all'] += $row['total'];
                 $fleetRows[] = $row;
             }

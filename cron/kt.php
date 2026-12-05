@@ -7,6 +7,7 @@ require ROOT . '/src/Core/Database.php';
 require ROOT . '/src/Core/Auth.php';
 require ROOT . '/src/Core/CombatEngine.php';
 require ROOT . '/src/Models/Techtree.php';
+require ROOT . '/src/Core/Missions.php';
 
 use DieEwigen\Core\Database;
 use DieEwigen\Core\CombatEngine;
@@ -157,6 +158,14 @@ function runKT(\DieEwigen\Core\Database $db, array $server, \DieEwigen\Core\Data
         }
     } catch (\Throwable $e) {
         echo "[KT]  Erhabener-Countdown-Fehler: " . $e->getMessage() . "\n";
+    }
+
+    // Missionen (Missionszentrale): Restdauer in KT, fertige auswerten, Flottenslots freigeben
+    try {
+        $missionsDone = \DieEwigen\Core\Missions::process($db, loadConfig($db, (int)($server['id'] ?? 0), $portalDb));
+        if ($missionsDone) echo "[KT]  {$missionsDone} Mission(en) abgeschlossen\n";
+    } catch (\Throwable $e) {
+        echo "[KT]  Missionen: Fehler {$e->getMessage()}\n";
     }
 
     echo "[KT]  Fertig.\n";

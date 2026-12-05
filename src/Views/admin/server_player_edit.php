@@ -221,7 +221,7 @@ $inp = 'style="width:100%; padding:0.4rem 0.6rem; background:var(--bg-mid); bord
     <?php /* ── FLOTTEN ──────────────────────────────────────────────────────── */ ?>
     <?php elseif ($tab === 'fleets'): ?>
     <?php
-    $statusLabels = ['home'=>'Heimat','outbound'=>'Unterwegs','defending'=>'Verteidigt','returning'=>'Rückkehr'];
+    $statusLabels = ['home'=>'Heimat','outbound'=>'Unterwegs','defending'=>'Verteidigt','returning'=>'Rückkehr','mission'=>'Mission'];
     $missionLabels = ['attack'=>'Angriff','defend'=>'Verteidigung','return'=>'Rückkehr'];
     $shipSum = fn($json) => array_sum(json_decode($json ?? '{}', true) ?: []);
     $shipNames = array_column($ttShips, 'general_name', 'key');

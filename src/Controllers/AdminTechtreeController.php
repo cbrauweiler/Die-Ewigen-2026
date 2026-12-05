@@ -176,7 +176,7 @@ class AdminTechtreeController
         $raceStats = null;
         if ($category === 'ships' || $category === 'defenses') {
             $numFields = ['hp', 'attack', 'emp', 'support_carries', 'support_needs'];
-            $intFields = ['speed', 'capacity', 'capacity_needed'];
+            $intFields = ['speed', 'capacity', 'capacity_needed', 'cargo'];
             $num = function ($v): int|float {
                 $f = max(0.0, (float)str_replace(',', '.', (string)$v));
                 return floor($f) == $f ? (int)$f : round($f, 4);

@@ -71,13 +71,13 @@ $row = function (string $prefix, array $types, array $e) use ($shipLabels, $resL
                     <textarea name="description" rows="2"><?= $h($mission['description']) ?></textarea>
                 </div>
                 <div class="form-group">
-                    <label>Dauer (WT)</label>
-                    <input type="number" name="duration_wt" value="<?= (int)$mission['duration_wt'] ?>" min="1">
-                    <span class="form-hint">So lange sind die Einheiten unterwegs</span>
+                    <label>Dauer (KT)</label>
+                    <input type="number" name="duration_kt" value="<?= (int)$mission['duration_kt'] ?>" min="1">
+                    <span class="form-hint">So lange sind Flotte/Agenten unterwegs</span>
                 </div>
                 <div class="form-group">
-                    <label>Abklingzeit (WT)</label>
-                    <input type="number" name="cooldown_wt" value="<?= (int)$mission['cooldown_wt'] ?>" min="0">
+                    <label>Abklingzeit (KT)</label>
+                    <input type="number" name="cooldown_kt" value="<?= (int)$mission['cooldown_kt'] ?>" min="0">
                     <span class="form-hint">Nach Rückkehr erst danach wieder startbar</span>
                 </div>
                 <div class="form-group">
@@ -110,7 +110,13 @@ $row = function (string $prefix, array $types, array $e) use ($shipLabels, $resL
 
         <div class="card" style="margin-bottom:1.25rem;">
             <div class="card-title">Einsatz (Basiswerte bei WT 0)</div>
-            <p class="form-hint" style="margin-bottom:0.6rem;">Schiffe kommen aus der Heimatflotte des Spielers. Wächst mit dem vollen Rundenalter-Faktor.</p>
+            <div class="form-group" style="max-width:320px;">
+                <label>Benötigter Frachtraum</label>
+                <input type="number" name="cargo" value="<?= (int)$mission['cargo'] ?>" min="0" step="100">
+                <span class="form-hint">&gt; 0 = Flottenmission: der Spieler schickt eine ganze Flotte I–III, Belohnung anteilig nach Frachtraum
+                    (Techtree-Stat „Frachtraum“, Frachtschiff 500). 0 = reine Agentenmission.</span>
+            </div>
+            <p class="form-hint" style="margin-bottom:0.6rem;">Agenten werden abgezogen und kehren zurück. Frachtraum und Agenten wachsen mit dem vollen Rundenalter-Faktor.</p>
             <div id="units">
                 <?php foreach ($mission['units'] as $u) echo $row('unit', Missions::UNIT_TYPES, $u); ?>
             </div>
@@ -130,7 +136,7 @@ $row = function (string $prefix, array $types, array $e) use ($shipLabels, $resL
     </form>
 </div>
 
-<template id="tpl-units"><?= $row('unit', Missions::UNIT_TYPES, ['type' => 'ship', 'key' => 'jaeger', 'base' => 100]) ?></template>
+<template id="tpl-units"><?= $row('unit', Missions::UNIT_TYPES, ['type' => 'agent', 'key' => '', 'base' => 5]) ?></template>
 <template id="tpl-rewards"><?= $row('reward', Missions::REWARD_TYPES, ['type' => 'resource', 'key' => 'multiplex', 'base' => 10000]) ?></template>
 
 <script>

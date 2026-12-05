@@ -123,7 +123,7 @@ class MilitaryController extends GameController
         // → zählen nicht zum "verfügbaren" Bestand
         $movingFleets = $db->fetchAll(
             "SELECT ships_json, slot_number FROM fleets
-             WHERE player_id=? AND status IN ('outbound','returning')",
+             WHERE player_id=? AND status IN ('outbound','returning','mission')",
             [$pid]
         );
         $movingShips = []; // ship_type → anzahl in bewegung

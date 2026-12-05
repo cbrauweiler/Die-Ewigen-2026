@@ -20,12 +20,14 @@ class MissionController extends GameController
         $buildings   = $this->playerModel->buildings($pid);
         $hasCenter   = ($buildings[Missions::BUILDING] ?? 0) >= 1;
         $wt          = Missions::roundWt($db);
+        $kt          = Missions::roundKt($db);
         $factor      = Missions::factor($wt, $this->serverCfg);
         $catalog     = $enabled ? Missions::catalog($portal) : [];
         $active      = Missions::active($db, $pid);
-        $cooldowns   = Missions::cooldowns($db, $pid, $wt);
+        $cooldowns   = Missions::cooldowns($db, $pid, $kt);
         $history     = Missions::history($db, $pid, 10);
         $available   = Missions::available($db, $pid);
+        $slots       = Missions::fleetSlots($db, $pid, (string)$this->player['race'], $portal);
         $maxActive   = max(1, (int)($this->serverCfg['mission_max_active'] ?? 2));
         $shipName    = Missions::shipNamer($this->player['race']);
 
@@ -43,6 +45,8 @@ class MissionController extends GameController
             'enabled'     => $enabled,
             'hasCenter'   => $hasCenter,
             'wt'          => $wt,
+            'kt'          => $kt,
+            'slots'       => $slots,
             'factor'      => $factor,
             'catalog'     => $catalog,
             'scaled'      => $scaled,
@@ -52,7 +56,7 @@ class MissionController extends GameController
             'available'   => $available,
             'maxActive'   => $maxActive,
             'shipName'    => $shipName,
-            'wtMinutes'   => max(1, (int)($this->serverCfg['wt_interval'] ?? 3)),
+            'ktMinutes'   => max(1, (int)($this->serverCfg['kt_interval'] ?? 12)),
             'missionSabotage' => \DieEwigen\Core\Intel::activeAgainst($db, (int)$pid, $wt)['missions'] ?? 0,
             'missionSabotagePct' => \DieEwigen\Core\Intel::sabotageParams('missions', $this->serverCfg)['effect'],
             'error'       => $error,
@@ -66,13 +70,18 @@ class MissionController extends GameController
 
         $key = preg_replace('/[^a-z0-9_]/', '', (string)($_POST['mission'] ?? ''));
         try {
-            $r = Missions::start(Database::server($this->slug), Database::portal(), $this->player, $key, $this->serverCfg);
+            $r = Missions::start(Database::server($this->slug), Database::portal(), $this->player, $key, $this->serverCfg, (int)($_POST['slot'] ?? 0));
         } catch (\Throwable $e) {
             error_log('[Missions] ' . $e->getMessage());
             $r = ['ok' => false, 'error' => 'Die Mission konnte nicht gestartet werden.'];
         }
         if ($r['ok']) {
-            $_SESSION['game_success'] = "Mission „{$r['mission']['name']}“ gestartet – Dauer {$r['mission']['duration_wt']} WT.";
+            $msg = "Mission „{$r['mission']['name']}“ gestartet – Dauer {$r['duration']} KT.";
+            if (Missions::isFleetMission($r['mission'])) {
+                $msg .= ' ' . Missions::slotName((int)$_POST['slot']) . ' ist unterwegs'
+                      . ($r['cargo_pct'] < 100 ? " (Frachtraum reicht für {$r['cargo_pct']} % der Ladung)." : '.');
+            }
+            $_SESSION['game_success'] = $msg;
         } else {
             $_SESSION['game_error'] = $r['error'];
         }

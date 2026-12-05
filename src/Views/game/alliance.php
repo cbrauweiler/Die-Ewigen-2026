@@ -920,7 +920,6 @@ $raceNamesAll = array_map(fn($r) => $r['name'] ?? '', $allRaces ?? (require ROOT
             <th>Flotte I</th>
             <th>Flotte II</th>
             <th>Flotte III</th>
-            <th title="Schiffe auf Missionen (aus der Heimatflotte)">Mission</th>
             <th>Gesamt</th>
         </tr>
     </thead>
@@ -935,7 +934,6 @@ $raceNamesAll = array_map(fn($r) => $r['name'] ?? '', $allRaces ?? (require ROOT
             <?= $flFmt($c['size']) ?><?php if ($c['time'] !== null): ?><small>(<?= (int)$c['time'] ?>)</small><?php endif; ?>
         </td>
         <?php endforeach; ?>
-        <td style="color:<?= $r['mission'] ? $flStates['mission'][1] : 'var(--text-muted)' ?>;"><?= $flFmt($r['mission']) ?></td>
         <td style="font-weight:700; color:var(--accent);"><?= $flFmt($r['total']) ?></td>
     </tr>
     <?php endforeach; ?>

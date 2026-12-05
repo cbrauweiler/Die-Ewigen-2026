@@ -71,10 +71,13 @@ $baseText = function (array $list) use ($shipName): string {
                 <div style="font-weight:600;"><?= htmlspecialchars($m['icon']) ?> <?= htmlspecialchars($m['name']) ?></div>
                 <code style="font-size:0.7rem; color:var(--text-muted);"><?= htmlspecialchars($m['key']) ?></code>
             </td>
-            <td style="font-size:0.78rem;"><?= htmlspecialchars($baseText($m['units'])) ?></td>
+            <td style="font-size:0.78rem;"><?= htmlspecialchars(implode(', ', array_filter([
+                $m['cargo'] > 0 ? '1 Flotte · ' . number_format($m['cargo'], 0, ',', '.') . ' Frachtraum' : '',
+                $m['units'] ? $baseText($m['units']) : '',
+            ]))) ?></td>
             <td style="font-size:0.78rem;"><?= htmlspecialchars($baseText($m['rewards'])) ?></td>
-            <td style="text-align:center;"><?= (int)$m['duration_wt'] ?> WT</td>
-            <td style="text-align:center;"><?= (int)$m['cooldown_wt'] ?> WT</td>
+            <td style="text-align:center;"><?= (int)$m['duration_kt'] ?> KT</td>
+            <td style="text-align:center;"><?= (int)$m['cooldown_kt'] ?> KT</td>
             <td style="text-align:center;"><?= (int)$m['success_pct'] ?> %</td>
             <td style="text-align:center;"><?= (int)$m['min_round_wt'] ?></td>
             <td style="text-align:center;">

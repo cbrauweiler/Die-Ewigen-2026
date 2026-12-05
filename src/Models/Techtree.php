@@ -49,7 +49,7 @@ class Techtree
         // Felder die per race_stats[race] überschreibbar sind.
         // Stats die nicht in dieser Liste stehen (z.B. targets, emp_targets) bleiben
         // immer aus dem Basis-stats — sie sind nicht rassenspezifisch sinnvoll.
-        $raceOverridable = ['hp','attack','emp','speed','capacity','capacity_needed','support_carries','support_needs'];
+        $raceOverridable = ['hp','attack','emp','speed','capacity','capacity_needed','support_carries','support_needs','cargo'];
 
         foreach ($rows as $row) {
             $raceNames = json_decode($row['race_names'] ?? '{}', true) ?? [];

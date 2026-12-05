@@ -244,6 +244,8 @@ if ($currentCategory === 'sector_artifacts') {
                 <?= $sectionHead('Hangar') ?>
                 <?= $statField($raceKey, 'capacity', 'bietet', 'Wie viele Einheiten dieses Schiff transportieren kann (0 = kein Träger)', '1') ?>
                 <?= $statField($raceKey, 'capacity_needed', 'benötigt', 'Wie viele Hangar-Plätze dieses Schiff selbst beansprucht', '1') ?>
+                <?= $sectionHead('Fracht') ?>
+                <?= $statField($raceKey, 'cargo', 'Frachtraum', 'Frachtkapazität je Schiff für Flottenmissionen (Original: Frachtschiff 500, Ishtar 550)', '1') ?>
                 <?= $sectionHead('Wirkungsgrad') ?>
                 <?= $statField($raceKey, 'support_carries', 'Jagdboot-Support', 'Jagdboote über der Freigrenze, die dieses Großkampfschiff voll kampffähig hält (Original: Kreuzer 10 / Schlachtschiff 22 / Träger 34 bei den Ewigen)') ?>
                 <?= $statField($raceKey, 'support_needs', 'Jäger-Bedarf', 'Jäger, die dieses Schiff für vollen Wirkungsgrad braucht (Original: Kreuzer 8 / Schlachtschiff 18 bei den Ewigen)') ?>

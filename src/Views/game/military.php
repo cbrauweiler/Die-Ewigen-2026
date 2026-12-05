@@ -8,6 +8,7 @@ $statusLabels = [
     'outbound'  => ['label' => 'Unterwegs',   'color' => 'var(--gold)'],
     'returning' => ['label' => 'Rückflug',    'color' => 'var(--accent)'],
     'defending' => ['label' => 'Verteidigt',  'color' => '#8e44ad'],
+    'mission'   => ['label' => 'Auf Mission', 'color' => '#4fc3f7'],
 ];
 ?>
 
@@ -39,8 +40,8 @@ $statusLabels = [
                 <?= $slotNames[$s] ?>
                 <?php if ($s > 0): ?>
                 <div style="font-size:0.65rem; color:<?= $st['color'] ?>; font-weight:400;"><?= $st['label'] ?></div>
-                <?php if (in_array($f['status'], ['outbound','returning'])): ?>
-                <div style="font-size:0.63rem; color:var(--text-muted);">ETA <?= $f['arrives_in_ticks'] ?? '?' ?> KT</div>
+                <?php if (in_array($f['status'], ['outbound','returning','mission'])): ?>
+                <div style="font-size:0.63rem; color:var(--text-muted);"><?= $f['status'] === 'mission' ? 'noch' : 'ETA' ?> <?= $f['arrives_in_ticks'] ?? '?' ?> KT</div>
                 <?php endif; ?>
                 <?php endif; ?>
             </th>
@@ -66,7 +67,7 @@ $statusLabels = [
         </td>
         <?php for ($s = 0; $s <= 3; $s++):
             $inSlot  = (int)($fleets[$s]['ships'][$key] ?? 0);
-            $isMoving = in_array($fleets[$s]['status'], ['outbound','returning']);
+            $isMoving = in_array($fleets[$s]['status'], ['outbound','returning','mission']);
         ?>
         <td style="text-align:center; padding:0.25rem 0.4rem;">
             <?php if ($s === 0): ?>
@@ -197,7 +198,7 @@ $statusLabels = [
         </td>
         <!-- Flotte 1-3: Dropdown -->
         <?php for ($s = 1; $s <= 3; $s++):
-            $isMoving = in_array($fleets[$s]['status'], ['outbound','returning']);
+            $isMoving = in_array($fleets[$s]['status'], ['outbound','returning','mission']);
         ?>
         <td style="text-align:center; padding:0.3rem 0.4rem;">
             <?php if (!$isMoving): ?>
@@ -254,7 +255,7 @@ $statusLabels = [
     <div class="fleet-order-meta" style="min-width:140px; display:flex; flex-direction:column;">
         <strong style="font-size:0.85rem;"><?= $slotNames[$s] ?></strong>
         <span style="font-size:0.7rem; color:<?= $st['color'] ?>;"><?= $st['label'] ?>
-            <?php if ($f['status'] === 'outbound' || $f['status'] === 'returning'): ?>
+            <?php if (in_array($f['status'], ['outbound','returning','mission'], true)): ?>
             · <?= $f['arrives_in_ticks'] ?> KT
             <?php endif; ?>
         </span>
@@ -310,6 +311,12 @@ $statusLabels = [
         </a>
     </div>
     <?php endif; ?>
+    <?php elseif ($f['status'] === 'mission'): ?>
+    <div style="flex:1; font-size:0.78rem;">
+        <span style="color:#4fc3f7; font-weight:600;">🛰 Mission</span>
+        <span class="text-muted">– kehrt in <?= (int)$f['arrives_in_ticks'] ?> KT zurück
+            (<a href="<?= url('/game/'.$slug.'/missions') ?>">Missionen</a>)</span>
+    </div>
     <?php elseif ($f['status'] === 'home' && $totalInFleet === 0): ?>
     <span style="flex:1; font-size:0.75rem; color:var(--text-muted);">Keine Schiffe zugewiesen.</span>
     <?php endif; ?>
