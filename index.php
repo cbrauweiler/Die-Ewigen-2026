@@ -106,6 +106,7 @@ use DieEwigen\Controllers\AdminSupportController;
 use DieEwigen\Controllers\AllianceController;
 use DieEwigen\Controllers\PoliticsController;
 use DieEwigen\Controllers\SystemController;
+use DieEwigen\Controllers\ChatController;
 
 // -----------------------------------------------------------------------------
 // Routen
@@ -213,6 +214,10 @@ $router->post('/game/{slug}/sector/{sector}/rename', [GameController::class, 'se
 $router->get ('/game/{slug}/sectorstatus',  [GameController::class, 'sectorStatus']);
 $router->get ('/game/{slug}/missions',       [MissionController::class, 'index']);
 $router->post('/game/{slug}/missions/start', [MissionController::class, 'start']);
+$router->get ('/game/{slug}/chat/poll',      [ChatController::class, 'poll']);
+$router->post('/game/{slug}/chat/send',      [ChatController::class, 'send']);
+$router->post('/game/{slug}/chat/delete',    [ChatController::class, 'delete']);
+$router->post('/game/{slug}/chat/ignore',    [ChatController::class, 'ignore']);
 
 // Geheimdienst
 $router->get ('/game/{slug}/intel',                        [IntelController::class, 'index']);

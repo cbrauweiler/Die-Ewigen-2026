@@ -1,0 +1,289 @@
+<?php
+declare(strict_types=1);
+
+namespace DieEwigen\Core;
+
+/**
+ * Live-Chat wie im Original (de_2.0 chat.php / de_ajaxrpc.php managechat).
+ *
+ * Ein gemeinsamer Verlauf aus vier Kanälen, geschrieben wird in einen davon:
+ *   sector   – eigener Sektor                          (Server-DB chat_messages)
+ *   alliance – eigene Allianz + Bündnispartner (lesen) (Server-DB chat_messages)
+ *   server   – alle Spieler dieses Servers             (Server-DB chat_messages)
+ *   global   – serverübergreifend                      (Portal-DB chat_global)
+ *
+ * Kommunikationssperre (players.hyperfunk_banned_until) gilt auch für den Chat.
+ * Ignorieren (Portal chat_ignore, je Account) blendet Sektor/Server/Global aus, Allianz nie.
+ * Texte werden roh gespeichert und im Browser per textContent ausgegeben.
+ */
+final class Chat
+{
+    public const CHANNELS   = ['sector' => 'Sektor', 'alliance' => 'Allianz', 'server' => 'Server', 'global' => 'Global'];
+    public const MAX_LENGTH = 500;
+    public const MIN_GAP    = 2;     // Sekunden zwischen zwei Nachrichten desselben Accounts
+    public const INITIAL    = 60;    // Nachrichten beim ersten Laden je Quelle
+    public const KEEP_DAYS  = 14;    // ältere Nachrichten werden gelegentlich gelöscht
+
+    private static array $ready = [];
+
+    // ─── Tabellen ────────────────────────────────────────────────────────────
+
+    public static function ensureTables(Database $db, Database $portal): void
+    {
+        $k = spl_object_id($db) . '/' . spl_object_id($portal);
+        if (isset(self::$ready[$k])) return;
+        try {
+            $db->execute("CREATE TABLE IF NOT EXISTS `chat_messages` (
+                `id`          INT UNSIGNED NOT NULL AUTO_INCREMENT,
+                `channel`     VARCHAR(10)  NOT NULL,
+                `channel_id`  INT UNSIGNED NOT NULL DEFAULT 0,
+                `player_id`   INT UNSIGNED NOT NULL,
+                `account_id`  INT UNSIGNED NOT NULL DEFAULT 0,
+                `player_name` VARCHAR(64)  NOT NULL,
+                `message`     VARCHAR(500) NOT NULL,
+                `created_at`  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                `deleted_at`  DATETIME     NULL,
+                PRIMARY KEY (`id`),
+                KEY `idx_chat_channel` (`channel`, `channel_id`, `id`),
+                KEY `idx_chat_account` (`account_id`, `created_at`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+            $portal->execute("CREATE TABLE IF NOT EXISTS `chat_global` (
+                `id`          INT UNSIGNED NOT NULL AUTO_INCREMENT,
+                `server_id`   INT UNSIGNED NOT NULL,
+                `server_tag`  VARCHAR(32)  NOT NULL,
+                `account_id`  INT UNSIGNED NOT NULL,
+                `player_name` VARCHAR(64)  NOT NULL,
+                `message`     VARCHAR(500) NOT NULL,
+                `created_at`  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                `deleted_at`  DATETIME     NULL,
+                PRIMARY KEY (`id`),
+                KEY `idx_chatg_account` (`account_id`, `created_at`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+            $portal->execute("CREATE TABLE IF NOT EXISTS `chat_ignore` (
+                `account_id`         INT UNSIGNED NOT NULL,
+                `ignored_account_id` INT UNSIGNED NOT NULL,
+                `ignored_name`       VARCHAR(64)  NOT NULL DEFAULT '',
+                `created_at`         DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (`account_id`, `ignored_account_id`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+        } catch (\Throwable) {
+        }
+        self::$ready[$k] = true;
+    }
+
+    // ─── Zugehörigkeit ───────────────────────────────────────────────────────
+
+    /** Sektor, Allianz, Bündnispartner (id → tag) des Spielers. */
+    public static function context(Database $db, int $pid): array
+    {
+        $sector = (int)($db->fetchValue("SELECT sector_id FROM systems WHERE player_id = ? LIMIT 1", [$pid]) ?? 0);
+        $ally   = (int)($db->fetchValue("SELECT alliance_id FROM alliance_members WHERE player_id = ? LIMIT 1", [$pid]) ?? 0);
+        $partners = [];
+        if ($ally) {
+            try {
+                foreach ($db->fetchAll(
+                    "SELECT a.id, a.tag FROM alliance_diplomacy d
+                     JOIN alliances a ON a.id = IF(d.alliance_id = ?, d.target_alliance_id, d.alliance_id)
+                     WHERE d.type = 'treaty' AND d.accepted = 1 AND (d.alliance_id = ? OR d.target_alliance_id = ?)",
+                    [$ally, $ally, $ally]
+                ) as $r) {
+                    $partners[(int)$r['id']] = (string)$r['tag'];
+                }
+            } catch (\Throwable) {
+            }
+        }
+        return ['sector' => $sector, 'alliance' => $ally, 'partners' => $partners];
+    }
+
+    /** Account-IDs, die dieser Account ignoriert. */
+    public static function ignored(Database $portal, int $accountId): array
+    {
+        try {
+            return array_map('intval', array_column(
+                $portal->fetchAll("SELECT ignored_account_id FROM chat_ignore WHERE account_id = ?", [$accountId]),
+                'ignored_account_id'
+            ));
+        } catch (\Throwable) {
+            return [];
+        }
+    }
+
+    // ─── Lesen ───────────────────────────────────────────────────────────────
+
+    /**
+     * Neue Nachrichten seit $afterServer / $afterGlobal (0 = die letzten INITIAL).
+     * @return array{messages: array, last_server: int, last_global: int}
+     */
+    public static function fetch(Database $db, Database $portal, array $player, int $accountId,
+                                 int $afterServer, int $afterGlobal, bool $withGlobal = true): array
+    {
+        self::ensureTables($db, $portal);
+        $pid  = (int)$player['id'];
+        $ctx  = self::context($db, $pid);
+        $ign  = self::ignored($portal, $accountId);
+
+        // Server-DB: Server + eigener Sektor + eigene Allianz und Bündnispartner
+        $cond   = ["channel = 'server'"];
+        $params = [];
+        if ($ctx['sector']) { $cond[] = "(channel = 'sector' AND channel_id = ?)"; $params[] = $ctx['sector']; }
+        $allyIds = $ctx['alliance'] ? array_merge([$ctx['alliance']], array_keys($ctx['partners'])) : [];
+        if ($allyIds) {
+            $cond[] = "(channel = 'alliance' AND channel_id IN (" . implode(',', array_fill(0, count($allyIds), '?')) . "))";
+            array_push($params, ...$allyIds);
+        }
+        $where = 'deleted_at IS NULL AND (' . implode(' OR ', $cond) . ')';
+        $rows = $afterServer > 0
+            ? $db->fetchAll("SELECT * FROM chat_messages WHERE id > ? AND {$where} ORDER BY id LIMIT 200", array_merge([$afterServer], $params))
+            : array_reverse($db->fetchAll("SELECT * FROM chat_messages WHERE {$where} ORDER BY id DESC LIMIT " . self::INITIAL, $params));
+
+        $lastServer = $afterServer;
+        if ($afterServer === 0) {
+            $lastServer = (int)($db->fetchValue("SELECT COALESCE(MAX(id), 0) FROM chat_messages") ?? 0);
+        }
+        $out = [];
+        foreach ($rows as $r) {
+            $lastServer = max($lastServer, (int)$r['id']);
+            $acc = (int)$r['account_id'];
+            if ($r['channel'] !== 'alliance' && $acc !== $accountId && in_array($acc, $ign, true)) continue;
+            $tag = '';
+            if ($r['channel'] === 'alliance' && (int)$r['channel_id'] !== $ctx['alliance']) {
+                $tag = $ctx['partners'][(int)$r['channel_id']] ?? '';
+            }
+            $out[] = self::row('s', $r, $r['channel'], $tag, $accountId);
+        }
+
+        // Portal-DB: serverübergreifend
+        $lastGlobal = $afterGlobal;
+        if ($withGlobal) {
+            $grows = $afterGlobal > 0
+                ? $portal->fetchAll("SELECT * FROM chat_global WHERE id > ? AND deleted_at IS NULL ORDER BY id LIMIT 200", [$afterGlobal])
+                : array_reverse($portal->fetchAll("SELECT * FROM chat_global WHERE deleted_at IS NULL ORDER BY id DESC LIMIT " . self::INITIAL));
+            if ($afterGlobal === 0) {
+                $lastGlobal = (int)($portal->fetchValue("SELECT COALESCE(MAX(id), 0) FROM chat_global") ?? 0);
+            }
+            foreach ($grows as $r) {
+                $lastGlobal = max($lastGlobal, (int)$r['id']);
+                $acc = (int)$r['account_id'];
+                if ($acc !== $accountId && in_array($acc, $ign, true)) continue;
+                $out[] = self::row('g', $r, 'global', (string)$r['server_tag'], $accountId);
+            }
+        }
+
+        usort($out, fn($a, $b) => [$a['t'], $a['k'], $a['id']] <=> [$b['t'], $b['k'], $b['id']]);
+        return ['messages' => $out, 'last_server' => $lastServer, 'last_global' => $lastGlobal];
+    }
+
+    private static function row(string $kind, array $r, string $channel, string $tag, int $me): array
+    {
+        $ts = strtotime((string)$r['created_at']) ?: time();
+        return [
+            'k'    => $kind,
+            'id'   => (int)$r['id'],
+            'ch'   => $channel,
+            'tag'  => $tag,
+            'name' => (string)$r['player_name'],
+            'acc'  => (int)$r['account_id'],
+            'me'   => (int)$r['account_id'] === $me,
+            'text' => (string)$r['message'],
+            't'    => $ts,
+            'time' => date('H:i', $ts),
+            'day'  => date('d.m.Y', $ts),
+        ];
+    }
+
+    // ─── Schreiben ───────────────────────────────────────────────────────────
+
+    /** @return array{ok:bool, error?:string} */
+    public static function send(Database $db, Database $portal, array $server, array $player, int $accountId,
+                                string $channel, string $text): array
+    {
+        self::ensureTables($db, $portal);
+        $text = trim(preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/u', '', $text) ?? '');
+        $text = preg_replace('/\s+/u', ' ', $text) ?? '';
+        if ($text === '') return ['ok' => false, 'error' => 'Leere Nachricht.'];
+        if (mb_strlen($text) > self::MAX_LENGTH) $text = mb_substr($text, 0, self::MAX_LENGTH);
+        if (!isset(self::CHANNELS[$channel])) return ['ok' => false, 'error' => 'Unbekannter Kanal.'];
+
+        $pid = (int)$player['id'];
+        $ban = $db->fetchValue("SELECT hyperfunk_banned_until FROM players WHERE id = ?", [$pid]);
+        if ($ban && strtotime((string)$ban) > time()) {
+            return ['ok' => false, 'error' => 'Kommunikationssperre bis ' . date('d.m.Y H:i', strtotime((string)$ban)) . ' Uhr.'];
+        }
+
+        // Spamschutz: gemeinsamer Abstand über beide Quellen
+        $since = date('Y-m-d H:i:s', time() - self::MIN_GAP);
+        if ($db->fetchValue("SELECT 1 FROM chat_messages WHERE account_id = ? AND created_at > ? LIMIT 1", [$accountId, $since])
+            || $portal->fetchValue("SELECT 1 FROM chat_global WHERE account_id = ? AND created_at > ? LIMIT 1", [$accountId, $since])) {
+            return ['ok' => false, 'error' => 'Bitte nicht so schnell schreiben.'];
+        }
+
+        $name = mb_substr((string)$player['player_name'], 0, 64);
+        $now  = date('Y-m-d H:i:s');
+        if ($channel === 'global') {
+            $portal->insert('chat_global', [
+                'server_id' => (int)$server['id'], 'server_tag' => mb_substr((string)$server['name'], 0, 32),
+                'account_id' => $accountId, 'player_name' => $name, 'message' => $text, 'created_at' => $now,
+            ]);
+        } else {
+            $ctx = self::context($db, $pid);
+            $cid = match ($channel) { 'sector' => $ctx['sector'], 'alliance' => $ctx['alliance'], default => 0 };
+            if ($channel === 'alliance' && !$cid) return ['ok' => false, 'error' => 'Du bist in keiner Allianz.'];
+            if ($channel === 'sector' && !$cid)   return ['ok' => false, 'error' => 'Du hast noch keinen Sektor.'];
+            $db->insert('chat_messages', [
+                'channel' => $channel, 'channel_id' => $cid, 'player_id' => $pid, 'account_id' => $accountId,
+                'player_name' => $name, 'message' => $text, 'created_at' => $now,
+            ]);
+        }
+        if (mt_rand(1, 200) === 1) self::cleanup($db, $portal);
+        return ['ok' => true];
+    }
+
+    public static function cleanup(Database $db, Database $portal): void
+    {
+        $cut = date('Y-m-d H:i:s', time() - self::KEEP_DAYS * 86400);
+        try { $db->execute("DELETE FROM chat_messages WHERE created_at < ?", [$cut]); } catch (\Throwable) {}
+        try { $portal->execute("DELETE FROM chat_global WHERE created_at < ?", [$cut]); } catch (\Throwable) {}
+    }
+
+    // ─── Moderation & Ignorieren ─────────────────────────────────────────────
+
+    /** Nachricht ausblenden (Moderation). $kind 's' = Server-DB, 'g' = global. */
+    public static function delete(Database $db, Database $portal, string $kind, int $id): bool
+    {
+        $t = $kind === 'g' ? $portal : $db;
+        $table = $kind === 'g' ? 'chat_global' : 'chat_messages';
+        return $t->execute("UPDATE `{$table}` SET deleted_at = NOW() WHERE id = ? AND deleted_at IS NULL", [$id]) > 0;
+    }
+
+    /** Verfasser einer Nachricht ignorieren. @return string|null Name oder null */
+    public static function ignore(Database $db, Database $portal, int $accountId, string $kind, int $id): ?string
+    {
+        $row = $kind === 'g'
+            ? $portal->fetchOne("SELECT account_id, player_name FROM chat_global WHERE id = ?", [$id])
+            : $db->fetchOne("SELECT account_id, player_name FROM chat_messages WHERE id = ?", [$id]);
+        if (!$row || (int)$row['account_id'] === $accountId || (int)$row['account_id'] === 0) return null;
+        $portal->execute(
+            "INSERT INTO chat_ignore (account_id, ignored_account_id, ignored_name) VALUES (?, ?, ?)
+             ON DUPLICATE KEY UPDATE ignored_name = VALUES(ignored_name)",
+            [$accountId, (int)$row['account_id'], mb_substr((string)$row['player_name'], 0, 64)]
+        );
+        return (string)$row['player_name'];
+    }
+
+    public static function unignore(Database $portal, int $accountId, int $ignoredAccountId): void
+    {
+        $portal->execute("DELETE FROM chat_ignore WHERE account_id = ? AND ignored_account_id = ?", [$accountId, $ignoredAccountId]);
+    }
+
+    public static function ignoreList(Database $portal, int $accountId): array
+    {
+        try {
+            return $portal->fetchAll(
+                "SELECT ignored_account_id AS acc, ignored_name AS name FROM chat_ignore WHERE account_id = ? ORDER BY ignored_name",
+                [$accountId]
+            );
+        } catch (\Throwable) {
+            return [];
+        }
+    }
+}

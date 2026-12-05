@@ -1,0 +1,276 @@
+/**
+ * Live-Chat (partials/app_shell.php, Endpunkte in ChatController).
+ * Ein Verlauf aus Sektor, Allianz, Server und Global; geschrieben wird in einen Kanal.
+ * Offen: Abfrage alle 3 s, geschlossen alle 30 s (nur für den Ungelesen-Zähler),
+ * Tab im Hintergrund: 60 s. Einstellungen je Server im localStorage.
+ * Texte werden ausschließlich per textContent ausgegeben.
+ */
+(function () {
+    'use strict';
+    const panel = document.getElementById('chat');
+    if (!panel) return;
+
+    const $ = (sel, root) => (root || panel).querySelector(sel);
+    const $$ = (sel, root) => Array.from((root || panel).querySelectorAll(sel));
+    const slug = panel.dataset.slug;
+    const key = (k) => 'de-chat:' + slug + ':' + k;
+    const store = {
+        get(k, d) { try { const v = localStorage.getItem(key(k)); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
+        set(k, v) { try { localStorage.setItem(key(k), JSON.stringify(v)); } catch (e) { /* privat-Modus */ } },
+    };
+
+    const LABEL = { sector: 'Sektor', alliance: 'Allianz', server: 'Server', global: 'Global' };
+    const log = $('.chat-log');
+    const input = $('.chat-form input');
+    const hint = $('.chat-hint');
+    const menu = $('.chat-menu');
+    const badges = Array.from(document.querySelectorAll('.app-badge'));
+
+    let lastS = 0, lastG = 0, loaded = false, me = { alliance: true, sector: true, mod: false, ignored: [] };
+    let filters = store.get('filters', { sector: true, alliance: true, server: true, global: true });
+    let writeTo = store.get('to', 'sector');
+    // Erster Besuch: vorhandener Verlauf zählt nicht als ungelesen
+    const firstVisit = store.get('seen', null) === null;
+    let seen = store.get('seen', { s: 0, g: 0 });
+    let unread = 0, timer = null, busy = false, lastDay = '';
+
+    // ─── Öffnen / Schließen ──────────────────────────────────────────────────
+    const isOpen = () => !panel.hidden;
+    function open() {
+        const nav = document.getElementById('game-nav');
+        if (nav && nav.classList.contains('open') && typeof window.toggleNav === 'function') window.toggleNav();
+        panel.hidden = false;
+        document.body.classList.add('chat-open');
+        store.set('open', true);
+        markSeen();
+        scrollDown(true);
+        if (window.matchMedia('(min-width: 769px)').matches) input.focus();
+        schedule(0);
+    }
+    function close() {
+        panel.hidden = true;
+        document.body.classList.remove('chat-open');
+        store.set('open', false);
+        closeMenu();
+        schedule(30000);
+    }
+    document.addEventListener('click', (e) => {
+        const t = e.target.closest('[data-act="toggle-chat"]');
+        if (t) { e.preventDefault(); isOpen() ? close() : open(); }
+        else if (e.target.closest('[data-nav]') && isOpen()) close();
+    });
+    $('[data-act="close"]').addEventListener('click', close);
+    $('[data-act="settings"]').addEventListener('click', () => {
+        const s = $('.chat-settings');
+        s.hidden = !s.hidden;
+        renderIgnored();
+    });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && isOpen()) close(); });
+
+    // ─── Filter & Zielkanal ──────────────────────────────────────────────────
+    function applyFilters() {
+        $$('.chat-filters .chat-chip').forEach((b) => b.setAttribute('aria-pressed', filters[b.dataset.filter] ? 'true' : 'false'));
+        Object.keys(LABEL).forEach((ch) => panel.classList.toggle('hide-' + ch, !filters[ch]));
+        scrollDown(true);
+    }
+    $$('.chat-filters .chat-chip').forEach((b) => b.addEventListener('click', () => {
+        filters[b.dataset.filter] = !filters[b.dataset.filter];
+        store.set('filters', filters);
+        applyFilters();
+    }));
+    function applyTo() {
+        if ((writeTo === 'alliance' && !me.alliance) || (writeTo === 'sector' && !me.sector)) writeTo = 'server';
+        $$('.chat-to .chat-chip').forEach((b) => {
+            const ch = b.dataset.to;
+            b.setAttribute('aria-checked', ch === writeTo ? 'true' : 'false');
+            b.disabled = (ch === 'alliance' && !me.alliance) || (ch === 'sector' && !me.sector);
+        });
+        $('.chat-form').className = 'chat-form to-' + writeTo;
+        input.placeholder = 'Nachricht an ' + LABEL[writeTo] + ' …';
+    }
+    $$('.chat-to .chat-chip').forEach((b) => b.addEventListener('click', () => {
+        writeTo = b.dataset.to;
+        store.set('to', writeTo);
+        applyTo();
+        input.focus();
+    }));
+
+    // ─── Ausgabe ─────────────────────────────────────────────────────────────
+    function nearBottom() { return log.scrollHeight - log.scrollTop - log.clientHeight < 80; }
+    function scrollDown(force) { if (force || nearBottom()) log.scrollTop = log.scrollHeight; }
+
+    function el(tag, cls, text) {
+        const n = document.createElement(tag);
+        if (cls) n.className = cls;
+        if (text !== undefined) n.textContent = text;
+        return n;
+    }
+    function addLine(m) {
+        if (m.day !== lastDay) {
+            lastDay = m.day;
+            log.appendChild(el('div', 'chat-day', m.day));
+        }
+        const line = el('div', 'chat-line ch-' + m.ch + (m.me ? ' is-me' : ''));
+        line.dataset.k = m.k; line.dataset.id = m.id;
+        line.appendChild(el('span', 'chat-time', m.time));
+        line.appendChild(el('span', 'chat-ch', LABEL[m.ch] ? LABEL[m.ch][0] : '?'));
+        if (m.tag) line.appendChild(el('span', 'chat-tag', m.tag));
+        const name = el('button', 'chat-name', m.name);
+        name.type = 'button';
+        name.dataset.k = m.k; name.dataset.id = m.id; name.dataset.name = m.name; name.dataset.me = m.me ? '1' : '';
+        line.appendChild(name);
+        line.appendChild(el('span', 'chat-text', m.text));
+        line.title = LABEL[m.ch] + (m.tag ? ' · ' + m.tag : '') + ' · ' + m.day + ' ' + m.time;
+        log.appendChild(line);
+    }
+    function render(messages) {
+        const stick = nearBottom() || !loaded;
+        messages.forEach((m) => {
+            addLine(m);
+            const isNew = m.k === 'g' ? m.id > seen.g : m.id > seen.s;
+            if (isNew && !m.me && filters[m.ch] && !isOpen()) unread++;
+        });
+        // Verlauf begrenzen
+        const lines = log.children;
+        while (lines.length > 400) log.removeChild(lines[0]);
+        if (isOpen()) markSeen();
+        updateBadge();
+        if (stick) scrollDown(true);
+    }
+    function markSeen() {
+        seen = { s: Math.max(seen.s, lastS), g: Math.max(seen.g, lastG) };
+        store.set('seen', seen);
+        unread = 0;
+        updateBadge();
+    }
+    function updateBadge() {
+        badges.forEach((b) => { b.hidden = unread === 0; b.textContent = unread > 99 ? '99+' : String(unread); });
+    }
+    function showHint(text) {
+        hint.textContent = text || '';
+        hint.hidden = !text;
+        if (text) setTimeout(() => { if (hint.textContent === text) hint.hidden = true; }, 6000);
+    }
+
+    // ─── Server ──────────────────────────────────────────────────────────────
+    async function call(url, opts) {
+        const r = await fetch(url, Object.assign({ credentials: 'same-origin', headers: { 'Accept': 'application/json' } }, opts || {}));
+        const ct = r.headers.get('content-type') || '';
+        if (!ct.includes('application/json')) throw new Error('Sitzung abgelaufen – bitte Seite neu laden.');
+        return r.json();
+    }
+    function post(url, data) {
+        const fd = new FormData();
+        fd.append('_csrf', panel.dataset.csrf);
+        Object.keys(data).forEach((k) => fd.append(k, data[k]));
+        return call(url, { method: 'POST', body: fd });
+    }
+
+    async function poll() {
+        if (busy) return;
+        busy = true;
+        try {
+            const d = await call(panel.dataset.poll + '?s=' + lastS + '&g=' + lastG);
+            if (!d.ok) { showHint(d.error || 'Chat nicht erreichbar.'); return; }
+            if (d.me) { me = d.me; applyTo(); renderIgnored(); }
+            lastS = Math.max(lastS, d.s || 0);
+            lastG = Math.max(lastG, d.g || 0);
+            if (firstVisit && !loaded) { seen = { s: lastS, g: lastG }; store.set('seen', seen); }
+            render(d.messages || []);
+            if (!loaded) {
+                loaded = true;
+                if (!log.children.length) log.appendChild(el('div', 'chat-empty', 'Noch keine Nachrichten – schreib die erste!'));
+            }
+        } catch (e) {
+            showHint(e.message || 'Chat nicht erreichbar.');
+        } finally {
+            busy = false;
+            schedule();
+        }
+    }
+    function schedule(ms) {
+        clearTimeout(timer);
+        if (ms === undefined) ms = document.hidden ? 60000 : (isOpen() ? 3000 : 30000);
+        timer = setTimeout(poll, ms);
+    }
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) schedule(isOpen() ? 0 : 3000); });
+
+    $('.chat-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const text = input.value.trim();
+        if (!text) return;
+        input.disabled = true;
+        try {
+            const d = await post(panel.dataset.send, { channel: writeTo, message: text });
+            if (d.ok) { input.value = ''; const empty = $('.chat-empty'); if (empty) empty.remove(); schedule(0); }
+            else showHint(d.error || 'Nicht gesendet.');
+        } catch (err) {
+            showHint(err.message);
+        } finally {
+            input.disabled = false;
+            input.focus();
+        }
+    });
+
+    // ─── Namensmenü: erwähnen, ignorieren, löschen ───────────────────────────
+    function closeMenu() { menu.hidden = true; menu.textContent = ''; }
+    log.addEventListener('click', (e) => {
+        const n = e.target.closest('.chat-name');
+        if (!n) return;
+        menu.textContent = '';
+        const add = (label, fn) => { const b = el('button', '', label); b.type = 'button'; b.addEventListener('click', () => { closeMenu(); fn(); }); menu.appendChild(b); };
+        add('Erwähnen', () => { input.value = '@' + n.dataset.name + ' ' + input.value; input.focus(); });
+        if (!n.dataset.me) add('Ignorieren', () => doIgnore(n.dataset.k, n.dataset.id, n.dataset.name));
+        if (me.mod) add('Nachricht löschen', () => doDelete(n.dataset.k, n.dataset.id));
+        const r = n.getBoundingClientRect(), p = panel.getBoundingClientRect();
+        menu.style.top = (r.bottom - p.top + 4) + 'px';
+        menu.style.left = Math.max(8, Math.min(r.left - p.left, p.width - 170)) + 'px';
+        menu.hidden = false;
+        e.stopPropagation();
+    });
+    panel.addEventListener('click', (e) => { if (!menu.hidden && !e.target.closest('.chat-menu')) closeMenu(); });
+
+    async function doIgnore(k, id, name) {
+        if (!confirm(name + ' ignorieren? Seine Nachrichten im Sektor-, Server- und globalen Chat werden ausgeblendet.')) return;
+        const d = await post(panel.dataset.ignore, { kind: k, id: id }).catch((e) => ({ ok: false, error: e.message }));
+        if (!d.ok) return showHint(d.error);
+        me.ignored = d.ignored || [];
+        renderIgnored();
+        reload();
+    }
+    async function doDelete(k, id) {
+        if (!confirm('Nachricht für alle löschen?')) return;
+        const d = await post(panel.dataset.delete, { kind: k, id: id }).catch((e) => ({ ok: false, error: e.message }));
+        if (!d.ok) return showHint(d.error || 'Nicht gelöscht.');
+        const line = log.querySelector('.chat-line[data-k="' + k + '"][data-id="' + id + '"]');
+        if (line) line.remove();
+    }
+    function renderIgnored() {
+        const box = $('.chat-ignored');
+        box.textContent = '';
+        if (!me.ignored || !me.ignored.length) { box.appendChild(el('span', 'chat-muted', 'Niemand.')); return; }
+        me.ignored.forEach((i) => {
+            const row = el('div', 'chat-ignored-row');
+            row.appendChild(el('span', '', i.name || ('#' + i.acc)));
+            const b = el('button', 'chat-link', 'aufheben');
+            b.type = 'button';
+            b.addEventListener('click', async () => {
+                const d = await post(panel.dataset.ignore, { undo: 1, acc: i.acc }).catch(() => ({ ok: false }));
+                if (d.ok) { me.ignored = d.ignored || []; renderIgnored(); reload(); }
+            });
+            row.appendChild(b);
+            box.appendChild(row);
+        });
+    }
+    /** Verlauf neu laden (nach Ignorieren/Aufheben). */
+    function reload() {
+        log.textContent = ''; lastS = 0; lastG = 0; lastDay = ''; loaded = false;
+        schedule(0);
+    }
+
+    // ─── Start ───────────────────────────────────────────────────────────────
+    applyFilters();
+    applyTo();
+    if (store.get('open', false) && window.matchMedia('(min-width: 769px)').matches) open();
+    else schedule(0);
+})();

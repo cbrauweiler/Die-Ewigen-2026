@@ -171,6 +171,7 @@ return [
     'gift_agent_min'            => 1,
     'gift_agent_max'            => 1,
     'inactivity_days'           => 14,    // Inaktive Accounts (kein Login seit X Tagen) → Urlaubsmodus + Sektor 1, 0 = aus; nie NPCs
+    'chat_enabled'              => 1,     // Live-Chat (Sektor, Allianz, Server, serverübergreifend)
     'round_purge_inactive_days' => 30,    // Rundenreset: Spieler ohne Login seit X Tagen (oder im Inaktivitäts-Urlaub) nicht übernehmen, 0 = alle übernehmen
     'round_purge_warn_days'     => 3,     // so viele Tage vor einem geplanten Reset Vorwarnung (Nachricht + Portal-Hinweis), 0 = keine
 

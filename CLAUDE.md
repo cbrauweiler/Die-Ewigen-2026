@@ -266,7 +266,7 @@ Backups zur Referenz: `install/Backup-PortalDB_*.sql`, `install/Backup-ServerDB_
 - Mobile Breakpoints ov-grid: >1100px=3sp, 700-1100px=2sp, <700px=1sp
 - Header Mobile <540px: Ticks oben zentriert, 5 Ressourcen einzeilig
 - ov-card: `overflow:hidden`, `min-width:0` (verhindert Grid-Overflow)
-- reload-fab: ↻-Button rechts oben (Mobile only)
+- Mobile: App-Leiste unten (`.app-bar`, siehe Live-Chat) statt der alten burger-/reload-fab
 - Gesamt-Spalte im Militärmenü: `display:none`
 - Badge-Klassen vereinheitlicht: `.badge-active`, `.badge-closed`, `.badge-invite`, `.badge-member`, `.badge-maint`
 
@@ -357,3 +357,12 @@ Backups zur Referenz: `install/Backup-PortalDB_*.sql`, `install/Backup-ServerDB_
 - **Portal „Mein Konto“** (`AccountController`, `/portal/account`): Benutzername, E-Mail, Passwort ändern (jeweils mit aktuellem Passwort, CSRF; Passwortwechsel beendet andere Sessions) und Account sofort löschen (Passwort + „LÖSCHEN“; Spieler auf allen Servern via PlayerPurge, dann `accounts`-Zeile – sessions/server_members/admin_roles per Cascade). Admins/Supporter können sich nicht selbst löschen.
 - **Account-Leichen beim Rundenreset** (`RoundManager::purgeCandidates/purgeBeforeReset`, aufgerufen am Anfang von `endRoundAndReset`): nicht übernommen werden Spieler im Löschmodus (wird vollzogen), im Inaktivitäts-Urlaub und ohne Login seit `round_purge_inactive_days` (30, 0 = nur Löschmodus). Gelöscht werden Spieler (PlayerPurge) + `server_members`, der Portal-Account bleibt. Nie NPCs, nie selbst gewählter Urlaub. Vorwarnung `round_purge_warn_days` (3) vor `battleround_end_at`: `warnPurgeCandidates` (cron.php Schritt 2a, eine Nachricht je Termin) + Hinweis auf der Portal-Kachel. Admin → Rundensteuerung zeigt die Kandidaten als Vorschau.
 - **Allianzflotten** (Tab für alle Mitglieder, wie `ally_fleet.php`): Summen nach Auftrag (Angriff, Verteidigung, Rückflug, Mission, stationiert, gesamt); die Einzelflotten je Mitglied (Heimat, I–III mit Farbe + Restzeit, Mission = Schiffe auf Missionen) nur für Leader/Co-Leader/Fleet Commander.
+
+## Live-Chat & mobile App-Leiste (Stand: 09.12.2026)
+- **`src/Core/Chat.php`** = Regeln, **`ChatController`** = JSON-Endpunkte (`/game/{slug}/chat/poll|send|delete|ignore`, POST mit CSRF `_csrf`), Oberfläche in **`partials/app_shell.php`** (aus `layout_end.php`, auf jeder Spielseite) + **`assets/js/chat.js`** (Texte nur per `textContent`).
+- Ein gemeinsamer Verlauf aus vier Kanälen, geschrieben wird in einen (Auswahl „An“): **Sektor** (systems.sector_id), **Allianz** (eigene + lesend die Bündnispartner mit `treaty accepted`, Tag-Badge), **Server**, **Global** (serverübergreifend, Portal-DB, mit Servername). Server-DB `chat_messages` (channel, channel_id), Portal-DB `chat_global` + `chat_ignore` (je Account). `ensureTables` legt sie bei Bedarf selbst an.
+- Regeln: max. 500 Zeichen, 2 s Abstand je Account über beide Quellen, `players.hyperfunk_banned_until` sperrt auch den Chat. Ignorieren blendet Sektor/Server/Global aus, Allianz nie. Moderation (Soft-Delete `deleted_at`): Server-Chat = Super-Admin, Server-Admin, Supporter des Servers; Global = nur Super-Admin. Aufräumen > 14 Tage (Zufall 1/200 beim Senden). Rundenreset leert `chat_messages`.
+- Polling: offen 3 s, geschlossen 30 s (Ungelesen-Badge), Tab im Hintergrund 60 s; `poll` gibt die Session sofort frei (`session_write_close`). localStorage je Server: Filter, Zielkanal, gelesen-Stand, offen (Desktop öffnet wieder).
+- Server-Setting `chat_enabled` (Default 1, Admin → Server → Allgemein).
+- **Mobil (≤ 768 px)**: `nav.app-bar` im Glaseffekt am unteren Rand (Menü = `toggleNav`, Chat mit Badge, Neu laden, safe-area), Chat als Vollbild über der Leiste. Desktop: `.chat-fab` unten rechts, Chat als rechte Seitenleiste.
+- Migrationen `2026-12-09_chat_global.sql` (portal) + `2026-12-09_chat_messages.sql` (server).

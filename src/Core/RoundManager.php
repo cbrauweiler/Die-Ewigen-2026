@@ -197,6 +197,7 @@ class RoundManager
             'erhabener', 'sector_artifacts',
             'npc_profiles',   // NPCs bekommen in jeder Runde eine neue Persönlichkeit
             'player_missions', // laufende Missionen + Abklingzeiten
+            'chat_messages',   // Sektor-/Allianz-/Serverchat (Allianzen und Sektoren gibt es danach neu)
             'converters',     // Energieverteilung → Standard 100 % Multiplex (Converters::normalize)
             'tick_log',   // Rundenalter (WT-Zähler) beginnt wieder bei 0 – Siegmodus 'ticks', Artefakte, Tronic-Skalierung
         ];

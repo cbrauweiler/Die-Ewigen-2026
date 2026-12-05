@@ -60,14 +60,6 @@ $navItems += [
 ];
 ?>
 
-<button class="burger-fab" id="nav-toggle" aria-label="Menü öffnen" onclick="toggleNav()">
-    <span class="burger-line"></span>
-    <span class="burger-line"></span>
-    <span class="burger-line"></span>
-</button>
-
-<button class="reload-fab" aria-label="Seite neu laden" onclick="location.reload()">↻</button>
-
 <aside class="game-nav" id="game-nav">
     <div class="game-nav-header">
         <a href="<?= url('/portal') ?>" class="game-nav-logo">DIE EWIGEN</a>
