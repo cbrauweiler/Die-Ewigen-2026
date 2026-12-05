@@ -221,7 +221,20 @@ $fleetSlots = function (array $data): array {
         <div class="intel-msg <?= ($m['type'] ?? '') === 'combat' ? 'combat' : '' ?>">
             <span class="intel-msg-time"><?= date('d.m.Y - H:i', strtotime($m['sent_at'])) ?></span>
             <div><div class="intel-msg-subj"><?= htmlspecialchars($m['subject']) ?></div>
-            <?php if (!empty($m['body'])): ?><div class="intel-msg-body"><?= htmlspecialchars($m['body']) ?></div><?php endif; ?></div>
+            <?php if (preg_match('/^battle_report:(\d+)$/', trim((string)($m['body'] ?? '')), $brm)):
+                // Kampfbericht aus der abgefangenen Nachricht (Berichte bleiben die ganze Runde erhalten)
+                $brRow = null;
+                try {
+                    $brRow = \DieEwigen\Core\Database::server($slug)->fetchOne("SELECT result_json FROM battle_reports WHERE id = ?", [(int)$brm[1]]);
+                } catch (\Throwable $e) {}
+                $brData = $brRow ? json_decode((string)$brRow['result_json'], true) : null; ?>
+            <?php if (is_array($brData)): ?>
+            <details class="intel-br">
+                <summary>Kampfbericht anzeigen</summary>
+                <?= \DieEwigen\Core\BattleReportRenderer::render($brData, true, \DieEwigen\Core\Database::server($slug)) ?>
+            </details>
+            <?php else: ?><div class="intel-msg-body">Kampfbericht nicht mehr verfügbar.</div><?php endif; ?>
+            <?php elseif (!empty($m['body'])): ?><div class="intel-msg-body"><?= htmlspecialchars($m['body']) ?></div><?php endif; ?></div>
         </div>
         <?php endforeach; ?>
 

@@ -350,6 +350,13 @@ a.hf-name-link:hover, a.hf-name-link:focus-visible { color: var(--accent); borde
 .intel-msg-time { color: var(--text-muted); font-size: 0.68rem; min-width: 110px; padding-top: 0.1rem; }
 .intel-msg-subj { font-weight: 600; }
 .intel-msg-body { color: var(--text-dim); font-size: 0.74rem; margin-top: 0.1rem; }
+.intel-msg > div { min-width: 0; flex: 1; }
+.intel-br { margin-top: 0.3rem; }
+.intel-br > summary { cursor: pointer; color: var(--accent); font-size: 0.74rem; list-style: none; }
+.intel-br > summary::-webkit-details-marker { display: none; }
+.intel-br > summary::before { content: '▸ '; }
+.intel-br[open] > summary::before { content: '▾ '; }
+.intel-br[open] > summary { margin-bottom: 0.5rem; }
 /* Letzte Einsätze */
 .geh-verlauf { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; padding: 0.4rem 0; border-bottom: 1px solid rgba(var(--accent-rgb), 0.1); }
 .geh-verlauf:last-child { border-bottom: 0; }
