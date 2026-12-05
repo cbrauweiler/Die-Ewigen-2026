@@ -11,6 +11,12 @@
  */
 
 define('ROOT', dirname(__DIR__));
+// Autoloader (PSR-4 wie cron.php): dieses Skript läuft als eigener Prozess
+spl_autoload_register(function (string $class): void {
+    if (!str_starts_with($class, 'DieEwigen\\')) return;
+    $file = ROOT . '/src/' . str_replace('\\', '/', substr($class, strlen('DieEwigen\\'))) . '.php';
+    if (is_file($file)) require_once $file;
+});
 require_once ROOT . '/src/Core/Database.php';
 require_once ROOT . '/src/Core/Converters.php';
 require_once ROOT . '/src/Core/Missions.php';
