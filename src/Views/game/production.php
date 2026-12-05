@@ -99,7 +99,7 @@ $allRaces = require ROOT . '/config/races.php';
         </td>
         <?php endforeach; ?>
         <td style="text-align:center; font-size:0.78rem; color:var(--gold);"><?= $ticks ?></td>
-        <td style="text-align:center; font-size:0.78rem; color:var(--accent);"><?= number_format($inFleet) ?></td>
+        <td class="stock-cell <?= $inFleet > 0 ? '' : 'is-zero' ?>"><?= number_format($inFleet) ?></td>
         <td style="text-align:center; font-size:0.78rem; color:var(--gold);">
             <?= $def['score'] > 0 ? number_format($def['score']) : '—' ?>
         </td>

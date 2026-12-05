@@ -292,6 +292,9 @@ a.hf-name-link:hover, a.hf-name-link:focus-visible { color: var(--accent); borde
 .geh-feld select { width: 100%; }
 .geh-los { margin-left: auto; }
 .geh-bestand { min-width: 90px; }
+/* Bestandsspalte (Produktion, Verteidigung, Geheimdienst): vorhandene Einheiten hervorheben */
+.stock-cell { text-align: center; font-size: 0.9rem; font-weight: 700; color: var(--accent); font-variant-numeric: tabular-nums; text-shadow: 0 0 10px rgba(var(--accent-rgb), 0.35); }
+.stock-cell.is-zero { font-size: 0.78rem; font-weight: 400; color: var(--text-muted); text-shadow: none; }
 /* Bestand so hoch wie die Eingabefelder (0.9rem Schrift + 2 × 0.6rem Polster + Rahmen), Wert mittig */
 .geh-wertbox { display: flex; align-items: center; gap: 0.45rem; min-height: calc(0.9rem * 1.2 + 1.2rem + 2px); }
 .geh-wertbox b { font-size: 1.15rem; font-variant-numeric: tabular-nums; line-height: 1; }

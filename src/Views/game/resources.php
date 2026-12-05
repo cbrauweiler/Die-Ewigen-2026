@@ -610,7 +610,7 @@ if (!empty($sectorInfo)):
                        onfocus="this.select()">
                 <div style="font-size:0.66rem; color:var(--text-muted); margin-top:0.15rem;">
                     Bestand:
-                    <?= number_format($have, $meta['int'] ? 0 : 2, ',', '.') ?>
+                    <strong style="color:var(--text-primary);"><?= number_format($have, $meta['int'] ? 0 : 2, ',', '.') ?></strong>
                 </div>
             </div>
             <?php endforeach; ?>

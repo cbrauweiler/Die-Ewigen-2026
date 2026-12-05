@@ -396,7 +396,7 @@ $units     = [['probe', $probeDef, $probeMissing, $probes, 'Sonde'], ['agent', $
         </td>
         <?php endforeach; ?>
         <td style="text-align:center; font-size:0.78rem; color:var(--gold);"><?= (int)($def['build_ticks'] ?? 1) ?></td>
-        <td style="text-align:center; font-size:0.78rem; color:var(--accent);"><?= $fmt($have) ?></td>
+        <td class="stock-cell <?= $have > 0 ? '' : 'is-zero' ?>"><?= $fmt($have) ?></td>
         <td style="text-align:center; padding:0.3rem 0.5rem;">
             <?php if (!$missing): ?>
             <input type="number" name="qty_<?= $type ?>" value="0" min="0" max="999999" class="geh-bau"

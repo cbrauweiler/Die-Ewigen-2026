@@ -90,7 +90,7 @@ require ROOT . '/src/Views/game/partials/layout_start.php';
         <td style="text-align:center; font-size:0.78rem; color:var(--gold);">
             <?= $def['score'] > 0 ? number_format($def['score']) : '—' ?>
         </td>
-        <td style="text-align:center; font-size:0.78rem; color:var(--accent);"><?= number_format($count) ?></td>
+        <td class="stock-cell <?= $count > 0 ? '' : 'is-zero' ?>"><?= number_format($count) ?></td>
         <td style="text-align:center; padding:0.3rem 0.5rem;">
             <?php if ($metReqs): ?>
             <input type="number" name="qty[<?= $key ?>]" value="0" min="0" max="999999"
