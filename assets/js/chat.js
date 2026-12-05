@@ -144,7 +144,7 @@
         updateBadge();
     }
     function updateBadge() {
-        badges.forEach((b) => { b.hidden = unread === 0; b.textContent = unread > 99 ? '99+' : String(unread); });
+        badges.forEach((b) => { b.hidden = unread === 0; b.textContent = unread >= 10 ? '10+' : String(unread); });
     }
     function showHint(text) {
         hint.textContent = text || '';
