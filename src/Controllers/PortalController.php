@@ -4,6 +4,7 @@ namespace DieEwigen\Controllers;
 
 use DieEwigen\Core\Auth;
 use DieEwigen\Core\Database;
+use DieEwigen\Core\RoundManager;
 use DieEwigen\Models\Server;
 
 class PortalController
@@ -29,6 +30,9 @@ class PortalController
         // Pro Server, in dem der Account spielt: Pause-Status (Urlaub/Löschmodus)
         // für den Banner in der Kachel.
         $playerStatus = [];
+        // Server mit geplantem Reset, bei dem der eigene Spieler nicht übernommen würde
+        $resetWarn = [];
+        $rm = null;
 
         foreach ($servers as $srv) {
             $memberships[$srv['id']] = $this->serverModel->hasMember($srv['id'], $accountId);
@@ -60,6 +64,18 @@ class PortalController
                         );
                         if ($row && (!empty($row['vacation_started_at']) || !empty($row['deletion_at']))) {
                             $playerStatus[$srv['id']] = $row;
+                        }
+                        if ($row && !empty($srv['battleround_end_at']) && strtotime($srv['battleround_end_at']) > time()) {
+                            $rm ??= new RoundManager();
+                            $cfg = $rm->serverConfig((int)$srv['id']);
+                            $warnDays = (int)($cfg['round_purge_warn_days'] ?? 3);
+                            if ($warnDays > 0 && strtotime($srv['battleround_end_at']) - time() <= $warnDays * 86400) {
+                                foreach ($rm->purgeCandidates($sdb, $cfg) as $c) {
+                                    if ($c['id'] === (int)$row['id'] && $c['reason'] !== 'Löschmodus') {
+                                        $resetWarn[$srv['id']] = $srv['battleround_end_at'];
+                                    }
+                                }
+                            }
                         }
                     } catch (\Throwable) {
                         // Spalten fehlen auf altem Server — kein Status

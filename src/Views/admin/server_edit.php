@@ -390,6 +390,16 @@ $fmt        = fn(?string $dt) => $dt ? date('d.m.Y H:i', strtotime($dt)) : '—'
                     <input type="number" name="cfg_inactivity_days" value="<?= $val('inactivity_days') ?>" min="0" max="365">
                     <span class="form-hint">0 = abgeschaltet</span>
                 </div>
+                <div class="form-group">
+                    <label>Rundenreset: nicht übernehmen ab (Tagen)</label>
+                    <input type="number" name="cfg_round_purge_inactive_days" value="<?= $val('round_purge_inactive_days') ?>" min="0" max="365">
+                    <span class="form-hint">Spieler ohne Login seit so vielen Tagen oder im Inaktivitäts-Urlaub werden beim Reset entfernt (Account bleibt). 0 = alle übernehmen. Löschmodus wird immer vollzogen.</span>
+                </div>
+                <div class="form-group">
+                    <label>Vorwarnung (Tage vor geplantem Reset)</label>
+                    <input type="number" name="cfg_round_purge_warn_days" value="<?= $val('round_purge_warn_days') ?>" min="0" max="30">
+                    <span class="form-hint">Nachricht im Spiel + Hinweis auf der Portal-Kachel. 0 = keine Warnung.</span>
+                </div>
             </div>
         </div>
 
@@ -882,7 +892,31 @@ $fmt        = fn(?string $dt) => $dt ? date('d.m.Y H:i', strtotime($dt)) : '—'
                 Spieler-Accounts bleiben erhalten, werden auf Startwerte zurückgesetzt (Punkte 0, Rang Omega, Startressourcen)
                 und <strong>zurück in Sektor 1</strong> versetzt.
                 Setzt <code>ticks_enabled = 0</code> – danach die neue Runde sofort oder geplant starten.
+                <strong>Nicht übernommen</strong> (Spieler + Servermitgliedschaft gelöscht, Portal-Account bleibt):
+                Spieler im Löschmodus, im Inaktivitäts-Urlaub und ohne Login seit
+                <?= (int)$val('round_purge_inactive_days') ?: '–' ?> Tagen (Spielregeln → Inaktive Accounts). NPCs und selbst gewählter Urlaub bleiben.
             </p>
+            <details style="margin-bottom:0.75rem; font-size:0.8rem;">
+                <summary style="cursor:pointer;">Würden jetzt nicht übernommen: <strong><?= count($purgePreview ?? []) ?></strong> Spieler</summary>
+                <?php if (!empty($purgePreview)): ?>
+                <div class="table-wrap" style="margin-top:0.5rem;">
+                <table style="font-size:0.78rem;">
+                    <thead><tr><th>Spieler</th><th>Grund</th><th>Zuletzt aktiv</th></tr></thead>
+                    <tbody>
+                    <?php foreach ($purgePreview as $pp): ?>
+                        <tr>
+                            <td><?= htmlspecialchars($pp['player_name']) ?></td>
+                            <td><?= htmlspecialchars($pp['reason']) ?></td>
+                            <td><?= $pp['last_active'] ? date('d.m.Y H:i', strtotime($pp['last_active'])) : '–' ?></td>
+                        </tr>
+                    <?php endforeach; ?>
+                    </tbody>
+                </table>
+                </div>
+                <?php else: ?>
+                <p class="text-muted" style="margin:0.4rem 0 0;">Keine.</p>
+                <?php endif; ?>
+            </details>
             <p style="font-size:0.78rem; color:#f87171; margin-bottom:0.75rem;">
                 Zur Bestätigung den Server-Slug <code style="color:#f87171;"><?= htmlspecialchars($server['slug']) ?></code> exakt eintippen:
             </p>

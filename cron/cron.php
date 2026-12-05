@@ -143,6 +143,16 @@ foreach ($scheduledServers as $srv) {
         }
     }
 
+    // 2a) Vorwarnung an Spieler, die beim geplanten Reset nicht übernommen werden
+    if (!empty($srv['battleround_end_at']) && $srv['battleround_end_at'] > $nowSql) {
+        try {
+            $warned = $rm->warnPurgeCandidates($srv, Database::named($srv['db_name']), $rm->serverConfig($sid));
+            if ($warned) echo "[CRON] Reset-Vorwarnung an {$warned} Spieler: {$srv['slug']}\n";
+        } catch (\Throwable $e) {
+            echo "[CRON]   Vorwarnung FEHLER: ".$e->getMessage()."\n";
+        }
+    }
+
     // 2) Battleround beenden + Rundenreset
     if (!empty($srv['battleround_end_at']) && $srv['battleround_end_at'] <= $nowSql) {
         echo "[CRON] Auto-Reset: {$srv['slug']}\n";

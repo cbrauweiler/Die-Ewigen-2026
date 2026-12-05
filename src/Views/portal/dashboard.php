@@ -130,6 +130,16 @@ unset($_SESSION['portal_success'], $_SESSION['portal_error']);
                 <?php endif; ?>
             </div>
 
+            <?php if (!empty($resetWarn[$srv['id']])): ?>
+            <div style="margin-top:0.75rem; padding:0.6rem 0.75rem; background:rgba(245,158,11,0.1);
+                        border:1px solid rgba(245,158,11,0.45); border-radius:4px; font-size:0.8rem;
+                        color:#fbbf24; line-height:1.5;">
+                <strong>⏳ Rundenneustart am <?= date('d.m.Y H:i', strtotime($resetWarn[$srv['id']])) ?></strong><br>
+                Dein Spieler war länger nicht aktiv und wird nicht in die neue Runde übernommen.
+                Betritt den Server vorher einmal, damit er erhalten bleibt.
+            </div>
+            <?php endif; ?>
+
             <?php
             // Pause-Status (Urlaub/Löschmodus) als auffälligen Banner anzeigen.
             // Solange ein Modus aktiv ist, kann der Server NICHT betreten werden —

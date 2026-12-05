@@ -601,6 +601,16 @@ $d = fn(string $key, mixed $fallback = '') =>
                     <input type="number" name="cfg_inactivity_days" value="<?= $d('inactivity_days') ?>" min="0" max="365">
                     <span class="form-hint">0 = abgeschaltet</span>
                 </div>
+                <div class="form-group">
+                    <label>Rundenreset: nicht übernehmen ab (Tagen)</label>
+                    <input type="number" name="cfg_round_purge_inactive_days" value="<?= $d('round_purge_inactive_days') ?>" min="0" max="365">
+                    <span class="form-hint">Spieler ohne Login seit so vielen Tagen oder im Inaktivitäts-Urlaub werden beim Reset entfernt (Account bleibt). 0 = alle übernehmen. Löschmodus wird immer vollzogen.</span>
+                </div>
+                <div class="form-group">
+                    <label>Vorwarnung (Tage vor geplantem Reset)</label>
+                    <input type="number" name="cfg_round_purge_warn_days" value="<?= $d('round_purge_warn_days') ?>" min="0" max="30">
+                    <span class="form-hint">Nachricht im Spiel + Hinweis auf der Portal-Kachel. 0 = keine Warnung.</span>
+                </div>
             </div>
         </div>
 

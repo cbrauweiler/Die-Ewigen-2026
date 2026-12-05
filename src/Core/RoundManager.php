@@ -180,6 +180,9 @@ class RoundManager
         }
         $db = Database::server($server['slug']);
 
+        // Account-Leichen vorab entfernen: Löschmodus vollziehen, Inaktive nicht übernehmen
+        $this->purgeBeforeReset($serverId, $db, $this->serverConfig($serverId));
+
         // Inventar / Bestände komplett leeren
         $tables = [
             'buildings', 'research', 'ships', 'defenses', 'collectors',
@@ -275,6 +278,97 @@ class RoundManager
               WHERE id = ?",
             [$serverId]
         );
+    }
+
+    // ─── Account-Leichen vor dem Reset ───────────────────────────────────────
+
+    /** server_config dieses Servers über den Defaults. */
+    public function serverConfig(int $serverId): array
+    {
+        $cfg = require ROOT . '/config/server_defaults.php';
+        foreach ($this->portal->fetchAll(
+            "SELECT config_key, config_value FROM server_config WHERE server_id = ?", [$serverId]
+        ) as $r) {
+            $cfg[$r['config_key']] = $r['config_value'];
+        }
+        return $cfg;
+    }
+
+    /**
+     * Spieler, die beim Rundenreset nicht in die neue Runde übernommen werden:
+     *   * Löschmodus aktiv (selbst beantragt) → wird vollzogen
+     *   * Inaktivitäts-Urlaub oder seit round_purge_inactive_days Tagen nicht im Spiel
+     * Nie: NPCs und Spieler im selbst gewählten Urlaubsmodus.
+     * @return array<int, array{id:int, account_id:int, player_name:string, last_active:?string, reason:string}>
+     */
+    public function purgeCandidates(Database $db, array $cfg): array
+    {
+        $days = (int)($cfg['round_purge_inactive_days'] ?? 30);
+        try {
+            $rows = $db->fetchAll(
+                "SELECT id, account_id, player_name, COALESCE(last_active, created_at) AS last_active,
+                        deletion_at, vacation_inactive
+                 FROM players
+                 WHERE COALESCE(is_npc, 0) = 0
+                   AND (
+                        deletion_at IS NOT NULL
+                     OR (? > 0 AND (vacation_started_at IS NULL OR vacation_inactive = 1)
+                               AND (vacation_inactive = 1 OR COALESCE(last_active, created_at) < (NOW() - INTERVAL ? DAY)))
+                   )
+                 ORDER BY player_name",
+                [$days, max(1, $days)]
+            );
+        } catch (\Throwable) {
+            return []; // Spalten fehlen auf altem Server
+        }
+        return array_map(fn($r) => [
+            'id' => (int)$r['id'], 'account_id' => (int)$r['account_id'], 'player_name' => $r['player_name'],
+            'last_active' => $r['last_active'],
+            'reason' => !empty($r['deletion_at']) ? 'Löschmodus' : (!empty($r['vacation_inactive']) ? 'Inaktivitäts-Urlaub' : 'inaktiv'),
+        ], $rows);
+    }
+
+    /** Kandidaten endgültig entfernen (Spieler + Servermitgliedschaft; der Portal-Account bleibt). */
+    public function purgeBeforeReset(int $serverId, Database $db, array $cfg): int
+    {
+        $n = 0;
+        foreach ($this->purgeCandidates($db, $cfg) as $c) {
+            PlayerPurge::purge($db, $c['id']);
+            try {
+                $this->portal->execute(
+                    "DELETE FROM server_members WHERE server_id = ? AND account_id = ?", [$serverId, $c['account_id']]
+                );
+            } catch (\Throwable) {}
+            $n++;
+        }
+        return $n;
+    }
+
+    /**
+     * Vorwarnung vor einem geplanten Reset (battleround_end_at): Systemnachricht an jeden
+     * Kandidaten, der nicht im Löschmodus ist – einmal je geplantem Reset-Termin.
+     */
+    public function warnPurgeCandidates(array $server, Database $db, array $cfg): int
+    {
+        $warnDays = (int)($cfg['round_purge_warn_days'] ?? 3);
+        $resetAt  = $server['battleround_end_at'] ?? null;
+        if ($warnDays <= 0 || !$resetAt || strtotime($resetAt) - time() > $warnDays * 86400) return 0;
+
+        $subject = 'Rundenneustart am ' . date('d.m.Y H:i', strtotime($resetAt));
+        $n = 0;
+        foreach ($this->purgeCandidates($db, $cfg) as $c) {
+            if ($c['reason'] === 'Löschmodus') continue;
+            if ($db->fetchValue("SELECT id FROM messages WHERE player_id = ? AND subject = ? LIMIT 1", [$c['id'], $subject])) continue;
+            $db->insert('messages', [
+                'player_id' => $c['id'], 'type' => 'system', 'subject' => $subject,
+                'body' => 'Dein Spieler war längere Zeit nicht aktiv und wird beim Rundenneustart nicht in die neue Runde übernommen. '
+                        . 'Betritt den Server vor dem ' . date('d.m.Y H:i', strtotime($resetAt)) . ', damit er erhalten bleibt. '
+                        . 'Danach kannst du jederzeit wieder neu beitreten.',
+                'sent_at' => date('Y-m-d H:i:s'),
+            ]);
+            $n++;
+        }
+        return $n;
     }
 
     // ─── Neue Runde starten ──────────────────────────────────────────────────

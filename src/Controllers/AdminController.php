@@ -662,6 +662,12 @@ class AdminController
 
         $auth      = $this->auth;
 
+        // Vorschau: wer beim nächsten Rundenreset nicht übernommen wird
+        $purgePreview = [];
+        try {
+            $rm = new \DieEwigen\Core\RoundManager();
+            $purgePreview = $rm->purgeCandidates(\DieEwigen\Core\Database::named($server['db_name']), $rm->serverConfig((int)$server['id']));
+        } catch (\Throwable) {}
 
         require ROOT . '/src/Views/admin/server_edit.php';
     }
