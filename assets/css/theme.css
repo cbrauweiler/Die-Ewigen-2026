@@ -411,7 +411,7 @@ a.hf-name-link:hover, a.hf-name-link:focus-visible { color: var(--accent); borde
 .chat-panel.hide-sector .ch-sector.chat-line, .chat-panel.hide-alliance .ch-alliance.chat-line,
 .chat-panel.hide-server .ch-server.chat-line, .chat-panel.hide-global .ch-global.chat-line { display: none; }
 .chat-time { color: var(--text-muted); font-size: 0.68rem; font-variant-numeric: tabular-nums; margin-right: 0.35rem; }
-.chat-ch { display: inline-block; width: 1.1rem; text-align: center; font-size: 0.62rem; font-weight: 700; color: var(--c); border: 1px solid color-mix(in srgb, var(--c) 50%, transparent); border-radius: 3px; margin-right: 0.3rem; vertical-align: 1px; }
+.chat-ch { display: inline-block; min-width: 1.9rem; text-align: center; font-size: 0.6rem; letter-spacing: 0.02em; font-weight: 700; color: var(--c); border: 1px solid color-mix(in srgb, var(--c) 50%, transparent); border-radius: 3px; margin-right: 0.3rem; vertical-align: 1px; }
 .chat-tag { font-size: 0.64rem; color: var(--c); background: color-mix(in srgb, var(--c) 14%, transparent); border-radius: 3px; padding: 0 0.3rem; margin-right: 0.3rem; vertical-align: 1px; }
 .chat-name { background: none; border: 0; padding: 0; font: inherit; font-weight: 700; color: var(--text-primary); cursor: pointer; }
 .chat-name::after { content: ':'; margin-right: 0.3rem; font-weight: 400; color: var(--text-muted); }

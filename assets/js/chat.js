@@ -20,6 +20,7 @@
     };
 
     const LABEL = { sector: 'Sektor', alliance: 'Allianz', server: 'Server', global: 'Global' };
+    const SHORT = { sector: 'Sek', alliance: 'All', server: 'Srv', global: 'Glo' };
     const log = $('.chat-log');
     const input = $('.chat-form input');
     const hint = $('.chat-hint');
@@ -113,7 +114,7 @@
         const line = el('div', 'chat-line ch-' + m.ch + (m.me ? ' is-me' : ''));
         line.dataset.k = m.k; line.dataset.id = m.id;
         line.appendChild(el('span', 'chat-time', m.time));
-        line.appendChild(el('span', 'chat-ch', LABEL[m.ch] ? LABEL[m.ch][0] : '?'));
+        line.appendChild(el('span', 'chat-ch', SHORT[m.ch] || '?'));
         if (m.tag) line.appendChild(el('span', 'chat-tag', m.tag));
         const name = el('button', 'chat-name', m.name);
         name.type = 'button';
