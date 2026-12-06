@@ -202,13 +202,21 @@ $statusLabels = [
         ?>
         <td style="text-align:center; padding:0.3rem 0.4rem;">
             <?php if (!$isMoving): ?>
-            <select onchange="quickTransfer(<?= $s ?>, this.value); this.selectedIndex=0;"
-                    style="font-size:0.72rem; padding:0.2rem 0.3rem; width:100%; max-width:120px;">
-                <option value="">— Transfer —</option>
-                <?php foreach ([10,20,30,40,50,60,70,80,90] as $pct): ?>
-                <option value="<?= $pct ?>"><?= $pct ?>% → F<?= $s ?></option>
+            <select onchange="fleetAction(<?= $s ?>, this.value); this.selectedIndex=0;"
+                    title="Schnellwahl für <?= htmlspecialchars($slotNames[$s]) ?>"
+                    style="font-size:0.72rem; padding:0.2rem 0.3rem; width:100%; max-width:140px;">
+                <option value="">— Aktion —</option>
+                <option value="only">Alle Schiffe</option>
+                <option value="home">+ <?= htmlspecialchars($slotNames[0]) ?></option>
+                <?php foreach ([1, 2, 3] as $g):
+                    if ($g === $s || in_array($fleets[$g]['status'], ['outbound','returning','mission'])) continue; ?>
+                <option value="merge:<?= $g ?>">+ <?= htmlspecialchars($slotNames[$g]) ?></option>
                 <?php endforeach; ?>
-                <option value="100">Alle → F<?= $s ?></option>
+                <option value="clear">Zur <?= htmlspecialchars($slotNames[0]) ?></option>
+                <option value="" disabled>──────────</option>
+                <?php foreach ([10,20,30,40,50,60,70,80,90] as $pct): ?>
+                <option value="pct:<?= $pct ?>">+ <?= $pct ?> % <?= htmlspecialchars($slotNames[0]) ?></option>
+                <?php endforeach; ?>
             </select>
             <?php else: ?>
             <span style="font-size:0.68rem; color:var(--text-muted);">Unterwegs</span>
@@ -554,21 +562,41 @@ document.addEventListener('click', function(e) {
     }
 });
 
-function quickTransfer(toSlot, pct) {
-    pct = parseInt(pct);
-    if (!pct) return;
+/**
+ * Schnellwahl je Flotte (wie Original military.js DoFleetAction):
+ *   only     – alle verfügbaren Schiffe in diese Flotte, andere Flotten leeren
+ *   home     – alles aus der Heimatflotte dazu
+ *   merge:g  – Flotte g komplett in diese Flotte übernehmen
+ *   clear    – Flotte zurück in die Heimatflotte
+ *   pct:p    – p % der Heimatflotte dazu (gerundet)
+ * Flotten unterwegs/auf Mission haben keine Eingabefelder und bleiben unberührt.
+ */
+function fleetAction(slot, action) {
+    if (!action) return;
+    const [mode, arg] = action.split(':');
+    const val = inp => inp ? parseInt(inp.value) || 0 : 0;
     document.querySelectorAll('tr[data-key]').forEach(row => {
         const key   = row.dataset.key;
         const total = parseInt(row.dataset.total) || 0;
-        const homeInp = document.getElementById('home-' + key);
-        const homeVal = homeInp ? parseInt(homeInp.value) || 0 : 0;
-        const transfer = pct === 100 ? homeVal : Math.floor(homeVal * pct / 100);
-        if (transfer <= 0) return;
-        const fleetInp = document.querySelector(`.fleet-input[data-key="${key}"][data-slot="${toSlot}"]`);
-        if (fleetInp) {
-            fleetInp.value = Math.min(total, (parseInt(fleetInp.value) || 0) + transfer);
-            recalcHome(key, total);
+        const fld   = s => document.querySelector(`.fleet-input[data-key="${key}"][data-slot="${s}"]`);
+        const me    = fld(slot);
+        if (!me) return;
+        const home  = val(document.getElementById('home-' + key));
+        if (mode === 'only') {
+            let sum = home;
+            [1,2,3].forEach(s => { const f = fld(s); if (f && s !== slot) { sum += val(f); f.value = 0; } });
+            me.value = val(me) + sum;
+        } else if (mode === 'home') {
+            me.value = val(me) + home;
+        } else if (mode === 'merge') {
+            const other = fld(parseInt(arg));
+            if (other) { me.value = val(me) + val(other); other.value = 0; }
+        } else if (mode === 'clear') {
+            me.value = 0;
+        } else if (mode === 'pct') {
+            me.value = val(me) + Math.round(home * parseInt(arg) / 100);
         }
+        recalcHome(key, total);
     });
 }
 </script>
