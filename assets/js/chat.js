@@ -25,7 +25,7 @@
     const input = $('.chat-form input');
     const hint = $('.chat-hint');
     const menu = $('.chat-menu');
-    const badges = Array.from(document.querySelectorAll('.app-badge'));
+    const badges = Array.from(document.querySelectorAll('[data-act="toggle-chat"] .app-badge'));
 
     let lastS = 0, lastG = 0, loaded = false, me = { alliance: true, sector: true, mod: false, ignored: [] };
     let filters = store.get('filters', { sector: true, alliance: true, server: true, global: true });

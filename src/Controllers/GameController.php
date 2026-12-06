@@ -746,7 +746,15 @@ class GameController
         $action = $_POST['action'] ?? '';
         $db     = \DieEwigen\Core\Database::server($this->slug);
 
-        if ($action === 'save_options') {
+        if ($action === 'save_appbar') {
+            \DieEwigen\Core\Csrf::verifyOrFail();
+            // Gegen alle möglichen Menüpunkte prüfen; beim Anzeigen filtert die Leiste,
+            // was auf dem Server gerade verfügbar ist (Handel, Missionen, Politik, Chat)
+            $catalog  = \DieEwigen\Core\AppBar::allKeys();
+            $items    = array_map('strval', (array)($_POST['appbar'] ?? []));
+            \DieEwigen\Core\AppBar::save((int)$this->auth->accountId(), $items, $catalog);
+            $_SESSION['game_success'] = 'Mobile Navigation gespeichert.';
+        } elseif ($action === 'save_options') {
             $hideBlocked = isset($_POST['option_hide_blocked']) ? 1 : 0;
             $hideBuilt   = isset($_POST['option_hide_built'])   ? 1 : 0;
             $energyUi    = ($_POST['option_energy_ui'] ?? 'modern') === 'classic' ? 'classic' : 'modern';

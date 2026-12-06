@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS `accounts` (
     `is_banned`      TINYINT(1)   NOT NULL DEFAULT 0,
     `is_npc`         TINYINT(1)   NOT NULL DEFAULT 0,
     `ban_reason`     VARCHAR(255) DEFAULT NULL,
+    `appbar_items`   VARCHAR(255) DEFAULT NULL,
     PRIMARY KEY (`id`),
     UNIQUE KEY `uq_username` (`username`),
     UNIQUE KEY `uq_email`    (`email`)

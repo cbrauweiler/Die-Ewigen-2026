@@ -2,7 +2,8 @@
 /**
  * App-Hülle für alle Spielseiten (aus layout_end.php):
  *   * Live-Chat (Sektor, Allianz, Server, serverübergreifend) – Logik in assets/js/chat.js
- *   * Mobil: App-Leiste im Glaseffekt am unteren Rand (Menü, Chat, Neu laden)
+ *   * Mobil: App-Leiste im Glaseffekt am unteren Rand – 4 wählbare Plätze (Core\AppBar,
+ *     Optionen) um den runden Menü-Knopf in der Mitte
  *   * Desktop: Chat-Knopf unten rechts
  * Erwartet: $slug, $player, $serverCfg
  */
@@ -57,18 +58,35 @@ $chatUrl = fn(string $a) => url('/game/' . $slug . '/chat/' . $a);
 </button>
 <?php endif; ?>
 
+<?php
+// Mobile App-Leiste: 2 + Menü (Mitte, rund) + 2 – Auswahl pro Account (Optionen)
+$page ??= '';
+$appCatalog = \DieEwigen\Core\AppBar::catalog($navItems ?? [], $chatOn);
+$appItems   = \DieEwigen\Core\AppBar::resolve(\DieEwigen\Core\AppBar::stored((int)($_SESSION['account_id'] ?? 0)), $appCatalog);
+$appBtn = function (string $k) use ($appCatalog, $slug, $page): string {
+    $it  = $appCatalog[$k];
+    $ico = htmlspecialchars($it['icon']);
+    $lbl = htmlspecialchars($it['label']);
+    if ($k === 'chat') {
+        return '<button type="button" class="app-btn" data-act="toggle-chat" aria-label="Chat">'
+             . '<span class="app-ico">' . $ico . '<span class="app-badge" hidden></span></span><span class="app-lbl">' . $lbl . '</span></button>';
+    }
+    if ($k === 'reload') {
+        return '<button type="button" class="app-btn" onclick="location.reload()" aria-label="' . $lbl . '">'
+             . '<span class="app-ico app-reload">' . $ico . '</span><span class="app-lbl">' . $lbl . '</span></button>';
+    }
+    $badge = !empty($it['badge']) ? '<span class="app-badge">' . ((int)$it['badge'] >= 10 ? '10+' : (int)$it['badge']) . '</span>' : '';
+    $cur   = $page === $k ? ' is-current" aria-current="page' : '';
+    return '<a class="app-btn' . $cur . '" href="' . htmlspecialchars(url('/game/' . $slug . '/' . $k)) . '">'
+         . '<span class="app-ico">' . $ico . $badge . '</span><span class="app-lbl">' . $lbl . '</span></a>';
+};
+?>
 <nav class="app-bar" aria-label="Schnellzugriff">
-    <button type="button" class="app-btn" data-nav onclick="toggleNav()" aria-label="Menü">
-        <span class="app-ico">☰</span><span class="app-lbl">Menü</span>
+    <?php foreach (array_slice($appItems, 0, 2) as $k) echo $appBtn($k); ?>
+    <button type="button" class="app-btn app-menu" data-nav onclick="toggleNav()" aria-label="Menü">
+        <span class="app-menu-ring"><span class="app-ico">☰</span></span>
     </button>
-    <?php if ($chatOn): ?>
-    <button type="button" class="app-btn" data-act="toggle-chat" aria-label="Chat">
-        <span class="app-ico">💬<span class="app-badge" hidden></span></span><span class="app-lbl">Chat</span>
-    </button>
-    <?php endif; ?>
-    <button type="button" class="app-btn" onclick="location.reload()" aria-label="Neu laden">
-        <span class="app-ico app-reload">↻</span><span class="app-lbl">Neu laden</span>
-    </button>
+    <?php foreach (array_slice($appItems, 2, 2) as $k) echo $appBtn($k); ?>
 </nav>
 
 <?php if ($chatOn): ?>

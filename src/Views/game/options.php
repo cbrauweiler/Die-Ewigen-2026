@@ -105,6 +105,118 @@ $deletionFinalAt   = $deletionAt ? strtotime($deletionAt) + 7 * 86400 : null;   
     </form>
 </div>
 
+<!-- Mobile Navigation (App-Leiste) -->
+<?php
+$abCatalog = \DieEwigen\Core\AppBar::catalog($navItems ?? [], (int)($serverCfg['chat_enabled'] ?? 1) === 1);
+$abItems   = \DieEwigen\Core\AppBar::resolve(\DieEwigen\Core\AppBar::stored((int)($_SESSION['account_id'] ?? 0)), $abCatalog);
+$abDefault = \DieEwigen\Core\AppBar::resolve(\DieEwigen\Core\AppBar::DEFAULT, $abCatalog);
+$abItem = fn(string $k) => '<div class="ab-item" data-key="' . htmlspecialchars($k) . '"><span class="ab-ico">'
+    . htmlspecialchars($abCatalog[$k]['icon']) . '</span><span class="ab-lbl">' . htmlspecialchars($abCatalog[$k]['label']) . '</span></div>';
+?>
+<div class="card ab-editor" style="grid-column:1/-1;">
+    <div class="card-title">📱 Mobile Navigation</div>
+    <p class="ab-hint">Die Leiste am unteren Rand der Handy-Ansicht. Das Menü bleibt immer in der Mitte, die vier Plätze daneben
+        legst du selbst fest: Punkt aus der Liste auf einen Platz ziehen – oder antippen und dann den Platz antippen.
+        Zwei belegte Plätze tauschen, wenn du einen auf den anderen ziehst. Gilt für deinen Account auf allen Servern.</p>
+    <form method="POST" action="<?= url('/game/'.$slug.'/options/save') ?>" id="ab-form">
+        <input type="hidden" name="action" value="save_appbar">
+        <?= \DieEwigen\Core\Csrf::field() ?>
+        <div class="ab-bar" id="ab-bar">
+            <?php foreach ([0, 1, 'menu', 2, 3] as $pos): ?>
+            <?php if ($pos === 'menu'): ?>
+            <div class="ab-center" aria-hidden="true"><span class="app-menu-ring">☰</span></div>
+            <?php else: ?>
+            <div class="ab-slot" data-slot="<?= $pos ?>"><?= isset($abItems[$pos]) ? $abItem($abItems[$pos]) : '' ?></div>
+            <?php endif; ?>
+            <?php endforeach; ?>
+        </div>
+        <?php foreach ($abItems as $k): ?><input type="hidden" name="appbar[]" value="<?= htmlspecialchars($k) ?>"><?php endforeach; ?>
+        <div class="ab-pool-title">Verfügbare Punkte</div>
+        <div class="ab-pool" id="ab-pool">
+            <?php foreach (array_keys($abCatalog) as $k) echo $abItem($k); ?>
+        </div>
+        <div style="display:flex; gap:0.6rem; margin-top:1rem; flex-wrap:wrap;">
+            <button type="submit" class="btn btn-primary">Speichern</button>
+            <button type="button" class="btn btn-outline" id="ab-reset">Standard wiederherstellen</button>
+        </div>
+    </form>
+</div>
+<script>
+(function () {
+    const form = document.getElementById('ab-form'), bar = document.getElementById('ab-bar'), pool = document.getElementById('ab-pool');
+    const slots = [...bar.querySelectorAll('.ab-slot')];
+    const DEFAULT = <?= json_encode($abDefault) ?>;
+    const proto = {};
+    pool.querySelectorAll('.ab-item').forEach(el => proto[el.dataset.key] = el);
+    const keys = () => slots.map(s => s.firstElementChild ? s.firstElementChild.dataset.key : null);
+    function sync() {
+        form.querySelectorAll('input[name="appbar[]"]').forEach(i => i.remove());
+        keys().forEach(k => { const i = document.createElement('input'); i.type = 'hidden'; i.name = 'appbar[]'; i.value = k || ''; form.appendChild(i); });
+        const used = new Set(keys());
+        pool.querySelectorAll('.ab-item').forEach(el => el.classList.toggle('in-use', used.has(el.dataset.key)));
+    }
+    function put(slot, key) { slot.replaceChildren(proto[key].cloneNode(true)); }
+    // Punkt `key` auf Platz `slot` legen; liegt er schon auf einem anderen Platz, tauschen beide
+    function drop(key, slot) {
+        const cur = keys(), from = cur.indexOf(key), to = slots.indexOf(slot);
+        if (from === to) return;
+        if (from >= 0 && cur[to]) put(slots[from], cur[to]);
+        else if (from >= 0) slots[from].replaceChildren();
+        put(slot, key);
+        sync();
+    }
+    // Ziehen per Pointer (Maus + Touch) bzw. Antippen-dann-Platz-antippen
+    let drag = null, picked = null;
+    function pick(el) {
+        if (picked) picked.classList.remove('is-picked');
+        picked = (picked === el) ? null : el;
+        if (picked) picked.classList.add('is-picked');
+    }
+    form.addEventListener('pointerdown', e => {
+        const el = e.target.closest('.ab-item');
+        if (!el || e.button > 0) return;
+        drag = { el, key: el.dataset.key, x: e.clientX, y: e.clientY, ghost: null, id: e.pointerId };
+        el.setPointerCapture(e.pointerId);
+    });
+    form.addEventListener('pointermove', e => {
+        if (!drag || e.pointerId !== drag.id) return;
+        if (!drag.ghost) {
+            if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 6) return;
+            drag.ghost = drag.el.cloneNode(true);
+            drag.ghost.classList.add('is-ghost'); drag.ghost.style.width = drag.el.offsetWidth + 'px';
+            document.body.appendChild(drag.ghost); drag.el.classList.add('is-dragging');
+        }
+        drag.ghost.style.left = e.clientX + 'px'; drag.ghost.style.top = e.clientY + 'px';
+        const over = document.elementFromPoint(e.clientX, e.clientY);
+        slots.forEach(s => s.classList.toggle('is-over', !!over && s.contains(over)));
+        e.preventDefault();
+    });
+    function end(e) {
+        if (!drag || e.pointerId !== drag.id) return;
+        const d = drag; drag = null;
+        slots.forEach(s => s.classList.remove('is-over'));
+        if (d.ghost) {
+            d.ghost.remove(); d.el.classList.remove('is-dragging');
+            const over = e.type === 'pointerup' && document.elementFromPoint(e.clientX, e.clientY);
+            const slot = over && over.closest('.ab-slot');
+            if (slot) drop(d.key, slot);
+            return;
+        }
+        // Antippen: Punkt wählen; Platz antippen legt den gewählten Punkt ab
+        const slot = d.el.closest('.ab-slot');
+        if (picked && slot && picked !== d.el) { drop(picked.dataset.key, slot); pick(picked); }
+        else pick(d.el);
+    }
+    form.addEventListener('pointerup', end);
+    form.addEventListener('pointercancel', end);
+    slots.forEach(s => s.addEventListener('click', e => {
+        if (picked && !s.firstElementChild) { drop(picked.dataset.key, s); pick(picked); }
+    }));
+    document.getElementById('ab-reset').addEventListener('click', () => { DEFAULT.forEach((k, i) => slots[i] && put(slots[i], k)); sync(); });
+    sync();
+})();
+</script>
+
 <!-- Einstellungen für nächste Runde -->
 <div class="card">
     <div class="card-title">Einstellungen für nächste Runde</div>

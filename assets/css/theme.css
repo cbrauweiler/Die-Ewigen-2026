@@ -503,8 +503,27 @@ body.chat-open .chat-fab { display: none; }
         border-radius: 12px; color: var(--text-dim); font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
     .app-btn:active { background: rgba(var(--accent-rgb), 0.14); }
     .app-ico { position: relative; font-size: 1.2rem; line-height: 1.2; }
-    .app-lbl { font-size: 0.62rem; letter-spacing: 0.03em; }
+    .app-lbl { font-size: 0.62rem; letter-spacing: 0.03em; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    a.app-btn { text-decoration: none; min-width: 0; }
+    .app-btn { min-width: 0; }
+    .app-btn.is-current { color: var(--accent); }
     body.chat-open .app-btn[data-act="toggle-chat"], .game-nav.open ~ .app-bar .app-btn[data-nav] { color: var(--accent); }
+
+    /* Menü-Knopf in der Mitte: runder Glasknopf, ragt über die Leiste */
+    .app-btn.app-menu { flex: 0 0 64px; padding: 0; position: relative; }
+    .app-btn.app-menu:active { background: none; }
+    .app-menu-ring {
+        position: absolute; left: 50%; top: 50%; transform: translate(-50%, -62%);
+        width: 58px; height: 58px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+        color: var(--accent); background: radial-gradient(circle at 35% 30%, rgba(var(--accent-rgb), 0.38), rgba(var(--glass-rgb), 0.92) 70%);
+        border: 1px solid rgba(var(--accent-rgb), 0.55);
+        box-shadow: 0 8px 22px rgba(0, 0, 0, 0.5), 0 0 18px rgba(var(--accent-rgb), 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+        -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+        transition: transform 0.15s, box-shadow 0.15s;
+    }
+    .app-menu-ring .app-ico { font-size: 1.45rem; }
+    .app-btn.app-menu:active .app-menu-ring { transform: translate(-50%, -58%) scale(0.95); }
+    .game-nav.open ~ .app-bar .app-menu-ring { background: radial-gradient(circle at 35% 30%, rgba(var(--accent-rgb), 0.6), rgba(var(--glass-rgb), 0.92) 75%); }
 
     /* Platz für die Leiste: Inhalt, Menü und Chat enden darüber */
     .game-content { padding-top: 0.75rem; padding-bottom: calc(5.5rem + env(safe-area-inset-bottom, 0px)); }
@@ -512,3 +531,33 @@ body.chat-open .chat-fab { display: none; }
     .chat-panel { width: 100vw; border-left: 0; bottom: calc(4.9rem + env(safe-area-inset-bottom, 0px)); box-shadow: none; }
     .chat-input-row input { font-size: 16px; } /* iOS zoomt sonst beim Fokussieren */
 }
+
+/* Optionen: mobile Navigation bearbeiten (Drag & Drop) */
+.ab-editor { --slot-h: 64px; }
+.ab-bar { display: flex; align-items: center; gap: 0.35rem; padding: 0.5rem; border-radius: 18px; margin: 1.6rem 0 0.9rem;
+    background: rgba(var(--glass-rgb), 0.62); border: 1px solid rgba(255, 255, 255, 0.10);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.08); }
+.ab-slot { flex: 1; min-width: 0; height: var(--slot-h); border-radius: 12px; border: 1px dashed rgba(var(--accent-rgb), 0.35);
+    display: flex; align-items: center; justify-content: center; transition: background 0.15s, border-color 0.15s; }
+.ab-slot.is-over { background: rgba(var(--accent-rgb), 0.16); border-color: var(--accent); border-style: solid; }
+.ab-center { flex: 0 0 64px; position: relative; height: var(--slot-h); }
+.ab-center .app-menu-ring { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -62%); width: 58px; height: 58px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center; color: var(--accent); font-size: 1.45rem;
+    background: radial-gradient(circle at 35% 30%, rgba(var(--accent-rgb), 0.38), rgba(var(--glass-rgb), 0.92) 70%);
+    border: 1px solid rgba(var(--accent-rgb), 0.55); box-shadow: 0 8px 22px rgba(0, 0, 0, 0.5), 0 0 18px rgba(var(--accent-rgb), 0.28); }
+.ab-item { display: flex; flex-direction: column; align-items: center; gap: 0.1rem; padding: 0.35rem 0.3rem; min-width: 0; max-width: 100%;
+    border-radius: 10px; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; color: var(--text-primary);
+    background: rgba(var(--accent-rgb), 0.08); border: 1px solid rgba(var(--accent-rgb), 0.25); }
+.ab-slot .ab-item { width: 100%; height: 100%; justify-content: center; background: transparent; border-color: transparent; }
+.ab-item .ab-ico { font-size: 1.15rem; line-height: 1.2; }
+.ab-item .ab-lbl { font-size: 0.62rem; letter-spacing: 0.03em; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ab-item.is-picked { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ab-item.is-ghost { position: fixed; z-index: 1000; pointer-events: none; opacity: 0.92; transform: translate(-50%, -50%) scale(1.08);
+    background: rgba(var(--glass-rgb), 0.95); border-color: var(--accent); box-shadow: 0 10px 26px rgba(0, 0, 0, 0.55); }
+.ab-item.is-dragging { opacity: 0.3; }
+.ab-pool-title { font-size: 0.66rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-muted); margin-bottom: 0.4rem; }
+.ab-pool { display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 0.4rem; padding: 0.5rem; border-radius: 12px;
+    border: 1px dashed transparent; transition: border-color 0.15s, background 0.15s; }
+.ab-pool.is-over { border-color: rgba(var(--accent-rgb), 0.5); background: rgba(var(--accent-rgb), 0.06); }
+.ab-pool .ab-item.in-use { opacity: 0.35; }
+.ab-hint { font-size: 0.74rem; color: var(--text-muted); margin: 0 0 0.25rem; line-height: 1.45; }
