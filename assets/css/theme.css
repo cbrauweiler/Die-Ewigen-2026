@@ -684,6 +684,7 @@ footer .legal-links a::before { content: '·'; margin: 0 .6rem; text-decoration:
 .action-h { color: var(--green, #2ecc71); background: rgba(46,204,113,.1); border: 1px solid rgba(46,204,113,.3); }
 .action-h:hover { background: rgba(46,204,113,.22); box-shadow: 0 0 6px rgba(46,204,113,.4); }
 .sst-bar { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: 1rem; font-size: .9rem; }
+.sst-card { margin-bottom: 1rem; }
 .sst-card .card-title { margin-bottom: .75rem; }
 .sst-system { border: 1px solid var(--border); border-radius: 6px; padding: .75rem; margin-bottom: 1rem; background: rgba(255,255,255,.015); }
 .sst-system:last-child { margin-bottom: 0; }
