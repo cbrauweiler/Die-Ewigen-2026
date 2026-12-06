@@ -372,6 +372,56 @@ function toggleAnn(id) {
 
 </div><!-- .ov-grid -->
 
+<!-- ═══ FORTSCHRITTSBELOHNUNGEN (Original: Errungenschaften) ══════════════════ -->
+<?php if (!empty($progressGoals)):
+    $pgNf = fn($n) => number_format((int)$n, 0, ',', '.');
+?>
+<div class="card pg-card">
+    <div class="card-title">Fortschrittsbelohnungen</div>
+    <div class="pg-grid">
+    <?php foreach ($progressGoals as $g):
+        $state = $g['unlocked'] === 0 ? 'locked' : ($g['stage'] >= $g['unlocked'] ? 'done' : 'open'); ?>
+        <details class="pg-goal pg-<?= $state ?>">
+            <summary title="<?= htmlspecialchars($g['description']) ?>">
+                <span class="pg-stage" title="Stufe erledigt / freigeschaltet (von <?= (int)$g['total'] ?>)"><?= (int)$g['stage'] ?>/<?= (int)$g['unlocked'] ?></span>
+                <span class="pg-body">
+                    <span class="pg-head">
+                        <span class="pg-name"><?= htmlspecialchars($g['name']) ?></span>
+                        <span class="pg-val"><?= $g['unlocked'] > 0 ? $pgNf($g['value']) . ' / ' . $pgNf($g['cap']) : 'noch nicht freigeschaltet' ?></span>
+                    </span>
+                    <span class="progress-bar-wrap pg-bar"><span class="progress-bar-fill" style="width:<?= $g['pct'] ?>%"></span></span>
+                    <?php if ($g['next'] && $g['stage'] < $g['unlocked']): ?>
+                        <span class="pg-next">Nächste Stufe bei <?= $pgNf($g['next']['target']) ?>: +<?= $pgNf($g['next']['amount']) ?> <?= htmlspecialchars(\DieEwigen\Core\ProgressRewards::rewardLabel($g['next'])) ?></span>
+                    <?php elseif ($g['next']): ?>
+                        <span class="pg-next">Nächste Stufe frei ab WT <?= $pgNf($g['next']['unlock_wt']) ?></span>
+                    <?php else: ?>
+                        <span class="pg-next">Alle Stufen erreicht</span>
+                    <?php endif; ?>
+                </span>
+            </summary>
+            <div class="pg-detail">
+                <?php if ($g['description'] !== ''): ?><p><?= htmlspecialchars($g['description']) ?></p><?php endif; ?>
+                <table class="pg-stages">
+                    <thead><tr><th>Stufe</th><th class="num">Zielwert</th><th class="num">Belohnung</th><th>Status</th></tr></thead>
+                    <tbody>
+                    <?php foreach ($g['stages'] as $i => $st): ?>
+                        <tr class="pg-st-<?= $st['state'] ?>">
+                            <td><?= $i + 1 ?></td>
+                            <td class="num"><?= $pgNf($st['target']) ?></td>
+                            <td class="num"><?= $pgNf($st['amount']) ?> <?= htmlspecialchars(\DieEwigen\Core\ProgressRewards::rewardLabel($st)) ?></td>
+                            <td><?= match ($st['state']) { 'done' => '✓ erledigt', 'open' => 'freigeschaltet', default => 'frei ab WT ' . $pgNf($st['unlock_wt']) } ?></td>
+                        </tr>
+                    <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+        </details>
+    <?php endforeach; ?>
+    </div>
+    <div class="pg-legend">Stufe: erledigt / freigeschaltet. Weitere Stufen werden im Lauf der Runde freigeschaltet, Belohnungen automatisch gutgeschrieben. Antippen zeigt alle Stufen.</div>
+</div>
+<?php endif; ?>
+
 <!-- ═══ BAUWARTESCHLANGE ══════════════════════════════════════════════════════ -->
 <?php if (!empty($queue)):
     $tt2 = new \DieEwigen\Models\Techtree($player['race']);

@@ -2,7 +2,7 @@
 -- DIE EWIGEN – Server-DB Schema
 --
 -- Wird beim Anlegen eines neuen Servers von Server::create() pro Server-DB
--- eingespielt. Enthält alle 33 Tabellen idempotent (CREATE TABLE IF NOT
+-- eingespielt. Enthält alle 34 Tabellen idempotent (CREATE TABLE IF NOT
 -- EXISTS) inkl. Primary-Key, Indizes, Foreign-Keys und Sektor-Seed.
 --
 -- Reihenfolge: zuerst Eltern-Tabellen (sectors, players, systems), dann
@@ -54,6 +54,7 @@ CREATE TABLE IF NOT EXISTS `players` (
     `commander_def_xp`         INT UNSIGNED NOT NULL DEFAULT 0,
     `hyperfunk_banned_until`   DATETIME     DEFAULT NULL,
     `war_artifacts`            INT UNSIGNED NOT NULL DEFAULT 0,
+    `collectors_stolen`        INT UNSIGNED NOT NULL DEFAULT 0,
     PRIMARY KEY (`id`),
     UNIQUE KEY `uq_account` (`account_id`),
     KEY `idx_sector` (`sector_id`),
@@ -645,6 +646,16 @@ CREATE TABLE IF NOT EXISTS `player_missions` (
     PRIMARY KEY (`id`),
     KEY `idx_pm_player` (`player_id`, `status`),
     KEY `idx_pm_key` (`player_id`, `mission_key`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- -----------------------------------------------------------------------------
+-- Fortschrittsbelohnungen: erreichte Stufe je Ziel (Core/ProgressRewards.php)
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `player_progress` (
+    `player_id` INT UNSIGNED NOT NULL,
+    `goal_id`   INT UNSIGNED NOT NULL,
+    `stage`     INT UNSIGNED NOT NULL DEFAULT 0,
+    PRIMARY KEY (`player_id`, `goal_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- -----------------------------------------------------------------------------

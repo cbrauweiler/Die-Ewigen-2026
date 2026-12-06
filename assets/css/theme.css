@@ -724,3 +724,35 @@ footer .legal-links a::before { content: '·'; margin: 0 .6rem; text-decoration:
 .sst-share i { display: block; height: 100%; background: var(--red); }
 .sst-list { font-size: .8rem; }
 @media (max-width: 720px) { .sst-head .sst-links { margin-left: 0; } }
+
+/* ── Fortschrittsbelohnungen (Übersicht, Original: Errungenschaften) ──────── */
+.pg-card { margin-top: 1rem; }
+.pg-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: .5rem; align-items: start; }
+.pg-goal { border: 1px solid var(--border); border-radius: 6px; background: rgba(255,255,255,.015); }
+.pg-goal > summary { list-style: none; display: flex; gap: .65rem; align-items: center; padding: .5rem .65rem; cursor: pointer; }
+.pg-goal > summary::-webkit-details-marker { display: none; }
+.pg-goal[open] > summary { border-bottom: 1px solid var(--border); }
+.pg-stage { flex-shrink: 0; min-width: 3.1rem; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums;
+            padding: .3rem .35rem; border-radius: 4px; border: 1px solid var(--border); font-size: .85rem; }
+.pg-open .pg-stage { color: var(--gold); border-color: rgba(241,196,15,.4); }
+.pg-done .pg-stage { color: var(--green); border-color: rgba(46,204,113,.45); }
+.pg-locked .pg-stage { color: var(--text-muted); }
+.pg-locked { opacity: .65; }
+.pg-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: .2rem; }
+.pg-head { display: flex; justify-content: space-between; gap: .5rem; font-size: .82rem; }
+.pg-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pg-val { color: var(--text-dim); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pg-bar { display: block; flex: none; margin: .15rem 0 0; height: 6px; }
+.pg-bar .progress-bar-fill { display: block; height: 100%; }
+.pg-done .pg-bar .progress-bar-fill { background: var(--green); }
+.pg-next { font-size: .72rem; color: var(--text-dim); }
+.pg-detail { padding: .5rem .65rem .65rem; font-size: .78rem; overflow-x: auto; }
+.pg-detail p { margin: 0 0 .5rem; color: var(--text-dim); line-height: 1.45; }
+.pg-stages { width: 100%; border-collapse: collapse; }
+.pg-stages th, .pg-stages td { padding: .2rem .3rem; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; }
+.pg-stages th { font-size: .68rem; text-transform: uppercase; letter-spacing: .04em; color: var(--text-dim); }
+.pg-stages .num { text-align: right; font-variant-numeric: tabular-nums; }
+.pg-st-done td { color: var(--green); }
+.pg-st-open td { color: var(--gold); }
+.pg-st-locked td { color: var(--text-muted); }
+.pg-legend { margin-top: .6rem; font-size: .72rem; color: var(--text-muted); }

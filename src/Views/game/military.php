@@ -103,6 +103,8 @@ $statusLabels = [
     <?php
     // Träger/Kreuzer/Schlachtschiff Kapazitäten aus Techtree-Stats
     $carrierCap = ['kreuzer'=>0, 'schlachtschiff'=>0, 'traeger'=>0];
+    // Frachtraum je Schiff (Techtree-Stat cargo inkl. Rassenwert) – wie bei den Missionen
+    $cargoPerShip = \DieEwigen\Core\Missions::cargoPerShip((string)$player['race']);
     foreach ($shipDefs as $skey => $sdef) {
         if (!empty($sdef['stats']['capacity'])) $carrierCap[$skey] = (int)$sdef['stats']['capacity'];
     }
@@ -148,6 +150,8 @@ $statusLabels = [
             $tNear = $tBase + 1;
             $tFar  = $tBase + 2;
 
+            $fleetCargo = \DieEwigen\Core\Missions::cargoOf($fShips, $cargoPerShip);
+
             // Flottenpunkte
             $fleetPts = 0;
             foreach ($fShips as $skey => $qty) {
@@ -173,6 +177,10 @@ $statusLabels = [
                     <strong style="color:<?= $needed > $provided && $needed > 0 ? 'var(--red)' : ($needed > 0 ? 'var(--neon-green)' : 'var(--text-dim)') ?>">
                         <?= $provided ?>/<?= $needed ?>
                     </strong>
+                </div>
+                <div title="Frachtkapazität der Flotte (für Missionen mit Ladung)">
+                    <span style="color:var(--text-muted);">Fracht:</span>
+                    <strong style="color:<?= $fleetCargo > 0 ? 'var(--accent)' : 'var(--text-dim)' ?>;"><?= number_format($fleetCargo, 0, ',', '.') ?></strong>
                 </div>
                 <div>
                     <span style="color:var(--text-muted);">Punkte:</span>
@@ -342,6 +350,7 @@ const SHIP_DEFS = <?php
             'capacity'        => (int)($d['stats']['capacity']        ?? 0),
             'capacity_needed' => (int)($d['stats']['capacity_needed'] ?? 0),
             'score'           => (int)($d['score'] ?? 0),
+            'cargo'           => (int)($cargoPerShip[$k] ?? 0),
         ];
     }
     echo json_encode($jsDefs);
@@ -417,6 +426,9 @@ function updateFleetInfo(s) {
         </div>`;
     }
     html += `<div><span style="color:var(--text-muted);">Träger:</span> <strong style="color:${capColor}">${provided}/${needed}</strong></div>`;
+    let cargo = 0;
+    for (const key in ships) { const def = SHIP_DEFS[key]; if (def) cargo += (def.cargo || 0) * ships[key]; }
+    html += `<div title="Frachtkapazität der Flotte (für Missionen mit Ladung)"><span style="color:var(--text-muted);">Fracht:</span> <strong style="color:${cargo > 0 ? 'var(--accent)' : 'var(--text-dim)'};">${cargo.toLocaleString('de-DE')}</strong></div>`;
     html += `<div><span style="color:var(--text-muted);">Punkte:</span> <strong style="color:var(--gold);">${pts.toLocaleString('de-DE')}</strong></div>`;
     html += '</div>';
     td.innerHTML = html;

@@ -533,6 +533,11 @@ function resolveCombat(\DieEwigen\Core\Database $db, array $fleets, int $targetI
                     "UPDATE ships SET quantity=GREATEST(0,quantity-?) WHERE player_id=? AND ship_type='transmitterschiff'",
                     [$myStolen, $pid]
                 );
+                // Zähler für die Fortschrittsbelohnung „Erbeute Kollektoren“
+                try {
+                    $db->execute("UPDATE players SET collectors_stolen = collectors_stolen + ? WHERE id = ?", [$myStolen, $pid]);
+                } catch (\Throwable) {
+                }
                 $fShips = $updatedFleetJson[$fleetRow['id']] ?? (json_decode($fleetRow['ships_json'] ?? '{}', true) ?? []);
                 $fShips['transmitterschiff'] = max(0, ($fShips['transmitterschiff'] ?? 0) - $myStolen);
                 $db->execute("UPDATE fleets SET ships_json=? WHERE id=?", [json_encode($fShips), $fleetRow['id']]);

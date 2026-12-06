@@ -587,7 +587,6 @@ final class Missions
         $done = $db->fetchAll("SELECT * FROM player_missions WHERE status = 'active' AND ticks_remaining <= 0 ORDER BY id");
         $wt = self::roundWt($db);
         $kt = self::roundKt($db);
-        $collectorMax = (int)($cfg['collector_max'] ?? 0);
         foreach ($done as $pm) {
             $pid     = (int)$pm['player_id'];
             $slot    = $pm['fleet_slot'] !== null ? (int)$pm['fleet_slot'] : null;
@@ -632,7 +631,7 @@ final class Missions
                     );
                 }
 
-                $granted = $success ? self::grantRewards($db, $pid, $rewards, $collectorMax) : [];
+                $granted = $success ? self::grantRewards($db, $pid, $rewards) : [];
                 $db->execute(
                     "UPDATE player_missions SET status = ?, result_json = ?, finished_wt = ?, finished_kt = ?, cooldown_until_kt = ?, finished_at = ?
                      WHERE id = ?",
@@ -703,7 +702,7 @@ final class Missions
         }
     }
 
-    private static function grantRewards(Database $db, int $pid, array $rewards, int $collectorMax): array
+    private static function grantRewards(Database $db, int $pid, array $rewards): array
     {
         $granted = [];
         foreach ($rewards as $r) {
@@ -718,11 +717,7 @@ final class Missions
                     $db->execute("UPDATE resources SET tronic = tronic + ? WHERE player_id = ?", [$q, $pid]);
                     break;
                 case 'collector':
-                    if ($collectorMax > 0) {
-                        $have = (int)($db->fetchValue("SELECT quantity FROM collectors WHERE player_id = ?", [$pid]) ?? 0);
-                        $q = max(0, min($q, $collectorMax - $have));
-                        if ($q <= 0) { $granted[] = ['qty' => 0, 'capped' => true] + $r; continue 2; }
-                    }
+                    // Baugrenze (collector_max) gilt nur für den Bau – Missionen geben immer Kollektoren
                     self::addCounter($db, 'collectors', $pid, $q);
                     break;
                 case 'agent':
@@ -775,9 +770,6 @@ final class Missions
             : "Die Mission „{$name}“ ist gescheitert – es gibt keine Belohnung.";
         if ($success && (int)($pm['cargo_pct'] ?? 100) < 100) {
             $body .= "\n(Frachtraum reichte für {$pm['cargo_pct']} % der Ladung.)";
-        }
-        if (array_filter($granted, fn($g) => !empty($g['capped']))) {
-            $body .= "\n(Kollektor-Obergrenze erreicht – keine weiteren Kollektoren.)";
         }
         if ($pm['fleet_slot'] !== null) {
             $body .= "\n\n" . self::slotName((int)$pm['fleet_slot']) . ' ist wieder zu Hause.';

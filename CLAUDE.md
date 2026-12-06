@@ -360,6 +360,16 @@ Backups zur Referenz: `install/Backup-PortalDB_*.sql`, `install/Backup-ServerDB_
 - Anzeige: Militär (Status „Auf Mission“, Slot gesperrt), Allianzflotten (Mission in der Slot-Zelle, keine eigene Spalte), Geheimdienst-Flottenbericht („Mission, noch X KT“).
 - `Missions::shipsOnMission` zählt nur noch Altmissionen (Schiffe aus der Heimatflotte, `fleet_slot IS NULL`). Rundenreset leert `player_missions`.
 - Migrationen `2026-12-08_missions_kt_cargo.sql` (portal: KT-Spalten ÷ 4, `cargo`, Standardmissionen auf Fracht, Ishtar-Frachtschiff 550) + `2026-12-08_player_missions_kt_slot.sql` (server: ENUM `mission`, neue Spalten, laufende Missionen/Abklingzeiten ÷ 4).
+- **Kollektor-Belohnungen ohne Obergrenze**: `collector_max` ist nur die Baugrenze (ResourceController). Missionen (und Fortschrittsbelohnungen) geben Kollektoren auch darüber hinaus.
+- Militär → Flotteninfo zeigt „Fracht“ je Flotte (`Missions::cargoPerShip` + `cargoOf`, live im JS über `SHIP_DEFS[].cargo`).
+
+## Fortschrittsbelohnungen (Original: Errungenschaften, Stand: 06.12.2026)
+- **`src/Core/ProgressRewards.php`** ist die EINZIGE Stelle für die Regeln. Katalog in der Portal-DB `progress_goals` (Admin → Fortschritt, `AdminProgressController`, Super-Admin, CSRF, für alle Server). Leer → `ensureCatalog()` legt die Beispielziele aus `defaults()` an (Kollektoren, erbeutete Kollektoren, Agenten, Sonden, Missionen, Kriegsartefakte, Tronic; „Beispielziele ergänzen“ legt fehlende Kennzahlen nach).
+- Ziel = Kennzahl (`METRICS`, Werte in `value()`: collectors, collectors_stolen, agents, probes, missions, war_artifacts, tronic, points) + Stufen-JSON `[{target, unlock_wt, type, key, amount}]` (Belohnungstypen wie Missionen). Neue Kennzahl: in `METRICS` und `value()` ergänzen.
+- Stufe ist ab Rundenalter `unlock_wt` freigeschaltet (Original verteilt die Stufen über die Runde). Gutschrift wie im Original beim Aufruf der Übersicht (`GameController::overview` → `evaluate()`), Stufe in der Server-DB `player_progress` per bedingtem UPDATE (stage = alt) in einer Transaktion → jede Stufe genau einmal; Systemnachricht „🏆 Fortschrittsbelohnung …“.
+- `players.collectors_stolen` zählt erbeutete Kollektoren (in `cron/kt.php` beim Kollektorraub). Rundenreset leert `player_progress` und setzt den Zähler auf 0; PlayerPurge/Datenexport kennen `player_progress`.
+- Anzeige: Karte „Fortschrittsbelohnungen“ unter dem Übersichts-Raster (`.pg-*` in theme.css), Stufe erledigt/freigeschaltet, Fortschrittsbalken bis zur höchsten freigeschalteten Stufe, Aufklappen zeigt alle Stufen.
+- Migrationen `2026-12-15_progress_portal.sql` + `2026-12-15_progress_server.sql`.
 
 ## Inaktivität, Account-Verwaltung, Allianzflotten (Stand: 05.12.2026)
 - **Inaktive Accounts** (`cron/wt.php` → `processInactivePlayers`, Schritt 0 des WT): kein Request seit `inactivity_days` (server_config, Default 14, 0 = aus) → `vacation_started_at = NOW()`, `vacation_inactive = 1`, laufende Angriffe zurück, System per `moveToStartSector()` nach Sektor 1. Nie NPCs, nie bereits Pausierte/Löschmodus. Der Urlaub endet automatisch in `GameController::init`, sobald der Spieler den Server betritt; das Portal sperrt dafür nicht (Kachel zeigt nur einen Hinweis), `cancelVacation` erlaubt ihn sofort.

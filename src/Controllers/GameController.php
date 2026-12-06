@@ -267,6 +267,13 @@ class GameController
         $playedWt = (int)($serverDb->fetchValue("SELECT COUNT(*) FROM tick_log WHERE type='wt'") ?? 0);
         $playedKt = (int)($serverDb->fetchValue("SELECT COUNT(*) FROM tick_log WHERE type='kt'") ?? 0);
 
+        // Fortschrittsbelohnungen auswerten + gutschreiben (wie im Original beim Aufruf der Übersicht)
+        $progressGoals = \DieEwigen\Core\ProgressRewards::evaluate($serverDb, \DieEwigen\Core\Database::portal(), (int)$this->player['id']);
+        if (array_filter($progressGoals, fn($g) => !empty($g['credited']))) {
+            $resources = $this->playerModel->resources($this->player['id']);
+            $collectors = $this->playerModel->collectors($this->player['id']);
+        }
+
         $this->render('overview', get_defined_vars());
     }
 

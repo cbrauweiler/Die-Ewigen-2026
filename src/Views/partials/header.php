@@ -35,12 +35,14 @@ $pageTitle ??= 'Die Ewigen';
                             && !str_contains($uri, '/admin/support')
                             && !str_contains($uri, '/admin/combat-simulator')
                             && !str_contains($uri, '/admin/missions')
+                            && !str_contains($uri, '/admin/progress')
                             && !$isSectorAdmin;
                 $navItems[] = ['/admin', 'Server-Admin', $adminActive];
             }
             if ($auth->isSuperAdmin()) {
                 $navItems[] = ['/admin/techtree', 'Technologien', str_contains($uri, '/admin/techtree')];
                 $navItems[] = ['/admin/missions', 'Missionen', str_contains($uri, '/admin/missions')];
+                $navItems[] = ['/admin/progress', 'Fortschritt', str_contains($uri, '/admin/progress')];
                 $navItems[] = ['/admin/combat-simulator', 'Kampfsimulator', str_contains($uri, '/admin/combat-simulator')];
             }
             if ($auth->isAdminLevel()) {

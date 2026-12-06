@@ -197,6 +197,7 @@ class RoundManager
             'erhabener', 'sector_artifacts',
             'npc_profiles',   // NPCs bekommen in jeder Runde eine neue Persönlichkeit
             'player_missions', // laufende Missionen + Abklingzeiten
+            'player_progress', // erreichte Stufen der Fortschrittsbelohnungen
             'chat_messages',   // Sektor-/Allianz-/Serverchat (Allianzen und Sektoren gibt es danach neu)
             'converters',     // Energieverteilung → Standard 100 % Multiplex (Converters::normalize)
             'tick_log',   // Rundenalter (WT-Zähler) beginnt wieder bei 0 – Siegmodus 'ticks', Artefakte, Tronic-Skalierung
@@ -223,7 +224,7 @@ class RoundManager
                     vacation_until = NULL, vacation_started_at = NULL,
                     deletion_at = NULL, deletion_relocated = 0,
                     hyperfunk_banned_until = NULL,
-                    commander_att_xp = 0, commander_def_xp = 0, war_artifacts = 0"
+                    commander_att_xp = 0, commander_def_xp = 0, war_artifacts = 0, collectors_stolen = 0"
         );
 
         // Für die nächste Runde gewählte Spielernamen/Rassen übernehmen

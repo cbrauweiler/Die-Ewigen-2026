@@ -38,6 +38,7 @@ final class DataExport
         'intel_missions'    => ['attacker_id'],
         'trade_offers'      => ['player_id'],
         'player_missions'   => ['player_id'],
+        'player_progress'   => ['player_id'],
         'sector_votes'      => ['voter_player_id'],
         'action_log'        => ['player_id'],
     ];
