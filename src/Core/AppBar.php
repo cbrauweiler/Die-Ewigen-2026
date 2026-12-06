@@ -14,7 +14,7 @@ namespace DieEwigen\Core;
 final class AppBar
 {
     public const SLOTS   = 4;
-    public const DEFAULT = ['overview', 'sectorstatus', 'chat', 'reload'];
+    public const DEFAULT = ['overview', 'military', 'sectorstatus', 'chat'];
     public const ACTIONS = [
         'chat'   => ['icon' => '💬', 'label' => 'Chat'],
         'reload' => ['icon' => '↻',  'label' => 'Neu laden'],
