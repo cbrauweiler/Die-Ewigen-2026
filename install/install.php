@@ -114,7 +114,7 @@ if (strlen($username) < 3 || strlen($email) < 5 || strlen($password) < 8) {
 
 $hash = password_hash($password, PASSWORD_BCRYPT, ['cost' => 12]);
 
-$stmt = $pdo->prepare("INSERT INTO accounts (username, email, password_hash, created_at) VALUES (?,?,?,NOW())");
+$stmt = $pdo->prepare("INSERT INTO accounts (username, email, email_verified_at, password_hash, created_at) VALUES (?,?,NOW(),?,NOW())");
 $stmt->execute([$username, $email, $hash]);
 $accountId = (int) $pdo->lastInsertId();
 

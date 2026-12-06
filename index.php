@@ -107,6 +107,8 @@ use DieEwigen\Controllers\AllianceController;
 use DieEwigen\Controllers\PoliticsController;
 use DieEwigen\Controllers\SystemController;
 use DieEwigen\Controllers\ChatController;
+use DieEwigen\Controllers\LegalController;
+use DieEwigen\Controllers\AdminPortalController;
 
 // -----------------------------------------------------------------------------
 // Routen
@@ -119,6 +121,21 @@ $router->post('/auth/login',    [AuthController::class, 'loginPost']);
 $router->get ('/auth/register', [AuthController::class, 'registerForm']);
 $router->post('/auth/register', [AuthController::class, 'registerPost']);
 $router->any ('/auth/logout',   [AuthController::class, 'logout']);
+$router->get ('/auth/mfa',             [AuthController::class, 'mfaForm']);
+$router->post('/auth/mfa',             [AuthController::class, 'mfaPost']);
+$router->get ('/auth/confirm',         [AuthController::class, 'confirm']);
+$router->get ('/auth/email-confirm',   [AuthController::class, 'emailConfirm']);
+$router->get ('/auth/forgot',          [AuthController::class, 'forgotForm']);
+$router->post('/auth/forgot',          [AuthController::class, 'forgotPost']);
+$router->get ('/auth/reset',           [AuthController::class, 'resetForm']);
+$router->post('/auth/reset',           [AuthController::class, 'resetPost']);
+$router->post('/auth/passkey/options', [AuthController::class, 'passkeyOptions']);
+$router->post('/auth/passkey/login',   [AuthController::class, 'passkeyLogin']);
+
+// Öffentliche Seiten
+$router->get('/impressum',        [LegalController::class, 'impressum']);
+$router->get('/datenschutz',      [LegalController::class, 'datenschutz']);
+$router->get('/mail/unsubscribe', [LegalController::class, 'unsubscribe']);
 
 // Portal
 $router->get('/portal', [PortalController::class, 'dashboard']);
@@ -128,6 +145,16 @@ $router->post('/portal/server/{slug}/deletion-off', [PortalController::class, 'c
 $router->get ('/portal/account',        [AccountController::class, 'show']);
 $router->post('/portal/account',        [AccountController::class, 'update']);
 $router->post('/portal/account/delete', [AccountController::class, 'delete']);
+$router->post('/portal/account/notify',           [AccountController::class, 'notify']);
+$router->post('/portal/account/export',           [AccountController::class, 'export']);
+$router->post('/portal/account/mfa/setup',        [AccountController::class, 'mfaSetup']);
+$router->post('/portal/account/mfa/cancel',       [AccountController::class, 'mfaCancel']);
+$router->post('/portal/account/mfa/enable',       [AccountController::class, 'mfaEnable']);
+$router->post('/portal/account/mfa/disable',      [AccountController::class, 'mfaDisable']);
+$router->post('/portal/account/mfa/recovery',     [AccountController::class, 'mfaRecovery']);
+$router->post('/portal/account/passkey/options',  [AccountController::class, 'passkeyOptions']);
+$router->post('/portal/account/passkey/register', [AccountController::class, 'passkeyRegister']);
+$router->post('/portal/account/passkey/{id}/delete', [AccountController::class, 'passkeyDelete']);
 
 // Admin
 $router->get ('/admin',                        [AdminController::class, 'dashboard']);
@@ -163,6 +190,14 @@ $router->post('/admin/announcements/save',     [AdminController::class, 'announc
 $router->post('/admin/announcements/{id}/delete', [AdminController::class, 'announcementDelete']);
 
 // System & Updates (Super-Admin)
+$router->get ('/admin/mail',          [AdminPortalController::class, 'mail']);
+$router->post('/admin/mail/settings', [AdminPortalController::class, 'mailSettings']);
+$router->post('/admin/mail/test',     [AdminPortalController::class, 'mailTest']);
+$router->post('/admin/mail/send',     [AdminPortalController::class, 'mailSend']);
+$router->post('/admin/mail/retry',    [AdminPortalController::class, 'mailRetry']);
+$router->post('/admin/mail/discard',  [AdminPortalController::class, 'mailDiscard']);
+$router->get ('/admin/legal',         [AdminPortalController::class, 'legal']);
+$router->post('/admin/legal',         [AdminPortalController::class, 'legalSave']);
 $router->get ('/admin/system',             [SystemController::class, 'index']);
 $router->post('/admin/system/settings',    [SystemController::class, 'saveSettings']);
 $router->post('/admin/system/check',       [SystemController::class, 'check']);

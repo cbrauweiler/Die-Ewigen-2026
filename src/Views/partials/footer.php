@@ -6,6 +6,7 @@
     &nbsp;·&nbsp; <a href="<?= htmlspecialchars($repoLink['url']) ?>" target="_blank" rel="noopener"
                      style="color: inherit; text-decoration: underline; text-underline-offset: 2px;"><?= htmlspecialchars($repoLink['label']) ?></a>
     <?php endif; ?>
+    <?php require __DIR__ . '/legal_links.php'; ?>
 </footer>
 
 </body>

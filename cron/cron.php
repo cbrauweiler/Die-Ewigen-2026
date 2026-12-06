@@ -173,3 +173,42 @@ foreach ($scheduledServers as $srv) {
         }
     }
 }
+
+// =============================================================================
+// Portal: Mail-Warteschlange, Aufräumen, Datensparsamkeit
+// =============================================================================
+try {
+    $mailStats = \DieEwigen\Core\Mailer::processQueue();
+    if ($mailStats['sent'] || $mailStats['failed']) {
+        echo "[CRON] Mails: {$mailStats['sent']} gesendet, {$mailStats['failed']} fehlgeschlagen\n";
+    }
+} catch (\Throwable $e) {
+    echo "[CRON] Mail-Warteschlange FEHLER: " . $e->getMessage() . "\n";
+}
+
+// stündlich: abgelaufene Tokens + nie bestätigte Registrierungen (48 h)
+if ((int)date('i') === 7) {
+    try {
+        \DieEwigen\Core\AccountMail::cleanup();
+    } catch (\Throwable $e) {
+        echo "[CRON] Account-Aufräumen FEHLER: " . $e->getMessage() . "\n";
+    }
+}
+
+// täglich 03:17: IP/Browserkennung in Protokollen nach log_retention_days entfernen
+if (date('H:i') === '03:17') {
+    $retDays = (int)\DieEwigen\Core\Settings::get('log_retention_days', '90');
+    if ($retDays > 0) {
+        $cut = date('Y-m-d H:i:s', time() - $retDays * 86400);
+        try {
+            $portalDb->execute("UPDATE account_log SET ip_address = NULL, user_agent = NULL
+                                WHERE created_at < ? AND (ip_address IS NOT NULL OR user_agent IS NOT NULL)", [$cut]);
+        } catch (\Throwable $e) {}
+        foreach ($portalDb->fetchAll("SELECT slug, db_name FROM servers") as $srvL) {
+            try {
+                Database::named($srvL['db_name'])->execute("UPDATE action_log SET ip_address = NULL, user_agent = NULL
+                                WHERE created_at < ? AND (ip_address IS NOT NULL OR user_agent IS NOT NULL)", [$cut]);
+            } catch (\Throwable $e) {}
+        }
+    }
+}

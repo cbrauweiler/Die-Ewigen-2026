@@ -275,7 +275,7 @@ if (!$locked && ($_POST['step'] ?? '') === 'install') {
                     $current['password']['algorithm'] ?? PASSWORD_BCRYPT,
                     ['cost' => $current['password']['cost'] ?? 12]
                 );
-                $pdo->prepare("INSERT INTO accounts (username, email, password_hash, created_at) VALUES (?, ?, ?, NOW())")
+                $pdo->prepare("INSERT INTO accounts (username, email, email_verified_at, password_hash, created_at) VALUES (?, ?, NOW(), ?, NOW())")
                     ->execute([$input['admin_user'], strtolower($input['admin_mail']), $hash]);
                 $accountId = (int) $pdo->lastInsertId();
                 $pdo->prepare("INSERT INTO admin_roles (account_id, role, granted_at) VALUES (?, 'super_admin', NOW())")

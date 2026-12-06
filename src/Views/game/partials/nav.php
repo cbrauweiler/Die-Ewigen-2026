@@ -93,7 +93,9 @@ $navItems += [
             <span class="gnl-icon">⏻</span>
             <span class="gnl-label">Logout</span>
         </a>
-        <div class="gnl-version" title="Spielversion">v<?= htmlspecialchars(\DieEwigen\Core\Updater::currentVersion()) ?></div>
+        <div class="gnl-version" title="Spielversion">v<?= htmlspecialchars(\DieEwigen\Core\Updater::currentVersion()) ?><?php
+            if (\DieEwigen\Core\Legal::hasImpressum()): ?> · <a href="<?= url('/impressum') ?>" target="_blank">Impressum</a><?php endif;
+            if (\DieEwigen\Core\Legal::hasPrivacy()): ?> · <a href="<?= url('/datenschutz') ?>" target="_blank">Datenschutz</a><?php endif; ?></div>
     </nav>
 </aside>
 

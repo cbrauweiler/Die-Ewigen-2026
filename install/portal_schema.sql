@@ -17,6 +17,8 @@ CREATE TABLE IF NOT EXISTS `accounts` (
     `id`             INT UNSIGNED NOT NULL AUTO_INCREMENT,
     `username`       VARCHAR(32)  NOT NULL,
     `email`          VARCHAR(255) NOT NULL,
+    `email_verified_at`   DATETIME DEFAULT NULL,
+    `privacy_accepted_at` DATETIME DEFAULT NULL,
     `password_hash`  VARCHAR(255) NOT NULL,
     `created_at`     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `last_login`     DATETIME     DEFAULT NULL,
@@ -24,6 +26,12 @@ CREATE TABLE IF NOT EXISTS `accounts` (
     `is_npc`         TINYINT(1)   NOT NULL DEFAULT 0,
     `ban_reason`     VARCHAR(255) DEFAULT NULL,
     `appbar_items`   VARCHAR(255) DEFAULT NULL,
+    `totp_secret`    VARCHAR(64)  DEFAULT NULL,
+    `totp_enabled`   TINYINT(1)   NOT NULL DEFAULT 0,
+    `totp_last_step` BIGINT       NOT NULL DEFAULT 0,
+    `totp_recovery`  TEXT         DEFAULT NULL,
+    `notify_newsletter` TINYINT(1) NOT NULL DEFAULT 0,
+    `notify_round`   TINYINT(1)   NOT NULL DEFAULT 0,
     PRIMARY KEY (`id`),
     UNIQUE KEY `uq_username` (`username`),
     UNIQUE KEY `uq_email`    (`email`)
@@ -178,6 +186,71 @@ CREATE TABLE IF NOT EXISTS `account_log` (
     `created_at` DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (`id`),
     KEY `idx_account_time` (`account_id`, `created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- -----------------------------------------------------------------------------
+-- Opt-In/Reset-Tokens, Passkeys, Mail-Warteschlange
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `account_tokens` (
+    `id`         INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `account_id` INT UNSIGNED NOT NULL,
+    `type`       VARCHAR(20)  NOT NULL,
+    `token_hash` CHAR(64)     NOT NULL,
+    `payload`    VARCHAR(255) DEFAULT NULL,
+    `created_at` DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `expires_at` DATETIME     NOT NULL,
+    `used_at`    DATETIME     DEFAULT NULL,
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uq_token` (`token_hash`),
+    KEY `idx_account_type` (`account_id`, `type`),
+    CONSTRAINT `fk_tokens_account` FOREIGN KEY (`account_id`)
+        REFERENCES `accounts` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `passkeys` (
+    `id`            INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `account_id`    INT UNSIGNED NOT NULL,
+    `credential_id` VARCHAR(255) NOT NULL,
+    `public_key`    TEXT         NOT NULL,
+    `sign_count`    INT UNSIGNED NOT NULL DEFAULT 0,
+    `name`          VARCHAR(64)  NOT NULL DEFAULT 'Passkey',
+    `created_at`    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `last_used_at`  DATETIME     DEFAULT NULL,
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uq_credential` (`credential_id`),
+    KEY `idx_account` (`account_id`),
+    CONSTRAINT `fk_passkeys_account` FOREIGN KEY (`account_id`)
+        REFERENCES `accounts` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `mail_batches` (
+    `id`         INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `kind`       VARCHAR(20)  NOT NULL,
+    `subject`    VARCHAR(200) NOT NULL,
+    `body`       MEDIUMTEXT   NOT NULL,
+    `server_id`  INT UNSIGNED DEFAULT NULL,
+    `recipients` INT UNSIGNED NOT NULL DEFAULT 0,
+    `created_by` INT UNSIGNED DEFAULT NULL,
+    `created_at` DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `mail_queue` (
+    `id`         INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `batch_id`   INT UNSIGNED DEFAULT NULL,
+    `account_id` INT UNSIGNED DEFAULT NULL,
+    `to_email`   VARCHAR(255) NOT NULL,
+    `subject`    VARCHAR(200) NOT NULL,
+    `body`       MEDIUMTEXT   NOT NULL,
+    `headers`    TEXT         DEFAULT NULL,
+    `created_at` DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `send_after` DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `sent_at`    DATETIME     DEFAULT NULL,
+    `attempts`   TINYINT UNSIGNED NOT NULL DEFAULT 0,
+    `last_error` VARCHAR(255) DEFAULT NULL,
+    PRIMARY KEY (`id`),
+    KEY `idx_pending` (`sent_at`, `send_after`),
+    KEY `idx_batch` (`batch_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- -----------------------------------------------------------------------------

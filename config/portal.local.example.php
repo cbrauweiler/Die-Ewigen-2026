@@ -24,4 +24,13 @@ return [
     'session' => [
         'secure' => true,                       // bei HTTPS
     ],
+    // Optional: Mailversand (sonst Admin → E-Mail & Newsletter). Hier gesetzte
+    // Werte haben Vorrang und sind im Admin nur noch lesbar.
+    // 'mail' => [
+    //     'smtp_host' => 'smtp.example.com',
+    //     'smtp_port' => 587,
+    //     'smtp_secure' => 'tls',               // tls | ssl | none
+    //     'smtp_user' => 'noreply@example.com',
+    //     'smtp_pass' => 'CHANGE_ME',
+    // ],
 ];
