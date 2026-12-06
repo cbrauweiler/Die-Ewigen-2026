@@ -82,6 +82,9 @@
 
 ---
 
+## Flotten-Abgleich
+- `src/Core/FleetSync::reconcile($db, $pid)` gleicht `fleets.ships_json` an den Bestand `ships` an: Überschuss → Heimatflotte (Slot 0, wird ggf. angelegt), Fehlmenge zuerst aus Heimat, dann Flotten zu Hause, zuletzt unterwegs. Aufruf nach Admin → Spieler → Schiffe speichern (vorher landeten Admin-Schiffe in keiner Flotte). Erneutes Speichern heilt Altfälle.
+
 ## Kampfbericht-System (Aufbau wie Original, Stand: 06.12.2026)
 - **`src/Core/BattleReportRenderer.php`** – Nachbau von de_2.0 `src/View/Kampfbericht.php::v1`, Stil `.kb-*` in `assets/css/theme.css`
   - `render(array $data, bool $compact, ?Database $db, ?int $viewerId = null, bool $foreign = false)` – `$viewerId` = Leser (eigener Name umrandet, Ergebnis-Chip grün/rot, „Dein Ergebnis“); Geheimdienst übergibt das Ziel + `$foreign` („Ergebnis von …“). Ohne Leser kein Ergebnisblock.
@@ -93,6 +96,7 @@
 - **Systemnachrichten** (`messages.body`): `battle_report:{id}` → wird dynamisch gerendert
 
 ## Kriegsartefakte (Original `kartefakt`, Stand: 06.12.2026)
+- Admin → Spieler → Ressourcen: Feld „Kriegsartefakte“.
 - `players.war_artifacts` (Server-DB, Migration `2026-12-13_war_artifacts.sql`, Rundenreset setzt 0).
 - Vergabe in `cron/kt.php` (Schritt 10b): je Spieler ⌊verlorene Einheitenpunkte ÷ Schwelle⌋; Angreifer `war_artifact_points_attacker` (500.000 = Original 5000 EP, EP = Punkte/100), Verteidiger `war_artifact_points_defender` (450.000), beim Ziel zählen verlorene Türme mit. 0 = keine Vergabe.
 - Ertrag in `cron/wt.php::processPlayerWT`: `war_artifacts × war_artifact_energy_per_wt` (Original 100) Energie pro WT, zur Kollektorenergie addiert (ohne Sektorartefakt-Boost/Sabotage-Malus), läuft über die Energieverteilung.
@@ -375,3 +379,5 @@ Backups zur Referenz: `install/Backup-PortalDB_*.sql`, `install/Backup-ServerDB_
 - **Mobil (≤ 768 px)**: `nav.app-bar` im Glaseffekt am unteren Rand (Menü = `toggleNav`, Chat mit Badge, Neu laden, safe-area), Chat als Vollbild über der Leiste. Desktop: `.chat-fab` unten rechts, Chat als rechte Seitenleiste.
 - Migrationen `2026-12-09_chat_global.sql` (portal) + `2026-12-09_chat_messages.sql` (server).
 - **App-Leiste pro Spieler** (`src/Core/AppBar.php`): 4 frei wählbare Plätze (2 links, 2 rechts) um den runden Menü-Knopf (`.app-menu-ring`, immer Mitte). Wählbar: alle Menü-Keys aus `partials/nav.php` (Liste `AppBar::NAV_KEYS` – **bei neuen Menüpunkten ergänzen**) + Aktionen `chat`/`reload`. Default Übersicht, Militär, Sektorstatus, Chat. Gespeichert in `accounts.appbar_items` (Portal, kommagetrennt, NULL = Default; Migration `2026-12-12_account_appbar.sql`). Editor in Optionen („📱 Mobile Navigation“, Pointer-Drag + Antippen, Action `save_appbar`). `chat.js` setzt nur Badges unter `[data-act="toggle-chat"]`.
+- **@Erwähnungen** (chat.js `mentionText`): `@Name` wird hervorgehoben – bekannte Namen aus dem Verlauf (auch mit Leerzeichen, längster Treffer, Groß/klein egal), sonst `@Wort`. Eigener Name (`me.name` aus dem ersten Poll) gold, Zeile `.mentions-me` markiert. Nur Textknoten.
+- **Sektorstatus → Allianzchat**: Knopf „📣 [TAG]“ beim Ziel eingehender Flotten (nur wenn das Ziel in einer Allianz ist). `POST /game/{slug}/chat/sector-alert` (`ChatController::sectorAlert`, CSRF) prüft: Ziel im eigenen Sektor, entdeckte Flotten vorhanden; postet eine Zusammenfassung (Angreifer/Verteidiger, Herkunft, Schiffe, KT) in den Allianzkanal **des Ziels** (`Chat::send(..., $channelId)`), auch wenn der Melder nicht Mitglied ist. Spamschutz wie Chat.

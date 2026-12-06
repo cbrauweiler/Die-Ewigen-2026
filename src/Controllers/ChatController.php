@@ -36,6 +36,7 @@ class ChatController extends GameController
                 'alliance' => $ctx['alliance'] > 0,
                 'sector'   => $ctx['sector'] > 0,
                 'mod'      => $canMod,
+                'name'     => (string)($this->player['player_name'] ?? ''),
                 'ignored'  => Chat::ignoreList($portal, $accountId),
             ];
         }
@@ -49,6 +50,59 @@ class ChatController extends GameController
             Database::server($this->slug), Database::portal(), $this->server, $this->player,
             (int)$this->auth->accountId(), (string)($_POST['channel'] ?? ''), (string)($_POST['message'] ?? '')
         );
+        $this->json($r);
+    }
+
+    /**
+     * Sektorstatus an die Allianz eines angegriffenen Sektorkollegen posten (Sektorstatus-Seite).
+     * Nur für Ziele im eigenen Sektor mit entdeckten eingehenden Flotten; geschrieben wird in
+     * den Allianzchat des Ziels (auch wenn man selbst nicht Mitglied ist).
+     */
+    public function sectorAlert(array $params): void
+    {
+        if (!$this->start($params, true)) return;
+        $db       = Database::server($this->slug);
+        $targetId = (int)($_POST['target_id'] ?? 0);
+        $target   = $db->fetchOne(
+            "SELECT p.id, p.player_name, p.sector_id, sec.number AS sn, sys.system_number AS sy,
+                    am.alliance_id, a.tag
+             FROM players p
+             JOIN systems sys ON sys.player_id = p.id JOIN sectors sec ON sec.id = sys.sector_id
+             LEFT JOIN alliance_members am ON am.player_id = p.id LEFT JOIN alliances a ON a.id = am.alliance_id
+             WHERE p.id = ?", [$targetId]);
+        if (!$target || (int)$target['sector_id'] !== (int)$this->player['sector_id']) {
+            $this->json(['ok' => false, 'error' => 'Ziel nicht in deinem Sektor.'], 403);
+        }
+        if (empty($target['alliance_id'])) $this->json(['ok' => false, 'error' => 'Das Ziel ist in keiner Allianz.']);
+
+        $fleets = $db->fetchAll(
+            "SELECT f.mission, f.arrives_in_ticks, f.ships_json, p.player_name, sec.number AS sn, sys.system_number AS sy, a.tag
+             FROM fleets f
+             JOIN players p ON p.id = f.player_id
+             JOIN systems sys ON sys.player_id = p.id JOIN sectors sec ON sec.id = sys.sector_id
+             LEFT JOIN alliance_members am ON am.player_id = p.id LEFT JOIN alliances a ON a.id = am.alliance_id
+             WHERE f.target_player_id = ? AND f.status IN ('outbound','defending') AND f.detected = 1
+             ORDER BY f.arrives_in_ticks ASC", [$targetId]);
+        if (!$fleets) $this->json(['ok' => false, 'error' => 'Keine eingehenden Flotten mehr.']);
+
+        $parts = [];
+        $atk = 0;
+        foreach ($fleets as $f) {
+            $isAtk = ($f['mission'] ?? '') === 'attack';
+            $atk  += $isAtk ? 1 : 0;
+            $ships = array_sum(array_map('intval', json_decode($f['ships_json'] ?? '{}', true) ?: []));
+            $parts[] = ($isAtk ? '⚔ ' : '🛡 ') . $f['player_name'] . ($f['tag'] ? ' [' . $f['tag'] . ']' : '')
+                     . ' ' . $f['sn'] . ':' . $f['sy'] . ' · ' . number_format($ships, 0, ',', '.') . ' Schiffe · '
+                     . ((int)$f['arrives_in_ticks'] > 0 ? (int)$f['arrives_in_ticks'] . ' KT' : 'vor Ort');
+        }
+        $head = '🚨 Sektorstatus ' . $target['player_name'] . ' (' . $target['sn'] . ':' . $target['sy'] . '): '
+              . $atk . ' Angreifer, ' . (count($fleets) - $atk) . ' Verteidiger – ';
+        $text = $head . implode(' | ', $parts);
+        if (mb_strlen($text) > Chat::MAX_LENGTH) $text = mb_substr($text, 0, Chat::MAX_LENGTH - 1) . '…';
+
+        $r = Chat::send($db, Database::portal(), $this->server, $this->player, (int)$this->auth->accountId(),
+                        'alliance', $text, (int)$target['alliance_id']);
+        if ($r['ok']) $r['tag'] = $target['tag'];
         $this->json($r);
     }
 

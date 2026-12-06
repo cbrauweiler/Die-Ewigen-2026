@@ -195,7 +195,7 @@ final class Chat
 
     /** @return array{ok:bool, error?:string} */
     public static function send(Database $db, Database $portal, array $server, array $player, int $accountId,
-                                string $channel, string $text): array
+                                string $channel, string $text, ?int $channelId = null): array
     {
         self::ensureTables($db, $portal);
         $text = trim(preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/u', '', $text) ?? '');
@@ -227,6 +227,8 @@ final class Chat
         } else {
             $ctx = self::context($db, $pid);
             $cid = match ($channel) { 'sector' => $ctx['sector'], 'alliance' => $ctx['alliance'], default => 0 };
+            // Sektorstatus-Meldung an die Allianz des Ziels (Aufrufer hat den Kanal geprüft)
+            if ($channelId !== null && $channel === 'alliance') $cid = $channelId;
             if ($channel === 'alliance' && !$cid) return ['ok' => false, 'error' => 'Du bist in keiner Allianz.'];
             if ($channel === 'sector' && !$cid)   return ['ok' => false, 'error' => 'Du hast noch keinen Sektor.'];
             $db->insert('chat_messages', [

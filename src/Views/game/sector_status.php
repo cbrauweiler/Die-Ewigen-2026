@@ -9,6 +9,9 @@ $missionLabel = fn($m, $d) => match($m) {
     default    => [ucfirst($m??'–'),     'var(--text-dim)', 'neutral'],
 };
 
+// Sektorstatus-Meldung in den Allianzchat des Ziels (ChatController::sectorAlert)
+$ssChatOn = (int)($serverCfg['chat_enabled'] ?? 1) === 1;
+
 // Schiffe aus JSON summieren
 $shipSum = fn($json) => array_sum(json_decode($json ?? '{}', true) ?: []);
 
@@ -97,7 +100,11 @@ function ssAllyCell(string $tag, ?int $allianceId, ?string $race, ?int $myAlliId
         ?>
         <tr style="background:<?= $mType==='danger' ? 'rgba(200,50,40,0.06)' : ($mType==='safe' ? 'rgba(50,200,80,0.04)' : '') ?>;">
             <td>
-                <?php if ($first): ?><span class="coord-badge"><?= $targetCoord ?></span><?php endif; ?>
+                <?php if ($first): ?><span class="coord-badge"><?= $targetCoord ?></span>
+                <?php if (!empty($f['target_alliance_tag']) && $ssChatOn): ?>
+                <button type="button" class="action-btn ss-alert-btn" data-target="<?= (int)$f['target_player_id'] ?>"
+                        title="Sektorstatus von <?= htmlspecialchars($f['target_name'] ?? '') ?> in den Allianzchat von [<?= htmlspecialchars($f['target_alliance_tag']) ?>] posten">📣 [<?= htmlspecialchars($f['target_alliance_tag']) ?>]</button>
+                <?php endif; endif; ?>
             </td>
             <td><span class="coord-badge"><?= $originCoord ?></span> <a href="<?= url('/game/'.$slug.'/hyperfunk/compose?target='.$originCoord) ?>" class="hf-name-link" title="Hyperfunk an <?= $originCoord ?>"><?= htmlspecialchars($f['origin_name'] ?? '?') ?></a></td>
             <td><?= ssAllyCell($f['alliance_tag'] ?? '', isset($f['alliance_id']) ? (int)$f['alliance_id'] : null, $knownRace, $myAllianceId_ss, $diplomacyMap_ss, $raceAbbr_ss) ?></td>
@@ -253,4 +260,24 @@ function ssAllyCell(string $tag, ?int $allianceId, ?string $race, ?int $myAlliId
 </div>
 <?php endif; ?>
 
+<?php if ($ssChatOn): ?>
+<script>
+document.addEventListener('click', function (e) {
+    const b = e.target.closest('.ss-alert-btn');
+    if (!b || b.disabled) return;
+    b.disabled = true;
+    const label = b.textContent;
+    const body = new URLSearchParams({ target_id: b.dataset.target, _csrf: <?= json_encode(\DieEwigen\Core\Csrf::token()) ?> });
+    fetch(<?= json_encode(url('/game/' . $slug . '/chat/sector-alert')) ?>, { method: 'POST', body, credentials: 'same-origin' })
+        .then(r => r.json())
+        .then(r => {
+            b.textContent = r.ok ? '✓ gepostet' : '✕';
+            b.title = r.ok ? 'Im Allianzchat gepostet' : (r.error || 'Fehler');
+            if (!r.ok) alert(r.error || 'Senden fehlgeschlagen.');
+            setTimeout(() => { b.textContent = label; b.disabled = false; }, r.ok ? 4000 : 1500);
+        })
+        .catch(() => { b.textContent = label; b.disabled = false; alert('Senden fehlgeschlagen.'); });
+});
+</script>
+<?php endif; ?>
 <?php require ROOT . '/src/Views/game/partials/layout_end.php'; ?>

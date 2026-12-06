@@ -451,6 +451,9 @@ a.hf-name-link:hover, a.hf-name-link:focus-visible { color: var(--accent); borde
 .chat-name::after { content: ':'; margin-right: 0.3rem; font-weight: 400; color: var(--text-muted); }
 .chat-name:hover { color: var(--accent); }
 .chat-text { color: var(--text-dim); white-space: pre-wrap; }
+.chat-mention { color: var(--accent); font-weight: 700; }
+.chat-mention.is-me { color: #1a1205; background: var(--gold, #f0b429); border-radius: 3px; padding: 0 0.2rem; }
+.chat-line.mentions-me { background: rgba(240, 180, 41, 0.10); box-shadow: inset 2px 0 0 var(--gold, #f0b429); }
 
 .chat-hint { margin: 0 0.75rem 0.35rem; padding: 0.35rem 0.6rem; font-size: 0.74rem; border-radius: 6px; color: #fca5a5; background: rgba(239, 68, 68, 0.12); border: 1px solid rgba(239, 68, 68, 0.3); }
 .chat-hint[hidden] { display: none; }
@@ -628,3 +631,9 @@ body.chat-open .chat-fab { display: none; }
     .kb-units tbody tr[class*="kb-r-"] td:first-child { background: linear-gradient(rgba(var(--c),.17), rgba(var(--c),.17)), var(--bg-mid); }
     .kb-units tr.kb-sep td:first-child { background: var(--bg-mid); }
 }
+
+/* Sektorstatus: Meldung an die Allianz des Ziels */
+button.action-btn.ss-alert-btn { width: auto; height: auto; padding: .15rem .45rem; margin-left: .35rem; white-space: nowrap;
+    border: 1px solid rgba(var(--accent-rgb), .45); background: rgba(var(--accent-rgb), .12); color: var(--text-primary); font-size: .7rem; }
+button.action-btn.ss-alert-btn:hover { background: rgba(var(--accent-rgb), .25); }
+button.action-btn.ss-alert-btn:disabled { opacity: .7; cursor: default; }

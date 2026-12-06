@@ -308,6 +308,13 @@ class AdminController
                      ON DUPLICATE KEY UPDATE quantity=VALUES(quantity)",
                     [$pid, max(0, (int)($_POST['collectors'] ?? 0))]
                 );
+                if (isset($_POST['war_artifacts'])) {
+                    try {
+                        $db->execute("UPDATE players SET war_artifacts = ? WHERE id = ?", [max(0, (int)$_POST['war_artifacts']), $pid]);
+                    } catch (\Throwable $e) {
+                        $_SESSION['admin_error'] = 'Kriegsartefakte nicht gespeichert – Migration 2026-12-13_war_artifacts fehlt.';
+                    }
+                }
                 break;
 
             case 'ships':
@@ -328,6 +335,9 @@ class AdminController
                         $db->execute("DELETE FROM {$table} WHERE player_id=? AND {$col}=?", [$pid, $type]);
                     }
                 }
+                // Schiffe auch den Flotten zuordnen (Differenz → Heimatflotte), sonst
+                // zählen sie nur im Bestand und tauchen im Militär nicht auf
+                if ($section === 'ships') \DieEwigen\Core\FleetSync::reconcile($db, $pid);
                 break;
 
             case 'buildings':

@@ -216,6 +216,7 @@ $router->get ('/game/{slug}/missions',       [MissionController::class, 'index']
 $router->post('/game/{slug}/missions/start', [MissionController::class, 'start']);
 $router->get ('/game/{slug}/chat/poll',      [ChatController::class, 'poll']);
 $router->post('/game/{slug}/chat/send',      [ChatController::class, 'send']);
+$router->post('/game/{slug}/chat/sector-alert', [ChatController::class, 'sectorAlert']);
 $router->post('/game/{slug}/chat/delete',    [ChatController::class, 'delete']);
 $router->post('/game/{slug}/chat/ignore',    [ChatController::class, 'ignore']);
 

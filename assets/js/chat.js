@@ -106,6 +106,38 @@
         if (text !== undefined) n.textContent = text;
         return n;
     }
+    // @Erwähnungen hervorheben: bekannte Namen (auch mit Leerzeichen, längster Treffer),
+    // sonst @Wort. Der eigene Name wird stärker markiert. Nur Textknoten, kein HTML.
+    const knownNames = new Set();
+    function mentionText(text) {
+        const span = el('span', 'chat-text');
+        let buf = '', i = 0, mentionsMe = false;
+        const flush = () => { if (buf) { span.appendChild(document.createTextNode(buf)); buf = ''; } };
+        const myName = (me.name || '').toLowerCase();
+        while (i < text.length) {
+            if (text[i] === '@' && (i === 0 || /[\s([]/.test(text[i - 1]))) {
+                const rest = text.slice(i + 1), low = rest.toLowerCase();
+                let hit = '';
+                [me.name, ...knownNames].forEach((n) => {
+                    if (!n || n.length <= hit.length || !low.startsWith(n.toLowerCase())) return;
+                    const after = rest.charAt(n.length);
+                    if (after === '' || /[\s.,:;!?)\]]/.test(after)) hit = rest.slice(0, n.length);
+                });
+                if (!hit) { const w = rest.match(/^[^\s.,:;!?()[\]@]+/); if (w) hit = w[0]; }
+                if (hit) {
+                    flush();
+                    const isMe = myName !== '' && hit.toLowerCase() === myName;
+                    mentionsMe = mentionsMe || isMe;
+                    span.appendChild(el('span', 'chat-mention' + (isMe ? ' is-me' : ''), '@' + hit));
+                    i += 1 + hit.length;
+                    continue;
+                }
+            }
+            buf += text[i++];
+        }
+        flush();
+        return { node: span, mentionsMe };
+    }
     function addLine(m) {
         if (m.day !== lastDay) {
             lastDay = m.day;
@@ -120,7 +152,10 @@
         name.type = 'button';
         name.dataset.k = m.k; name.dataset.id = m.id; name.dataset.name = m.name; name.dataset.me = m.me ? '1' : '';
         line.appendChild(name);
-        line.appendChild(el('span', 'chat-text', m.text));
+        knownNames.add(m.name);
+        const text = mentionText(m.text);
+        if (text.mentionsMe && !m.me) line.classList.add('mentions-me');
+        line.appendChild(text.node);
         line.title = LABEL[m.ch] + (m.tag ? ' · ' + m.tag : '') + ' · ' + m.day + ' ' + m.time;
         log.appendChild(line);
     }

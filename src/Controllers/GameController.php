@@ -665,7 +665,7 @@ class GameController
                     p.player_name AS origin_name, p.race AS origin_race,
                     sec_o.number AS origin_sector, sys_o.system_number AS origin_system,
                     am.alliance_id, a.tag AS alliance_tag,
-                    tp.player_name AS target_name,
+                    tp.player_name AS target_name, ta.tag AS target_alliance_tag,
                     sec_t.number AS target_sector, sys_t.system_number AS target_system
              FROM fleets f
              JOIN players p ON p.id = f.player_id
@@ -676,6 +676,8 @@ class GameController
              JOIN sectors sec_t ON sec_t.id = sys_t.sector_id
              LEFT JOIN alliance_members am ON am.player_id = p.id
              LEFT JOIN alliances a ON a.id = am.alliance_id
+             LEFT JOIN alliance_members tam ON tam.player_id = tp.id
+             LEFT JOIN alliances ta ON ta.id = tam.alliance_id
              WHERE tp.sector_id = ? AND f.status IN ('outbound','defending')
                AND f.detected = 1
              ORDER BY f.arrives_in_ticks ASC",

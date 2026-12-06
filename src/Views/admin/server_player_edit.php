@@ -107,6 +107,12 @@ $inp = 'style="width:100%; padding:0.4rem 0.6rem; background:var(--bg-mid); bord
                     <input type="number" name="collectors" min="0" step="1" <?= $inp ?>
                            value="<?= $collectors ?>">
                 </div>
+                <div class="form-group">
+                    <label>Kriegsartefakte</label>
+                    <input type="number" name="war_artifacts" min="0" step="1" <?= $inp ?>
+                           value="<?= (int)($player['war_artifacts'] ?? 0) ?>">
+                    <span class="form-hint">Liefern dauerhaft Energie wie Kollektoren.</span>
+                </div>
             </div>
             <div style="margin-top:1rem;">
                 <button type="submit" class="btn btn-primary">Speichern</button>
