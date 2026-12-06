@@ -100,11 +100,11 @@ class AdminTechtreeController
         }
 
         // Rassen-Namen, Kosten und Bauzeiten
-        // Tronic ist rassenunabhängig und wird in base_cost gespeichert (siehe unten).
+        // Tronic: pro Rasse in race_costs (überschreibt), Standard für alle in base_cost (siehe unten).
         $raceNames = [];
         $raceCosts = [];
         $raceTicks = [];
-        $costRes   = ['multiplex','dyharra','iradium','eternium'];
+        $costRes   = ['multiplex','dyharra','iradium','eternium','tronic'];
         foreach (['eternal','ishtar','ktharr','ztahara'] as $race) {
             $raceNames[$race] = trim($_POST['race_name_'.$race] ?? $generalName);
 

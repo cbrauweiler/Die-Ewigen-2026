@@ -127,11 +127,11 @@ if ($currentCategory === 'sector_artifacts') {
 
     <!-- Allgemeine Tronic-Kosten (rassenunabhängig) -->
     <div class="card" style="margin-bottom:1.25rem;">
-        <div class="card-title">Tronic-Kosten (alle Rassen)</div>
+        <div class="card-title">Tronic-Standard (alle Rassen)</div>
         <p style="font-size:0.78rem; color:var(--text-muted); margin-bottom:0.75rem;">
-            Tronic gilt für alle Rassen gleich. Hier eingetragen wird der Wert
-            in <code>base_cost.tronic</code> gespeichert und automatisch zu den rassenspezifischen
-            Kosten hinzugefügt. Leer (0) = keine Tronic-Kosten.
+            Gilt für alle Rassen, die unten keinen eigenen Tronic-Wert haben
+            (gespeichert in <code>base_cost.tronic</code>). Leer (0) = keine Tronic-Kosten.
+            Schiffe haben im Original rassenspezifische Tronic-Kosten – dafür die Spalte „Tronic“ bei den Rassen nutzen.
         </p>
         <div style="display:grid; grid-template-columns:200px 1fr; gap:0.5rem; align-items:center;">
             <label for="cost_tronic" style="font-size:0.82rem;">Tronic</label>
@@ -146,7 +146,8 @@ if ($currentCategory === 'sector_artifacts') {
         <div class="card-title">Rassen-spezifische Daten</div>
         <p style="font-size:0.78rem; color:var(--text-muted); margin-bottom:1rem;">
             Kosten und Bauzeit leer (0) lassen = Basiskosten und Standard-Bauzeit wird verwendet.
-            Tronic separat oben (gilt für alle Rassen). Punkte werden automatisch aus den Baukosten berechnet:
+            Tronic pro Rasse überschreibt den Tronic-Standard oben (0 = Standard).
+            Tronic fließt nicht in die Punkte ein. Punkte werden automatisch aus den Baukosten berechnet:
             <code>(M·1 + D·2 + I·3 + E·4) / 10</code>.
         </p>
         <?php foreach ($races as $raceKey => $raceLabel):
@@ -160,14 +161,14 @@ if ($currentCategory === 'sector_artifacts') {
         ?>
         <div style="background:var(--bg-mid); border:1px solid var(--border); border-radius:var(--radius); padding:0.875rem; margin-bottom:0.75rem;">
             <div style="font-weight:600; color:var(--accent); font-size:0.82rem; margin-bottom:0.6rem;"><?= $raceLabel ?></div>
-            <div style="display:grid; grid-template-columns:1.5fr repeat(4,1fr) 90px 90px; gap:0.4rem; align-items:end;">
+            <div style="display:grid; grid-template-columns:1.5fr repeat(5,1fr) 90px 90px; gap:0.4rem; align-items:end;">
                 <div class="form-group" style="margin:0;">
                     <label>Name</label>
                     <input type="text" name="race_name_<?= $raceKey ?>"
                            value="<?= htmlspecialchars($raceNames[$raceKey] ?? '') ?>"
                            placeholder="<?= htmlspecialchars($item['general_name'] ?? '') ?>">
                 </div>
-                <?php foreach (['multiplex','dyharra','iradium','eternium'] as $res): ?>
+                <?php foreach (['multiplex','dyharra','iradium','eternium','tronic'] as $res): ?>
                 <div class="form-group" style="margin:0;">
                     <label><?= ucfirst($res) ?></label>
                     <input type="number" name="race_cost_<?= $raceKey ?>_<?= $res ?>"
