@@ -185,6 +185,8 @@ class AdminTechtreeController
             foreach (['eternal','ishtar','ktharr','ztahara'] as $race) {
                 foreach ($numFields as $f) $raceStats[$race][$f] = $num($_POST['race_stat_'.$race.'_'.$f] ?? 0);
                 foreach ($intFields as $f) $raceStats[$race][$f] = max(0, (int)($_POST['race_stat_'.$race.'_'.$f] ?? 0));
+                // Tarnvorrichtung (wie Z-Zerstörer im Original): bei Angriffen im Sektorstatus unsichtbar
+                if ($category === 'ships') $raceStats[$race]['cloak'] = !empty($_POST['race_stat_'.$race.'_cloak']) ? 1 : 0;
             }
             $stats = $raceStats['eternal'];
         }

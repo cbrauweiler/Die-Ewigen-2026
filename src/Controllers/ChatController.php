@@ -76,7 +76,7 @@ class ChatController extends GameController
         if (empty($target['alliance_id'])) $this->json(['ok' => false, 'error' => 'Das Ziel ist in keiner Allianz.']);
 
         $fleets = $db->fetchAll(
-            "SELECT f.mission, f.arrives_in_ticks, f.ships_json, p.player_name, sec.number AS sn, sys.system_number AS sy, a.tag
+            "SELECT f.mission, f.arrives_in_ticks, f.ships_json, p.player_name, p.race, sec.number AS sn, sys.system_number AS sy, a.tag
              FROM fleets f
              JOIN players p ON p.id = f.player_id
              JOIN systems sys ON sys.player_id = p.id JOIN sectors sec ON sec.id = sys.sector_id
@@ -90,7 +90,7 @@ class ChatController extends GameController
         foreach ($fleets as $f) {
             $isAtk = ($f['mission'] ?? '') === 'attack';
             $atk  += $isAtk ? 1 : 0;
-            $ships = array_sum(array_map('intval', json_decode($f['ships_json'] ?? '{}', true) ?: []));
+            $ships = array_sum(\DieEwigen\Models\Techtree::visibleShips((string)$f['race'], $f['ships_json'], $isAtk));
             $parts[] = ($isAtk ? '⚔ ' : '🛡 ') . $f['player_name'] . ($f['tag'] ? ' [' . $f['tag'] . ']' : '')
                      . ' ' . $f['sn'] . ':' . $f['sy'] . ' · ' . number_format($ships, 0, ',', '.') . ' Schiffe · '
                      . ((int)$f['arrives_in_ticks'] > 0 ? (int)$f['arrives_in_ticks'] . ' KT' : 'vor Ort');

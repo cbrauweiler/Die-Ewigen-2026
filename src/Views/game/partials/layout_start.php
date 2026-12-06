@@ -34,7 +34,8 @@ $attackFleets = array_filter($incomingFleets ?? [], fn($f) => $f['mission']==='a
 $defendFleets = array_filter($incomingFleets ?? [], fn($f) => $f['mission']==='defend');
 // Summe aller Schiffe statt Flottenanzahl
 $attackShipSum = 0;
-foreach ($attackFleets as $af) { $attackShipSum += array_sum(json_decode($af['ships_json'] ?? '{}', true) ?? []); }
+// getarnte Schiffe der Angreifer (Tarnvorrichtung) bleiben unsichtbar
+foreach ($attackFleets as $af) { $attackShipSum += array_sum(\DieEwigen\Models\Techtree::visibleShips((string)($af['owner_race'] ?? ''), $af['ships_json'])); }
 $defendShipSum = 0;
 foreach ($defendFleets as $df) { $defendShipSum += array_sum(json_decode($df['ships_json'] ?? '{}', true) ?? []); }
 $hasAttack    = !empty($attackFleets);

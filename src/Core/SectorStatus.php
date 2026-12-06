@@ -18,6 +18,9 @@ use DieEwigen\Models\Techtree;
  *     Herkunftssystem, Auftrag (Angriff, Verteidigung, Rückflug, Mission) und Zeit;
  *     Spalten Ziel | Herkunft wie im Original, dazu die eigenen Sektorflotten.
  *
+ * Getarnte Schiffe (Techtree race_stats.cloak, Original: Z-Zerstörer) angreifender Flotten
+ * sind unsichtbar – in Schiffszahl, Flottenpunkten und Verlauf (Techtree::visibleShips).
+ *
  * Abweichung vom Original: Herkunft/Ziel zeigen zusätzlich den Spielernamen.
  */
 final class SectorStatus
@@ -89,7 +92,11 @@ final class SectorStatus
 
         foreach ($rows as &$r) {
             [$r['kind'], $r['time'], $r['stays']] = self::order($r);
-            $r['ships'] = self::shipsOf($r['ships_json']);
+            // Wie im Original: getarnte Schiffe (Tarnvorrichtung, z.B. Z-Zerstörer) eines
+            // Angreifers zählen weder bei den Schiffen noch bei den Flottenpunkten
+            $r['ships'] = array_filter(
+                Techtree::visibleShips((string)$r['origin_race'], self::shipsOf($r['ships_json']), $r['kind'] === 'attack'),
+                fn($q) => $q > 0);
             $r['ship_count'] = array_sum($r['ships']);
             $r['fp'] = $this->fleetPoints((string)$r['origin_race'], $r['ships']);
             // Ankunft (ETA) für den Verlauf: vor Ort = 0, bleibt Restzeit
@@ -198,7 +205,11 @@ final class SectorStatus
         );
         foreach ($rows as &$r) {
             [$r['kind'], $r['time'], $r['stays']] = self::order($r);
-            $r['ships'] = self::shipsOf($r['ships_json']);
+            // Wie im Original: getarnte Schiffe (Tarnvorrichtung, z.B. Z-Zerstörer) eines
+            // Angreifers zählen weder bei den Schiffen noch bei den Flottenpunkten
+            $r['ships'] = array_filter(
+                Techtree::visibleShips((string)$r['origin_race'], self::shipsOf($r['ships_json']), $r['kind'] === 'attack'),
+                fn($q) => $q > 0);
             $r['ship_count'] = array_sum($r['ships']);
             $r['fp'] = $this->fleetPoints((string)$r['origin_race'], $r['ships']);
         }

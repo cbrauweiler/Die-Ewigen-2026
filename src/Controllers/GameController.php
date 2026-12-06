@@ -921,7 +921,7 @@ class GameController
         $lastWt = $db->fetchOne("SELECT executed_at FROM tick_log WHERE type='wt' ORDER BY id DESC LIMIT 1");
         $lastKt = $db->fetchOne("SELECT executed_at FROM tick_log WHERE type='kt' ORDER BY id DESC LIMIT 1");
         $incomingFleets = $db->fetchAll(
-            "SELECT f.*, f.mission, p.player_name AS attacker_system
+            "SELECT f.*, f.mission, p.player_name AS attacker_system, p.race AS owner_race
              FROM fleets f
              JOIN players p ON p.id = f.player_id
              WHERE f.target_player_id = ?

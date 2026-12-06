@@ -363,6 +363,11 @@ Backups zur Referenz: `install/Backup-PortalDB_*.sql`, `install/Backup-ServerDB_
 - **Kollektor-Belohnungen ohne Obergrenze**: `collector_max` ist nur die Baugrenze (ResourceController). Missionen (und Fortschrittsbelohnungen) geben Kollektoren auch darüber hinaus.
 - Militär → Flotteninfo zeigt „Fracht“ je Flotte (`Missions::cargoPerShip` + `cargoOf`, live im JS über `SHIP_DEFS[].cargo`).
 
+## Tarnvorrichtung (Original: Z-Zerstörer, Stand: 06.12.2026)
+- Techtree-Editor → Kampfwerte → je Rasse Checkbox „Tarnvorrichtung“ (nur Schiffe) = `race_stats.<rasse>.cloak`. Standard: nur Zerstörer der Ztahara (Seed + Migration `2026-12-16_ship_cloak.sql`).
+- Wirkung wie im Original: getarnte Schiffe einer **angreifenden** Flotte sieht das Ziel nicht – Sektorstatus (Schiffe, FP, Verlauf je Kampftick, auch in „Sektorflotten“), Entdeckungsmeldung, 📣-Allianzmeldung, Kopfzeile „Feindliche Flotten“, Geheimdienst-Systemstatus. Bei Verteidigung und im Kampf zählen sie normal.
+- EINZIGE Stelle: `Techtree::visibleShips($race, $ships, $isAttack)` (pro Request gecacht) bzw. `cloakedShips()`. Neue Anzeigen feindlicher Angriffsflotten bitte darüber.
+
 ## Fortschrittsbelohnungen (Original: Errungenschaften, Stand: 06.12.2026)
 - **`src/Core/ProgressRewards.php`** ist die EINZIGE Stelle für die Regeln. Katalog in der Portal-DB `progress_goals` (Admin → Fortschritt, `AdminProgressController`, Super-Admin, CSRF, für alle Server). Leer → `ensureCatalog()` legt die Beispielziele aus `defaults()` an (Kollektoren, erbeutete Kollektoren, Agenten, Sonden, Missionen, Kriegsartefakte, Tronic; „Beispielziele ergänzen“ legt fehlende Kennzahlen nach).
 - Ziel = Kennzahl (`METRICS`, Werte in `value()`: collectors, collectors_stolen, agents, probes, missions, war_artifacts, tronic, points) + Stufen-JSON `[{target, unlock_wt, type, key, amount}]` (Belohnungstypen wie Missionen). Neue Kennzahl: in `METRICS` und `value()` ergänzen.

@@ -101,7 +101,8 @@ final class FleetDispatcher
             elseif (isset($targetBld['weltraumscanner'])) $detected = mt_rand(1, 100) <= 33 ? 1 : 0;
 
             if ($detected) {
-                $shipCount = array_sum(array_map('intval', $fShips));
+                // getarnte Schiffe (Tarnvorrichtung, Original: Z-Zerstörer) werden nicht gemeldet
+                $shipCount = array_sum(\DieEwigen\Models\Techtree::visibleShips((string)$player['race'], $fShips));
                 $origin    = $this->originLabel($pid, true);
                 $db->insert('messages', [
                     'player_id' => $target['id'],

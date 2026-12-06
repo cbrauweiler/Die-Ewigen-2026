@@ -247,6 +247,13 @@ if ($currentCategory === 'sector_artifacts') {
                 <?= $statField($raceKey, 'capacity_needed', 'benötigt', 'Wie viele Hangar-Plätze dieses Schiff selbst beansprucht', '1') ?>
                 <?= $sectionHead('Fracht') ?>
                 <?= $statField($raceKey, 'cargo', 'Frachtraum', 'Frachtkapazität je Schiff für Flottenmissionen (Original: Frachtschiff 500, Ishtar 550)', '1') ?>
+                <?php if ($currentCategory === 'ships'): $cloakOn = !empty(($raceStats[$raceKey] ?? [])['cloak']); ?>
+                <?= $sectionHead('Tarnung') ?>
+                <label style="display:flex; align-items:center; gap:0.4rem; font-size:0.75rem; margin-bottom:0.4rem; cursor:pointer;"
+                       title="Getarnte Schiffe eines Angreifers sind im Sektorstatus, in der Entdeckungsmeldung und in der Allianzmeldung unsichtbar – sie zählen weder bei den Schiffen noch bei den Flottenpunkten (Original: Z-Zerstörer).">
+                    <input type="checkbox" name="race_stat_<?= $raceKey ?>_cloak" value="1" <?= $cloakOn ? 'checked' : '' ?>> Tarnvorrichtung
+                </label>
+                <?php endif; ?>
                 <?= $sectionHead('Wirkungsgrad') ?>
                 <?= $statField($raceKey, 'support_carries', 'Jagdboot-Support', 'Jagdboote über der Freigrenze, die dieses Großkampfschiff voll kampffähig hält (Original: Kreuzer 10 / Schlachtschiff 22 / Träger 34 bei den Ewigen)') ?>
                 <?= $statField($raceKey, 'support_needs', 'Jäger-Bedarf', 'Jäger, die dieses Schiff für vollen Wirkungsgrad braucht (Original: Kreuzer 8 / Schlachtschiff 18 bei den Ewigen)') ?>

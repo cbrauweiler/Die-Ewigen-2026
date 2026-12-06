@@ -108,6 +108,49 @@ class Techtree
 
     // ─── Zugriff ─────────────────────────────────────────────────────────────
 
+    /**
+     * Schiffe mit Tarnvorrichtung für diese Rasse (race_stats[rasse].cloak, Techtree-Editor).
+     * Original: Z-Zerstörer. Getarnte Schiffe eines Angreifers sieht das Ziel nicht
+     * (Sektorstatus, Entdeckungs- und Allianzmeldung) – im Kampf zählen sie normal.
+     */
+    public function cloakedShips(): array
+    {
+        $out = [];
+        foreach ($this->items['ships'] ?? [] as $key => $it) {
+            if (!empty($it['race_stats'][$this->race]['cloak'])) $out[] = $key;
+        }
+        return $out;
+    }
+
+    /** Sichtbarer Teil einer angreifenden Flotte [shipKey → Anzahl] (ohne getarnte Schiffe). */
+    public function visibleAttackShips(array $ships): array
+    {
+        foreach ($this->cloakedShips() as $k) unset($ships[$k]);
+        return $ships;
+    }
+
+    /** @var array<string, string[]> getarnte Schiffe je Rasse (pro Request gecacht) */
+    private static array $cloakCache = [];
+
+    /**
+     * Sichtbare Schiffe einer Flotte aus Sicht des Ziels: bei Angriffen ohne getarnte
+     * Schiffe der Rasse des Besitzers, bei Verteidigung alles (wie im Original).
+     * $ships als Array oder ships_json.
+     */
+    public static function visibleShips(string $race, array|string|null $ships, bool $isAttack = true): array
+    {
+        $ships = is_array($ships) ? $ships : (json_decode((string)($ships ?? '{}'), true) ?: []);
+        $ships = array_map('intval', $ships);
+        if (!$isAttack || $race === '') return $ships;
+        try {
+            self::$cloakCache[$race] ??= (new self($race))->cloakedShips();
+        } catch (\Throwable) {
+            self::$cloakCache[$race] = [];
+        }
+        foreach (self::$cloakCache[$race] as $k) unset($ships[$k]);
+        return $ships;
+    }
+
     public function get(string $category, string $key): ?array
     {
         return $this->items[$category][$key] ?? null;

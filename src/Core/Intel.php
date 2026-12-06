@@ -355,11 +355,12 @@ final class Intel
             case 'systemstatus':
                 $eta = [1 => 0, 2 => 0];
                 foreach ($db->fetchAll(
-                    "SELECT ships_json, arrives_in_ticks FROM fleets
-                     WHERE target_player_id = ? AND mission = 'attack' AND status = 'outbound' AND detected = 1
-                       AND arrives_in_ticks IN (1, 2)", [$tid]
+                    "SELECT f.ships_json, f.arrives_in_ticks, p.race FROM fleets f JOIN players p ON p.id = f.player_id
+                     WHERE f.target_player_id = ? AND f.mission = 'attack' AND f.status = 'outbound' AND f.detected = 1
+                       AND f.arrives_in_ticks IN (1, 2)", [$tid]
                 ) as $f) {
-                    $eta[(int)$f['arrives_in_ticks']] += array_sum(array_map('intval', json_decode((string)$f['ships_json'], true) ?: []));
+                    // getarnte Schiffe (Tarnvorrichtung) sind auch hier unsichtbar
+                    $eta[(int)$f['arrives_in_ticks']] += array_sum(\DieEwigen\Models\Techtree::visibleShips((string)$f['race'], $f['ships_json']));
                 }
                 $data['incoming'] = $eta;
                 break;
