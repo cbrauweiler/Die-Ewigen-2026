@@ -14,6 +14,6 @@ $db = \DieEwigen\Core\Database::server($slug);
     <a href="javascript:history.back()" class="btn btn-ghost btn-sm" style="margin-left:auto;">← Zurück</a>
 </div>
 
-<?= \DieEwigen\Core\BattleReportRenderer::render($result, false, $db) ?>
+<?= \DieEwigen\Core\BattleReportRenderer::render($result, false, $db, (int)$player['id']) ?>
 
 <?php require ROOT . '/src/Views/game/partials/layout_end.php'; ?>

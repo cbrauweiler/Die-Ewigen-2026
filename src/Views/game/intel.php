@@ -231,7 +231,7 @@ $fleetSlots = function (array $data): array {
             <?php if (is_array($brData)): ?>
             <details class="intel-br">
                 <summary>Kampfbericht anzeigen</summary>
-                <?= \DieEwigen\Core\BattleReportRenderer::render($brData, true, \DieEwigen\Core\Database::server($slug)) ?>
+                <?= \DieEwigen\Core\BattleReportRenderer::render($brData, true, \DieEwigen\Core\Database::server($slug), isset($shownTarget['id']) ? (int)$shownTarget['id'] : null, true) ?>
             </details>
             <?php else: ?><div class="intel-msg-body">Kampfbericht nicht mehr verfügbar.</div><?php endif; ?>
             <?php elseif (!empty($m['body'])): ?><div class="intel-msg-body"><?= htmlspecialchars($m['body']) ?></div><?php endif; ?></div>

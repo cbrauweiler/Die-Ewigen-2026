@@ -53,6 +53,7 @@ CREATE TABLE IF NOT EXISTS `players` (
     `commander_att_xp`         INT UNSIGNED NOT NULL DEFAULT 0,
     `commander_def_xp`         INT UNSIGNED NOT NULL DEFAULT 0,
     `hyperfunk_banned_until`   DATETIME     DEFAULT NULL,
+    `war_artifacts`            INT UNSIGNED NOT NULL DEFAULT 0,
     PRIMARY KEY (`id`),
     UNIQUE KEY `uq_account` (`account_id`),
     KEY `idx_sector` (`sector_id`),

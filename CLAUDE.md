@@ -82,16 +82,21 @@
 
 ---
 
-## Kampfbericht-System
-- **`src/Core/BattleReportRenderer.php`** – zentrale Render-Klasse
-  - `render(array $data, bool $compact, ?Database $db)` → HTML
-  - Koordinaten werden nachgeladen wenn im JSON fehlen
-  - Abschnitte pro Rasse (Ewiger → Ishtar → K'Tharr → Z'tah-ara)
-  - Angreifer links / Verteidiger rechts
-  - Spalten: Eingesetzt / Geblockt / Überlebt
-  - Rassenspezifische Schiffsnamen aus `techtree_snapshot.race_names`
-- **`battle_reports.result_json`** enthält: outcome, attacker{player_name, race, coord, fleet_before, losses, survivors, blocked, aw, total_hp, loss_rate}, defender{groups[], recycled}, techtree_snapshot, collectors_stolen
+## Kampfbericht-System (Aufbau wie Original, Stand: 06.12.2026)
+- **`src/Core/BattleReportRenderer.php`** – Nachbau von de_2.0 `src/View/Kampfbericht.php::v1`, Stil `.kb-*` in `assets/css/theme.css`
+  - `render(array $data, bool $compact, ?Database $db, ?int $viewerId = null, bool $foreign = false)` – `$viewerId` = Leser (eigener Name umrandet, Ergebnis-Chip grün/rot, „Dein Ergebnis“); Geheimdienst übergibt das Ziel + `$foreign` („Ergebnis von …“). Ohne Leser kein Ergebnisblock.
+  - Aufbau: Kopf (Ort + Ergebnis) → Angreifer/Verteidiger mit Teilnehmer-Abzeichen, „weniger Verluste“ (HP-Quote) → Ergebnissatz → Dein Ergebnis (Eingesetzt, Verloren + Punkte, Anteil nur bei mehreren Spielern der Seite, Kriegsartefakte, Kollektoren) → **eine** Einheitentabelle (alle Schiffe der beteiligten Rassen inkl. 0-Zeilen wie im Original, Türme darunter; Gruppen Angreifer | Verteidiger | Eigene – „Eigene“ nur bei mehreren Spielern der Seite) → Statistik (Einheiten, Verluste, Punktewert, verlorene Punkte, HP-Verlust, Anteilsbalken + Verhältnis 1 : x) → Siegregel + „Als Text kopieren“ (verstecktes `textarea.kb-source`, Klick-Handler einmal pro Seite).
+  - Punkte aus `techtree_snapshot[key].race_stats[race].score` (kt.php schreibt sie); fehlen sie (sehr alte Berichte), entfallen die Punktezeilen. Liest auch das alte Format (`attacker` Singular, Verteidiger nur mit Gesamtquote).
+  - Handy: Tabellen scrollen seitlich, Einheitenname bleibt stehen (sticky). Idee für später: Option „gestapelt“.
+  - Nicht übernommen: „Kampf abspielen“ (bräuchte Schussprotokoll der Engine), Admiral-EP, Kopfgeld.
+- **`battle_reports.result_json`** enthält: outcome, attackers[]{player_id, player_name, race, coord, fleet_before, losses, survivors, blocked, blocked_own, aw, total_hp, loss_rate, collectors_stolen, lost_points, war_artifacts}, defender{groups[], tower_*, war_artifacts{player_id: n}, lost_points{player_id: P}, hp_loss_rate, recycled}, techtree_snapshot, collectors_stolen
 - **Systemnachrichten** (`messages.body`): `battle_report:{id}` → wird dynamisch gerendert
+
+## Kriegsartefakte (Original `kartefakt`, Stand: 06.12.2026)
+- `players.war_artifacts` (Server-DB, Migration `2026-12-13_war_artifacts.sql`, Rundenreset setzt 0).
+- Vergabe in `cron/kt.php` (Schritt 10b): je Spieler ⌊verlorene Einheitenpunkte ÷ Schwelle⌋; Angreifer `war_artifact_points_attacker` (500.000 = Original 5000 EP, EP = Punkte/100), Verteidiger `war_artifact_points_defender` (450.000), beim Ziel zählen verlorene Türme mit. 0 = keine Vergabe.
+- Ertrag in `cron/wt.php::processPlayerWT`: `war_artifacts × war_artifact_energy_per_wt` (Original 100) Energie pro WT, zur Kollektorenergie addiert (ohne Sektorartefakt-Boost/Sabotage-Malus), läuft über die Energieverteilung.
+- Anzeige: Ressourcen → Karte „Kollektoren“ (Anzahl + Energie), Energie-Input-Tabelle; im Kampfbericht unter „Dein Ergebnis“. Einstellungen in Admin → Server → „Kollektoren & Energie“.
 
 ---
 

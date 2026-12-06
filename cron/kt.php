@@ -571,6 +571,51 @@ function resolveCombat(\DieEwigen\Core\Database $db, array $fleets, int $targetI
         }
     }
 
+    // ── 10b. Kriegsartefakte (Original kt_systemkampf: Erfahrung aus Verlusten) ──
+    // Je volle „verlorene Punkte pro Artefakt“ gibt es ein Kriegsartefakt; es liefert
+    // dauerhaft Energie wie ein Kollektor (cron/wt.php). Verteidiger: Türme zählen mit.
+    $unitScore = fn(string $k, string $race): float =>
+        (float)($techtree[$k]['race_stats'][$race]['score'] ?? $techtree[$k]['score'] ?? 0);
+    $lostPoints = function (array $losses, string $race) use ($unitScore): float {
+        $sum = 0.0;
+        foreach ($losses as $k => $q) $sum += (int)$q * $unitScore((string)$k, $race);
+        return $sum;
+    };
+    $attLost = [];   // Index → verlorene Punkte
+    foreach ($result['per_attacker'] as $i => $perAtt) {
+        $attLost[$i] = $lostPoints($perAtt['losses'] ?? [], (string)($playerByIdx[$i]['race'] ?? 'eternal'));
+    }
+    $defLost = [];   // player_id → verlorene Punkte
+    foreach ($defGroups as $gi => $g) {
+        $gp = (int)($g['player_id'] ?? $targetId);
+        $defLost[$gp] = ($defLost[$gp] ?? 0) + $lostPoints($perDef[$gi]['losses'] ?? [], (string)$g['race']);
+    }
+    $defLost[$targetId] = ($defLost[$targetId] ?? 0) + $lostPoints($towerLosses, $defRace);
+
+    $warArtAtt = (float)($cfg['war_artifact_points_attacker'] ?? 500000);
+    $warArtDef = (float)($cfg['war_artifact_points_defender'] ?? 450000);
+    $attWarArt = [];
+    $warArtByPlayer = [];
+    foreach ($attLost as $i => $pts) {
+        $attWarArt[$i] = $warArtAtt > 0 ? (int)floor($pts / $warArtAtt) : 0;
+        $pid = (int)$fleetByIdx[$i]['player_id'];
+        $warArtByPlayer[$pid] = ($warArtByPlayer[$pid] ?? 0) + $attWarArt[$i];
+    }
+    $defWarArt = [];
+    foreach ($defLost as $pid => $pts) {
+        $defWarArt[$pid] = $warArtDef > 0 ? (int)floor($pts / $warArtDef) : 0;
+        $warArtByPlayer[$pid] = ($warArtByPlayer[$pid] ?? 0) + $defWarArt[$pid];
+    }
+    foreach ($warArtByPlayer as $pid => $n) {
+        if ($n <= 0) continue;
+        try {
+            $db->execute("UPDATE players SET war_artifacts = war_artifacts + ? WHERE id = ?", [$n, $pid]);
+            echo "[KT]  Spieler #{$pid} erhält {$n} Kriegsartefakt(e).\n";
+        } catch (\Throwable $e) {
+            echo "[KT]  Kriegsartefakte nicht gespeichert (Migration 2026-12-13_war_artifacts fehlt?): {$e->getMessage()}\n";
+        }
+    }
+
     // ── 11. Battle Report in DB speichern ────────────────────────────────────
     $winnerEnum = match($result['outcome']) {
         'attacker_wins'      => 'attacker',
@@ -604,6 +649,8 @@ function resolveCombat(\DieEwigen\Core\Database $db, array $fleets, int $targetI
             'total_hp'          => (float)($perAtt['total_hp'] ?? 0),
             'loss_rate'         => $attLossRate,
             'collectors_stolen' => $stolenByIdx[$i] ?? 0,
+            'lost_points'       => $attLost[$i] ?? 0,
+            'war_artifacts'     => $attWarArt[$i] ?? 0,
         ];
     }
 
@@ -632,6 +679,9 @@ function resolveCombat(\DieEwigen\Core\Database $db, array $fleets, int $targetI
                 'aw'           => (float)($perDef[$gi]['aw']       ?? 0),
                 'total_hp'     => (float)($perDef[$gi]['total_hp'] ?? 0),
             ], $defGroups, array_keys($defGroups)),
+            // Kriegsartefakte und verlorene Punkte je Verteidiger-Spieler (Ziel inkl. Türme)
+            'war_artifacts' => $defWarArt,
+            'lost_points'   => $defLost,
             'fleet_before'  => $result['defender']['fleet_before'],
             'tower_before'  => $result['defender']['towers_before'] ?? $defTowers,
             'losses'        => $defLosses,

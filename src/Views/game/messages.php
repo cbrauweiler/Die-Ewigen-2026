@@ -222,7 +222,7 @@ $totalMsgs = (int)$db->fetchValue(
                             $brRow2 = $db->fetchOne("SELECT result_json FROM battle_reports WHERE id=?", [(int)$brm2[1]]);
                             if ($brRow2) {
                                 $brData2 = json_decode($brRow2['result_json'], true);
-                                echo \DieEwigen\Core\BattleReportRenderer::render($brData2, true, $db);
+                                echo \DieEwigen\Core\BattleReportRenderer::render($brData2, true, $db, (int)$player['id']);
                             } else {
                                 echo '<div style="color:var(--text-muted);">Kampfbericht nicht gefunden (#' . (int)$brm2[1] . ').</div>';
                             }

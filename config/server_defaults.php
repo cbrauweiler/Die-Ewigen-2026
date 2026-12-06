@@ -53,6 +53,11 @@ return [
     'collector_energy_per_wt'   => 100,   // Energie pro Kollektor pro WT
     'collector_build_wt'        => 4,     // Bauzeit Kollektor in Wirtschaftsticks
 
+    // Kriegsartefakte (Original: Erfahrung aus Kampfverlusten, liefern Energie wie Kollektoren)
+    'war_artifact_energy_per_wt'   => 100,     // Energie je Kriegsartefakt pro WT (0 = aus)
+    'war_artifact_points_attacker' => 500000,  // verlorene Punkte je Artefakt als Angreifer (0 = keine)
+    'war_artifact_points_defender' => 450000,  // verlorene Punkte je Artefakt als Verteidiger (Türme zählen mit)
+
     // -------------------------------------------------------------------------
     // Wandler – Energiekosten pro 1 Einheit Ressource
     // Energie fließt direkt vom Kollektor, ist kein lagerbarer Rohstoff

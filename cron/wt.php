@@ -369,14 +369,18 @@ function processPlayerWT(\DieEwigen\Core\Database $db, array $player, array $cfg
     // 3. Kollektoren → Energie → Wandler → Ressourcen
     $colRow = $db->fetchOne("SELECT quantity FROM collectors WHERE player_id = ?", [$pid]);
     $collectorCount = (int)($colRow['quantity'] ?? 0);
+    // Kriegsartefakte: fester Energiestrom je Artefakt (Original sv_kriegsartefaktertrag),
+    // ohne Sektorartefakt-Boost und ohne Sabotage-Malus
+    $warEnergy = (int)($player['war_artifacts'] ?? 0) * max(0.0, (float)($cfg['war_artifact_energy_per_wt'] ?? 100));
 
-    if ($collectorCount > 0) {
+    if ($collectorCount > 0 || $warEnergy > 0) {
         $energyPerWt = max(0.0, (float)($cfg['collector_energy_per_wt'] ?? 10) - $collectorMalus);
         $totalEnergy = $collectorCount * $energyPerWt;
         // Sektorartefakt-Boost (additiv in %): wandelt 15 → Faktor 1.15
         if ($collectorBoostPct > 0) {
             $totalEnergy *= (1.0 + $collectorBoostPct / 100.0);
         }
+        $totalEnergy += $warEnergy;
 
         // Gültige Verteilung (heilt doppelte/fehlende Zeilen, Standard 100 % M)
         $converters = [];

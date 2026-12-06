@@ -218,6 +218,21 @@ $d = fn(string $key, mixed $fallback = '') =>
                     <input type="number" name="cfg_collector_build_wt" value="<?= $d('collector_build_wt') ?>" min="1" max="100">
                     <span class="form-hint">Wie viele Wirtschaftsticks ein Kollektor im Bau ist.</span>
                 </div>
+                <div class="form-group">
+                    <label>Energie pro Kriegsartefakt/WT</label>
+                    <input type="number" name="cfg_war_artifact_energy_per_wt" value="<?= $d('war_artifact_energy_per_wt') ?>" min="0">
+                    <span class="form-hint">Kriegsartefakte liefern dauerhaft Energie wie ein Kollektor (Original 100, 0 = aus).</span>
+                </div>
+                <div class="form-group">
+                    <label>Kriegsartefakt je verlorene Punkte (Angreifer)</label>
+                    <input type="number" name="cfg_war_artifact_points_attacker" value="<?= $d('war_artifact_points_attacker') ?>" min="0">
+                    <span class="form-hint">Je <strong>volle</strong> Menge verlorener Einheitenpunkte ein Artefakt (Original 500.000, 0 = keine).</span>
+                </div>
+                <div class="form-group">
+                    <label>Kriegsartefakt je verlorene Punkte (Verteidiger)</label>
+                    <input type="number" name="cfg_war_artifact_points_defender" value="<?= $d('war_artifact_points_defender') ?>" min="0">
+                    <span class="form-hint">Verlorene Schiffe und Türme zusammen (Original 450.000, 0 = keine).</span>
+                </div>
 
             </div>
         </div>

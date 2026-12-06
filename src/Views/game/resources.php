@@ -38,9 +38,14 @@ $nextCostD = $nextCost['dyharra'];
 // Sektorartefakt-Boost auf Kollektor-Output (selbe Formel wie processPlayerWT in cron/wt.php)
 $artifactBoostPct = (float)($artifactEffects['collector_pct'] ?? 0);
 $baseEnergy       = $collectorCount * $energyPerWt;
-$totalEnergy      = $artifactBoostPct > 0
+$collectorEnergy  = $artifactBoostPct > 0
     ? round($baseEnergy * (1.0 + $artifactBoostPct / 100.0), 1)
     : $baseEnergy;
+// Kriegsartefakte: fester Energiestrom je Artefakt (wie cron/wt.php, ohne Boost/Sabotage)
+$warArtifacts     = (int)($player['war_artifacts'] ?? 0);
+$warEnergyPer     = max(0.0, (float)($serverCfg['war_artifact_energy_per_wt'] ?? 100));
+$warEnergy        = $warArtifacts * $warEnergyPer;
+$totalEnergy      = $collectorEnergy + $warEnergy;
 
 $bld = $buildings;
 $hasKollektorfabrik = isset($bld['kollektorfabrik']);
@@ -121,8 +126,8 @@ unset($_SESSION['game_error'], $_SESSION['game_success']);
 <div class="card">
     <div class="card-title">Kollektoren</div>
 
-    <?php if ($collectorCount > 0): ?>
-    <div style="display:flex; gap:1.5rem; margin-bottom:0.75rem; font-size:0.82rem; padding:0.4rem 0; border-bottom:1px solid var(--border);">
+    <?php if ($collectorCount > 0 || $warArtifacts > 0): ?>
+    <div style="display:flex; flex-wrap:wrap; gap:1.5rem; margin-bottom:0.75rem; font-size:0.82rem; padding:0.4rem 0; border-bottom:1px solid var(--border);">
         <div>
             <span style="color:var(--text-muted); font-size:0.7rem; display:block;">Aktiv</span>
             <span style="font-weight:700; color:var(--accent);"><?= number_format($collectorCount) ?></span>
@@ -136,6 +141,13 @@ unset($_SESSION['game_error'], $_SESSION['game_success']);
             </span>
             <?php endif; ?>
         </div>
+        <?php if ($warArtifacts > 0 || $warEnergyPer > 0): ?>
+        <div title="Kriegsartefakte erhältst du bei Kämpfen mit großen Verlusten. Jedes liefert dauerhaft <?= number_format($warEnergyPer, 0, ',', '.') ?> Energie pro WT.">
+            <span style="color:var(--text-muted); font-size:0.7rem; display:block;">Kriegsartefakte</span>
+            <span style="font-weight:700; color:var(--accent);"><?= number_format($warArtifacts, 0, ',', '.') ?></span>
+            <span style="font-size:0.72rem; color:var(--gold);">+<?= number_format($warEnergy, 0, ',', '.') ?> E</span>
+        </div>
+        <?php endif; ?>
     </div>
     <?php endif; ?>
 
@@ -434,7 +446,7 @@ foreach ($resLbls as $r=>$l) {
         <tbody>
         <!-- Energie-Input -->
         <tr style="color:var(--text-muted); font-size:0.72rem;">
-            <td style="white-space:nowrap;"><?= number_format($collectorCount) ?> Koll. → <?= number_format($totalEnergy) ?> E/WT</td>
+            <td style="white-space:nowrap;"><?= number_format($collectorCount) ?> Koll.<?= $warArtifacts > 0 ? ' + ' . number_format($warArtifacts) . ' Kriegsart.' : '' ?> → <?= number_format($totalEnergy) ?> E/WT</td>
             <?php foreach ($resLbls as $r=>$l):
                 $st   = $wandlerStatus[$r] ?? 'none';
                 $conv = $convMap[$r] ?? null;
@@ -532,7 +544,7 @@ foreach ($resLbls as $r=>$l) {
         <div style="color:var(--text-dim); line-height:1.6;">
             <?php if ($artifactBoostPct > 0): ?>
             • Kollektor-Output <strong style="color:var(--gold);">+<?= rtrim(rtrim(number_format($artifactBoostPct,1),'0'),',.') ?>%</strong>
-            (Basis <?= number_format($baseEnergy) ?> E/WT → effektiv <?= number_format($totalEnergy) ?> E/WT)<br>
+            (Basis <?= number_format($baseEnergy) ?> E/WT → effektiv <?= number_format($collectorEnergy) ?> E/WT)<br>
             <?php endif; ?>
             <?php if ($artifactTronic > 0): ?>
             • Tronic-Bonus <strong style="color:#ffd166;">+<?= number_format($artifactTronic) ?></strong> pro WT<br>
