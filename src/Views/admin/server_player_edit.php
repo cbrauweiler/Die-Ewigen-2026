@@ -108,6 +108,17 @@ $inp = 'style="width:100%; padding:0.4rem 0.6rem; background:var(--bg-mid); bord
                            value="<?= $collectors ?>">
                 </div>
                 <div class="form-group">
+                    <label>Agenten</label>
+                    <input type="number" name="agents" min="0" step="1" <?= $inp ?>
+                           value="<?= (int)($agents ?? 0) ?>">
+                    <span class="form-hint">Bestand zu Hause – Agenten auf Mission zählen nicht mit.</span>
+                </div>
+                <div class="form-group">
+                    <label>Spionagesonden</label>
+                    <input type="number" name="probes" min="0" step="1" <?= $inp ?>
+                           value="<?= (int)($probes ?? 0) ?>">
+                </div>
+                <div class="form-group">
                     <label>Kriegsartefakte</label>
                     <input type="number" name="war_artifacts" min="0" step="1" <?= $inp ?>
                            value="<?= (int)($player['war_artifacts'] ?? 0) ?>">

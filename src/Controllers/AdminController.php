@@ -218,6 +218,8 @@ class AdminController
 
         $resources  = $db->fetchOne("SELECT * FROM resources WHERE player_id=?", [$pid]) ?? [];
         $collectors = (int)($db->fetchValue("SELECT COALESCE(quantity,0) FROM collectors WHERE player_id=?", [$pid]) ?? 0);
+        $agents     = (int)($db->fetchValue("SELECT quantity FROM intel_agents WHERE player_id=?", [$pid]) ?? 0);
+        $probes     = (int)($db->fetchValue("SELECT quantity FROM intel_probes WHERE player_id=?", [$pid]) ?? 0);
 
         $race         = $player['race'];
         $loadCategory = function (string $cat) use ($portal, $race): array {
@@ -308,6 +310,15 @@ class AdminController
                      ON DUPLICATE KEY UPDATE quantity=VALUES(quantity)",
                     [$pid, max(0, (int)($_POST['collectors'] ?? 0))]
                 );
+                // Geheimdienst-Bestand (Agenten auf Mission sind darin nicht enthalten)
+                foreach (['agents' => 'intel_agents', 'probes' => 'intel_probes'] as $field => $table) {
+                    if (!isset($_POST[$field])) continue;
+                    $db->execute(
+                        "INSERT INTO {$table} (player_id, quantity) VALUES (?,?)
+                         ON DUPLICATE KEY UPDATE quantity=VALUES(quantity)",
+                        [$pid, max(0, (int)$_POST[$field])]
+                    );
+                }
                 if (isset($_POST['war_artifacts'])) {
                     try {
                         $db->execute("UPDATE players SET war_artifacts = ? WHERE id = ?", [max(0, (int)$_POST['war_artifacts']), $pid]);
