@@ -105,6 +105,38 @@ $deletionFinalAt   = $deletionAt ? strtotime($deletionAt) + 7 * 86400 : null;   
     </form>
 </div>
 
+<!-- Einstellungen für nächste Runde -->
+<div class="card">
+    <div class="card-title">Einstellungen für nächste Runde</div>
+    <form method="POST" action="<?= url('/game/'.$slug.'/options/save') ?>">
+        <input type="hidden" name="action" value="save_next_round">
+
+        <div class="form-group">
+            <label>Spielername</label>
+            <input type="text" name="next_player_name"
+                   value="<?= htmlspecialchars($nextRound['next_player_name'] ?? $player['player_name'] ?? '') ?>"
+                   maxlength="32" placeholder="Spielername…">
+            <span class="form-hint">Dein Name in der nächsten Runde – wird beim Rundenreset übernommen.</span>
+        </div>
+
+        <div class="form-group">
+            <label>Rasse</label>
+            <select name="next_race">
+                <?php foreach ($allRaces2 as $raceKey => $raceDef): ?>
+                <option value="<?= $raceKey ?>"
+                    <?= ($nextRound['next_race'] ?? $player['race']) === $raceKey ? 'selected' : '' ?>
+                    style="color:var(--race-<?= $raceKey ?>);">
+                    <?= htmlspecialchars($raceDef['name'] ?? $raceKey) ?>
+                </option>
+                <?php endforeach; ?>
+            </select>
+            <span class="form-hint">Aktuell: <strong style="color:var(--race-<?= $player['race'] ?>);"><?= htmlspecialchars($allRaces2[$player['race']]['name'] ?? $player['race']) ?></strong></span>
+        </div>
+
+        <button type="submit" class="btn btn-outline">Speichern</button>
+    </form>
+</div>
+
 <!-- Mobile Navigation (App-Leiste) -->
 <?php
 $abCatalog = \DieEwigen\Core\AppBar::catalog($navItems ?? [], (int)($serverCfg['chat_enabled'] ?? 1) === 1);
@@ -216,38 +248,6 @@ $abItem = fn(string $k) => '<div class="ab-item" data-key="' . htmlspecialchars(
     sync();
 })();
 </script>
-
-<!-- Einstellungen für nächste Runde -->
-<div class="card">
-    <div class="card-title">Einstellungen für nächste Runde</div>
-    <form method="POST" action="<?= url('/game/'.$slug.'/options/save') ?>">
-        <input type="hidden" name="action" value="save_next_round">
-
-        <div class="form-group">
-            <label>Spielername</label>
-            <input type="text" name="next_player_name"
-                   value="<?= htmlspecialchars($nextRound['next_player_name'] ?? $player['player_name'] ?? '') ?>"
-                   maxlength="32" placeholder="Spielername…">
-            <span class="form-hint">Dein Name in der nächsten Runde – wird beim Rundenreset übernommen.</span>
-        </div>
-
-        <div class="form-group">
-            <label>Rasse</label>
-            <select name="next_race">
-                <?php foreach ($allRaces2 as $raceKey => $raceDef): ?>
-                <option value="<?= $raceKey ?>"
-                    <?= ($nextRound['next_race'] ?? $player['race']) === $raceKey ? 'selected' : '' ?>
-                    style="color:var(--race-<?= $raceKey ?>);">
-                    <?= htmlspecialchars($raceDef['name'] ?? $raceKey) ?>
-                </option>
-                <?php endforeach; ?>
-            </select>
-            <span class="form-hint">Aktuell: <strong style="color:var(--race-<?= $player['race'] ?>);"><?= htmlspecialchars($allRaces2[$player['race']]['name'] ?? $player['race']) ?></strong></span>
-        </div>
-
-        <button type="submit" class="btn btn-outline">Speichern</button>
-    </form>
-</div>
 
 </div>
 
