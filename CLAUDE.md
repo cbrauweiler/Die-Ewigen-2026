@@ -250,7 +250,7 @@ Backups zur Referenz: `install/Backup-PortalDB_*.sql`, `install/Backup-ServerDB_
 - `src/Views/game/overview.php` – Kristallpalast-Ankündigungen, Siegbedingungen, Server/MeinSystem/Militär-Kacheln
 - `src/Views/game/options.php` – Einstellungen für nächste Runde (name + race), Mobile-Fix
 - `src/Views/game/ranking.php` – Koordinaten-Spalte, Sektorname statt Spieleranzahl, Σ/Ø-Werte
-- `src/Views/game/sector_status.php` – Herkunft-Spalte bei ausgehenden Flotten, ETA ohne "KT"
+- `src/Views/game/sector_status.php` – Aufbau wie Original (de_2.0 secstatus.php), Daten aus `src/Core/SectorStatus.php`: „Angreifer – Verteidiger“ je Zielsystem gruppiert (sortiert Zielsystem, Ankunft, Herkunft; Kopf mit S/A/F/H fürs Ziel, Flottenzeilen mit S/A/F/H für die Herkunft, „Verlauf je Kampftick“ mit INC/DEF/FP), dann „Sektorflotten“ (Ziel | Herkunft, sortiert Herkunftssystem, Auftrag, Zeit). Abweichung: Herkunft/Ziel zeigen zusätzlich den Spielernamen.
 - `src/Views/game/military.php` – Unterwegs-Slots nicht editierbar, Max-Clamp, Gesamt-Spalte hidden
 - `src/Views/game/messages.php` – immer aufgeklappt, battle_report:{id} → BattleReportRenderer, Farb-Logik
 

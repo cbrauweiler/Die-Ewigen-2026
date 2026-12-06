@@ -679,3 +679,48 @@ footer .legal-links a::before { content: '·'; margin: 0 .6rem; text-decoration:
 .auth-forgot { font-size: .75rem; font-weight: 400; text-transform: none; letter-spacing: normal; color: var(--accent); text-decoration: none; }
 .auth-forgot:hover { text-decoration: underline; }
 .legal-page > :first-child { margin-top: 0; }
+
+/* ── Sektorstatus (Aufbau wie Original de_2.0) ─────────────────────────────── */
+.action-h { color: var(--green, #2ecc71); background: rgba(46,204,113,.1); border: 1px solid rgba(46,204,113,.3); }
+.action-h:hover { background: rgba(46,204,113,.22); box-shadow: 0 0 6px rgba(46,204,113,.4); }
+.sst-bar { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: 1rem; font-size: .9rem; }
+.sst-card .card-title { margin-bottom: .75rem; }
+.sst-system { border: 1px solid var(--border); border-radius: 6px; padding: .75rem; margin-bottom: 1rem; background: rgba(255,255,255,.015); }
+.sst-system:last-child { margin-bottom: 0; }
+.sst-head { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; margin-bottom: .6rem; }
+.sst-coord { font-weight: 700; font-family: var(--font-mono, monospace); color: var(--accent); text-decoration: none; font-size: 1.05rem; }
+.sst-coord:hover { text-decoration: underline; }
+.sst-name { font-weight: 600; }
+.sst-head .sst-links { margin-left: auto; }
+.sst-head .ss-alert-btn { font-size: .75rem; }
+.sst-links { display: inline-flex; gap: 3px; white-space: nowrap; vertical-align: middle; }
+.sst-table { width: 100%; border-collapse: collapse; font-size: .85rem; }
+.sst-table th, .sst-table td { padding: .35rem .5rem; border-bottom: 1px solid var(--border); text-align: left; vertical-align: middle; }
+.sst-table th { font-size: .72rem; text-transform: uppercase; letter-spacing: .04em; color: var(--text-dim); font-weight: 600; }
+.sst-table .num { text-align: right; white-space: nowrap; }
+.sst-table td:first-child { white-space: nowrap; }
+.sst-table tr.sst-row-att td:first-child { box-shadow: inset 3px 0 0 var(--red); }
+.sst-table tr.sst-row-def td:first-child { box-shadow: inset 3px 0 0 var(--green, #2ecc71); }
+.sst-table tr.sst-row-ret td:first-child { box-shadow: inset 3px 0 0 var(--text-muted, #777); }
+.sst-table tr.sst-mine td { background: rgba(var(--accent-rgb), .06); }
+.sst-time { font-weight: 600; }
+.sst-race { font-weight: 700; }
+.sst-chip { display: inline-block; padding: .05rem .45rem; border-radius: 3px; font-size: .74rem; font-weight: 600; white-space: nowrap; }
+.sst-chip-att { color: var(--red); background: rgba(231,76,60,.14); border: 1px solid rgba(231,76,60,.35); }
+.sst-chip-def { color: var(--green, #2ecc71); background: rgba(46,204,113,.12); border: 1px solid rgba(46,204,113,.35); }
+.sst-chip-ret { color: var(--text-dim); background: rgba(255,255,255,.05); border: 1px solid var(--border); }
+.sst-chip-mis { color: #4a9eff; background: rgba(74,158,255,.12); border: 1px solid rgba(74,158,255,.3); }
+.sst-stays { display: block; font-size: .7rem; color: var(--text-dim); margin-top: 1px; }
+.sst-tag { font-weight: 600; }
+.sst-tag-self { color: var(--accent); }
+.sst-tag-ally { color: var(--green, #2ecc71); }
+.sst-tag-enemy { color: var(--red); }
+.sst-sub { margin: .8rem 0 .35rem; font-size: .75rem; text-transform: uppercase; letter-spacing: .05em; color: var(--text-dim); font-weight: 600; }
+.sst-red { color: var(--red); }
+.sst-green { color: var(--green, #2ecc71); }
+.sst-power { min-width: 9rem; }
+.sst-power-vals { display: flex; justify-content: space-between; gap: .5rem; font-variant-numeric: tabular-nums; }
+.sst-share { display: block; height: 4px; margin-top: 3px; border-radius: 2px; background: rgba(46,204,113,.55); overflow: hidden; }
+.sst-share i { display: block; height: 100%; background: var(--red); }
+.sst-list { font-size: .8rem; }
+@media (max-width: 720px) { .sst-head .sst-links { margin-left: 0; } }

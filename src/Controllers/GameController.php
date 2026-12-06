@@ -595,131 +595,14 @@ class GameController
             [$pid]
         );
 
-        // Eingehende Flotten auf mein System
-        $incoming = $db->fetchAll(
-            "SELECT f.*,
-                    p.player_name AS origin_name, p.race AS origin_race,
-                    sec_o.number AS origin_sector, sys_o.system_number AS origin_system,
-                    am.alliance_id, a.tag AS alliance_tag,
-                    tp.player_name AS target_name,
-                    sec_t.number AS target_sector, sys_t.system_number AS target_system
-             FROM fleets f
-             JOIN players p ON p.id = f.player_id
-             JOIN systems sys_o ON sys_o.player_id = p.id
-             JOIN sectors sec_o ON sec_o.id = sys_o.sector_id
-             LEFT JOIN players tp ON tp.id = f.target_player_id
-             LEFT JOIN systems sys_t ON sys_t.player_id = tp.id
-             LEFT JOIN sectors sec_t ON sec_t.id = sys_t.sector_id
-             LEFT JOIN alliance_members am ON am.player_id = p.id
-             LEFT JOIN alliances a ON a.id = am.alliance_id
-             WHERE f.target_player_id = ? AND f.status IN ('outbound','defending')
-             ORDER BY f.arrives_in_ticks ASC",
-            [$pid]
-        );
-
-        // Aufgeklärte Gegner aus Intel-Reports
-        $probeReports = [];
-        if (!empty($incoming)) {
-            $attackerIds = array_unique(array_column($incoming, 'player_id'));
-            $ph = implode(',', array_fill(0, count($attackerIds), '?'));
-            $reports = $db->fetchAll(
-                "SELECT target_id, data FROM intel_reports WHERE owner_id=? AND target_id IN ({$ph})",
-                array_merge([$pid], $attackerIds)
-            );
-            foreach ($reports as $r) {
-                $d = json_decode($r['data'], true);
-                if (!empty($d['race'])) $probeReports[$r['target_id']] = $d['race'];
-            }
-        }
-
-        // Ausgehende Flotten des Spielers
-        $outgoing = $db->fetchAll(
-            "SELECT f.*,
-                    tp.player_name AS target_name, tp.race AS target_race,
-                    sec_t.number AS target_sector, sys_t.system_number AS target_system,
-                    am.alliance_id AS target_alliance_id, a.tag AS target_alliance_tag,
-                    sec_o.number AS origin_sector, sys_o.system_number AS origin_system
-             FROM fleets f
-             LEFT JOIN players tp ON tp.id = f.target_player_id
-             LEFT JOIN systems sys_t ON sys_t.player_id = tp.id
-             LEFT JOIN sectors sec_t ON sec_t.id = sys_t.sector_id
-             LEFT JOIN alliance_members am ON am.player_id = tp.id
-             LEFT JOIN alliances a ON a.id = am.alliance_id
-             LEFT JOIN players op ON op.id = f.player_id
-             LEFT JOIN systems sys_o ON sys_o.player_id = op.id
-             LEFT JOIN sectors sec_o ON sec_o.id = sys_o.sector_id
-             WHERE f.player_id = ? AND f.status IN ('outbound','defending','returning')
-             ORDER BY f.arrives_in_ticks ASC",
-            [$pid]
-        );
-        // Rückreisezeit = ticks_total (Hinflugzeit), arrives_in_ticks = verbleibend
-
-        // Eingehende Flotten: nur detected=1 zeigen + alle auf Spieler im eigenen Sektor
-        // Meinen Sektor ermitteln
-        $mySectorId = $this->player['sector_id'];
-
-        // Eingehende an mich: nur detected
-        // Eingehende an Sektorkollegen: nur detected (Ziel hat entdeckt, ich sehe es auch)
-        $incoming = $db->fetchAll(
-            "SELECT f.*,
-                    p.player_name AS origin_name, p.race AS origin_race,
-                    sec_o.number AS origin_sector, sys_o.system_number AS origin_system,
-                    am.alliance_id, a.tag AS alliance_tag,
-                    tp.player_name AS target_name, ta.tag AS target_alliance_tag,
-                    sec_t.number AS target_sector, sys_t.system_number AS target_system
-             FROM fleets f
-             JOIN players p ON p.id = f.player_id
-             JOIN systems sys_o ON sys_o.player_id = p.id
-             JOIN sectors sec_o ON sec_o.id = sys_o.sector_id
-             JOIN players tp ON tp.id = f.target_player_id
-             JOIN systems sys_t ON sys_t.player_id = tp.id
-             JOIN sectors sec_t ON sec_t.id = sys_t.sector_id
-             LEFT JOIN alliance_members am ON am.player_id = p.id
-             LEFT JOIN alliances a ON a.id = am.alliance_id
-             LEFT JOIN alliance_members tam ON tam.player_id = tp.id
-             LEFT JOIN alliances ta ON ta.id = tam.alliance_id
-             WHERE tp.sector_id = ? AND f.status IN ('outbound','defending')
-               AND f.detected = 1
-             ORDER BY f.arrives_in_ticks ASC",
-            [$mySectorId]
-        );
-
-        $detectRate = 0; // für Anzeige in View
-        $myResearch = $db->fetchAll("SELECT research_type FROM research WHERE player_id=?", [$pid]);
-        $myResSet   = array_flip(array_column($myResearch, 'research_type'));
-        if (isset($myResSet['neutronenscanner']))    $detectRate = 1.00;
-        elseif (isset($myResSet['tachyonscanner']))  $detectRate = 0.66;
-        elseif (isset($myResSet['weltraumscanner'])) $detectRate = 0.33;
-
+        // Aufbau wie im Original (de_2.0 secstatus.php), siehe Core\SectorStatus
+        $mySectorId = (int)$this->player['sector_id'];
+        $ss = new \DieEwigen\Core\SectorStatus($db, $mySectorId);
+        $ssSystems       = $ss->incomingSystems();
+        $ssSectorInc     = $ss->incomingSectorFleets();
+        $ssFleets        = $ss->sectorFleets();
+        $ssOwnSectorFlt  = $ss->ownSectorFleets();
         $allRaces = require ROOT . '/config/races.php';
-
-        // Sektorflotten: ein-/ausgehend für den eigenen Sektor.
-        // try/catch schützt ältere Server ohne sector_fleets-Tabelle.
-        $sectorFleetsIncoming = $sectorFleetsOutgoing = [];
-        try {
-            $sectorFleetsIncoming = $db->fetchAll(
-                "SELECT sf.*,
-                        os.number AS origin_number, os.sector_name AS origin_name,
-                        ts.number AS target_number, ts.sector_name AS target_name
-                 FROM sector_fleets sf
-                 JOIN sectors os ON os.id = sf.origin_sector_id
-                 JOIN sectors ts ON ts.id = sf.target_sector_id
-                 WHERE sf.target_sector_id = ? AND sf.status = 'outbound'
-                 ORDER BY sf.ticks_remaining ASC",
-                [$mySectorId]
-            );
-            $sectorFleetsOutgoing = $db->fetchAll(
-                "SELECT sf.*,
-                        os.number AS origin_number, os.sector_name AS origin_name,
-                        ts.number AS target_number, ts.sector_name AS target_name
-                 FROM sector_fleets sf
-                 JOIN sectors os ON os.id = sf.origin_sector_id
-                 JOIN sectors ts ON ts.id = sf.target_sector_id
-                 WHERE sf.origin_sector_id = ?
-                 ORDER BY sf.launched_at DESC",
-                [$mySectorId]
-            );
-        } catch (\Throwable) {}
 
         $this->render('sector_status', get_defined_vars());
     }
