@@ -74,11 +74,11 @@ foreach ($sectorBuildings ?? [] as $sb) $buildingNameByKey[$sb['key']] = $sb['ge
 <!-- Sektorlager-Bestand für SK/BK (wird hier ausgegeben) -->
 <div class="card pol-stock" style="margin-bottom:1rem;">
     <div class="card-title">Sektorlager</div>
-    <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(120px,1fr)); gap:0.5rem 1rem;">
+    <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(110px,1fr)); gap:0.6rem 1rem;">
         <?php foreach ($resKeys as $k): ?>
-        <div style="display:flex; justify-content:space-between; gap:0.5rem; font-size:0.82rem;">
-            <span style="color:var(--text-muted);"><?= $resLabels[$k] ?></span>
-            <strong style="color:<?= $resColors[$k] ?>;"><?= number_format((float)($stock[$k] ?? 0), 0, ',', '.') ?></strong>
+        <div style="display:flex; flex-direction:column; gap:0.1rem; padding-left:0.6rem; border-left:2px solid <?= $resColors[$k] ?>;">
+            <span style="font-size:0.7rem; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.05em;"><?= $resLabels[$k] ?></span>
+            <strong style="font-size:0.95rem; color:<?= $resColors[$k] ?>;"><?= number_format((float)($stock[$k] ?? 0), 0, ',', '.') ?></strong>
         </div>
         <?php endforeach; ?>
     </div>
