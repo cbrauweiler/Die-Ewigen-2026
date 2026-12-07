@@ -299,7 +299,8 @@ final class Intel
                 );
                 $out = [];
                 foreach ($msgs as $m) {
-                    // Rückzüge („↩ … zurückgezogen“, Original typ 52) sind immer sichtbar
+                    // Rückzüge („↩ … zurückgezogen“) sind immer sichtbar – das Ziel bekommt sie nur, wenn die
+                    // Flotte vorher entdeckt war (MilitaryController::recallFleet prüft fleets.detected)
                     $subj  = (string)$m['subject'];
                     $alert = !str_starts_with($subj, '↩')
                           && (str_contains($subj, 'Feindliche Flotte') || str_starts_with($subj, '⚔'));

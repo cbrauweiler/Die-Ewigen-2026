@@ -446,6 +446,6 @@ Backups zur Referenz: `install/Backup-PortalDB_*.sql`, `install/Backup-ServerDB_
 ## Kleinere Änderungen (Stand: 07.12.2026)
 - **Verteidigungsdauer**: „Verteidigung X KT“ = Ankunfts-KT + X weitere KT (X = 3 → 4 Kampfticks), wie Sektorstatus-Verlauf und Militär es anzeigen. `cron/kt.php` verringert `defend_ticks_remaining` deshalb VOR den Ankünften; bei 0 kämpft die Flotte im laufenden KT noch mit und fliegt danach heim. NpcCommander rechnet `hold ≥ eta − travel`.
 - Sektorstatus: Verteidigungsdauer als „(+X KT)“ hinter dem Status (gleiche Zeilenhöhe).
-- Geheimdienst: Agenteneinsatz immer mit allen Agenten und „Nachrichten“ vorbelegt (kein Merken). Nachrichten-Bericht zeigt Rückzüge („↩ … zurückgezogen“) immer, Anflugwarnungen weiter nur fürs eigene System.
+- Geheimdienst: Agenteneinsatz immer mit allen Agenten und „Nachrichten“ vorbelegt (kein Merken). Nachrichten-Bericht zeigt Rückzüge („↩ … zurückgezogen“) immer – die Meldung entsteht nur für entdeckte Flotten (`recallFleet` prüft `detected`), unentdeckte bleiben also auch im Bericht unsichtbar; Anflugwarnungen weiter nur fürs eigene System.
 - Hyperfunk: Betreff optional (Anzeige „(kein Betreff)“), nur die Nachricht ist Pflicht.
 - Sektoransicht: Sektorfeld beim Aufruf markiert (nur mit Maus/Trackpad); ←/→ blättern im Feld weiter, solange nichts getippt wurde.
