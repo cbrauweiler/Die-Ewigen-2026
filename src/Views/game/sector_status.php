@@ -88,8 +88,7 @@ $links = static function (string $coord) use ($slug, $e): string {
         . '<input type="hidden" name="target_sector" value="' . $sSec . '"><input type="hidden" name="target_system" value="' . $sSys . '">'
         . '<button type="submit" class="action-btn action-s" title="Sonde zu ' . $e($coord) . '">S</button></form>'
         . '<a href="' . url('/game/' . $slug . '/intel?action=agent&target=' . rawurlencode($coord)) . '" class="action-btn action-a" title="Agenteneinsatz gegen ' . $e($coord) . '">A</a>'
-        . '<a href="' . url('/game/' . $slug . '/military?target=' . rawurlencode($coord)) . '" class="action-btn action-m" title="Flotte nach ' . $e($coord) . '">F</a>'
-        . '<a href="' . url('/game/' . $slug . '/hyperfunk/compose?target=' . rawurlencode($coord)) . '" class="action-btn action-h" title="Hyperfunk an ' . $e($coord) . '">H</a>'
+        . '<a href="' . url('/game/' . $slug . '/military?target=' . rawurlencode($coord)) . '" class="action-btn action-m" title="Militär: Flotte nach ' . $e($coord) . '">M</a>'
         . '</span>';
 };
 ?>
@@ -125,7 +124,7 @@ $links = static function (string $coord) use ($slug, $e): string {
         <table class="sst-table">
             <thead><tr>
                 <th>Herkunft</th><th>Rasse</th><th>Allianz</th><th>Status</th>
-                <th class="num">Zeit</th><th class="num">Schiffe</th>
+                <th class="num">ETA</th><th class="num">Schiffe</th>
                 <th class="num" title="Flottenpunkte (Punktewert der Schiffe)">FP</th><th></th>
             </tr></thead>
             <tbody>
@@ -181,7 +180,7 @@ $links = static function (string $coord) use ($slug, $e): string {
         <div class="sst-head"><span class="sst-name">Sektorflotten im Anflug</span></div>
         <div class="table-wrap">
         <table class="sst-table">
-            <thead><tr><th>Herkunft</th><th>Status</th><th class="num">Zeit</th><th class="num">Schiffe</th></tr></thead>
+            <thead><tr><th>Herkunft</th><th>Status</th><th class="num">ETA</th><th class="num">Schiffe</th></tr></thead>
             <tbody>
             <?php foreach ($ssSectorInc as $sf): ?>
                 <tr class="sst-row-att">
@@ -208,7 +207,7 @@ $links = static function (string $coord) use ($slug, $e): string {
     <table class="sst-table">
         <thead><tr>
             <th>Ziel</th><th>Herkunft</th><th>Status</th>
-            <th class="num">Zeit</th><th class="num">Schiffe</th><th class="num" title="Flottenpunkte">FP</th>
+            <th class="num">ETA</th><th class="num">Schiffe</th><th class="num" title="Flottenpunkte">FP</th>
         </tr></thead>
         <tbody>
         <?php foreach ($ssFleets as $f):

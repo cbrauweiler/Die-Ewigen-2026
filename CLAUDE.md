@@ -250,7 +250,7 @@ Backups zur Referenz: `install/Backup-PortalDB_*.sql`, `install/Backup-ServerDB_
 - `src/Views/game/overview.php` – Kristallpalast-Ankündigungen, Siegbedingungen, Server/MeinSystem/Militär-Kacheln
 - `src/Views/game/options.php` – Einstellungen für nächste Runde (name + race), Mobile-Fix
 - `src/Views/game/ranking.php` – Koordinaten-Spalte, Sektorname statt Spieleranzahl, Σ/Ø-Werte
-- `src/Views/game/sector_status.php` – Aufbau wie Original (de_2.0 secstatus.php), Daten aus `src/Core/SectorStatus.php`: „Angreifer – Verteidiger“ je Zielsystem gruppiert (sortiert Zielsystem, Ankunft, Herkunft; Kopf mit S/A/F/H fürs Ziel, Flottenzeilen mit S/A/F/H für die Herkunft, „Verlauf je Kampftick“ mit INC/DEF/FP), dann „Sektorflotten“ (Ziel | Herkunft, sortiert Herkunftssystem, Auftrag, Zeit). Abweichung: Herkunft/Ziel zeigen zusätzlich den Spielernamen.
+- `src/Views/game/sector_status.php` – Aufbau wie Original (de_2.0 secstatus.php), Daten aus `src/Core/SectorStatus.php`: „Angreifer – Verteidiger“ je Zielsystem gruppiert (sortiert Zielsystem, Ankunft, Herkunft; Kopf mit S/A/M (Sonde/Agenten/Militär, kein H – Name ist der Hyperfunk-Link) fürs Ziel, Flottenzeilen mit S/A/M für die Herkunft, Zeitspalte heißt „ETA“, „Verlauf je Kampftick“ mit INC/DEF/FP), dann „Sektorflotten“ (Ziel | Herkunft, sortiert Herkunftssystem, Auftrag, Zeit). Abweichung: Herkunft/Ziel zeigen zusätzlich den Spielernamen.
 - `src/Views/game/military.php` – Unterwegs-Slots nicht editierbar, Max-Clamp, Gesamt-Spalte hidden
 - `src/Views/game/messages.php` – immer aufgeklappt, battle_report:{id} → BattleReportRenderer, Farb-Logik
 
@@ -449,3 +449,4 @@ Backups zur Referenz: `install/Backup-PortalDB_*.sql`, `install/Backup-ServerDB_
 - Geheimdienst: Agenteneinsatz immer mit allen Agenten und „Nachrichten“ vorbelegt (kein Merken). Nachrichten-Bericht zeigt Rückzüge („↩ … zurückgezogen“) immer – die Meldung entsteht nur für entdeckte Flotten (`recallFleet` prüft `detected`), unentdeckte bleiben also auch im Bericht unsichtbar; Anflugwarnungen weiter nur fürs eigene System.
 - Hyperfunk: Betreff optional (Anzeige „(kein Betreff)“), nur die Nachricht ist Pflicht.
 - Sektoransicht: Sektorfeld beim Aufruf markiert (nur mit Maus/Trackpad); ←/→ blättern im Feld weiter, solange nichts getippt wurde.
+- Politik: Tabs „Sektorkommandant“ und „Basiskommandant“ zeigen oben den Sektorlager-Bestand (`$stock`), nicht nur „Allgemein“.

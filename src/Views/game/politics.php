@@ -70,6 +70,21 @@ foreach ($sectorBuildings ?? [] as $sb) $buildingNameByKey[$sb['key']] = $sb['ge
     <?php endforeach; ?>
 </div>
 
+<?php if ($tab !== 'allgemein'): ?>
+<!-- Sektorlager-Bestand für SK/BK (wird hier ausgegeben) -->
+<div class="card pol-stock" style="margin-bottom:1rem;">
+    <div class="card-title">Sektorlager</div>
+    <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(120px,1fr)); gap:0.5rem 1rem;">
+        <?php foreach ($resKeys as $k): ?>
+        <div style="display:flex; justify-content:space-between; gap:0.5rem; font-size:0.82rem;">
+            <span style="color:var(--text-muted);"><?= $resLabels[$k] ?></span>
+            <strong style="color:<?= $resColors[$k] ?>;"><?= number_format((float)($stock[$k] ?? 0), 0, ',', '.') ?></strong>
+        </div>
+        <?php endforeach; ?>
+    </div>
+</div>
+<?php endif; ?>
+
 <?php if ($tab === 'allgemein'): ?>
 
 <!-- ═══ ALLGEMEIN: SEKTOR-INFO ══════════════════════════════════════════════ -->
