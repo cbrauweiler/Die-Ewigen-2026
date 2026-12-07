@@ -40,13 +40,13 @@ function parseBBCode(string $text): string {
 }
 ?>
 <?php
-$pageTitle = 'Hyperfunk – ' . htmlspecialchars($msg['subject']);
+$pageTitle = 'Hyperfunk – ' . ($msg['subject'] !== '' ? htmlspecialchars($msg['subject']) : '(kein Betreff)');
 require ROOT . '/src/Views/game/partials/layout_start.php';
 ?>
 
 <div style="display:flex; align-items:center; gap:1rem; margin-bottom:1.25rem;">
     <a href="<?= url('/game/'.$slug.'/hyperfunk') ?>" class="btn btn-ghost btn-sm">← Zurück</a>
-    <div class="game-page-title" style="margin:0;"><?= htmlspecialchars($msg['subject']) ?></div>
+    <div class="game-page-title" style="margin:0;"><?= $msg['subject'] !== '' ? htmlspecialchars($msg['subject']) : '(kein Betreff)' ?></div>
 </div>
 
 <div class="card">

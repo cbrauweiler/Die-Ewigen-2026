@@ -299,7 +299,10 @@ final class Intel
                 );
                 $out = [];
                 foreach ($msgs as $m) {
-                    $alert = str_contains((string)$m['subject'], 'Feindliche Flotte') || str_starts_with((string)$m['subject'], '⚔');
+                    // Rückzüge („↩ … zurückgezogen“, Original typ 52) sind immer sichtbar
+                    $subj  = (string)$m['subject'];
+                    $alert = !str_starts_with($subj, '↩')
+                          && (str_contains($subj, 'Feindliche Flotte') || str_starts_with($subj, '⚔'));
                     // Anflug-Warnungen nur, wenn sie das eigene System betreffen (Original: typ 51)
                     if ($alert && ($spyCoord === '' || !str_contains((string)$m['body'], $spyCoord))) continue;
                     $out[] = [

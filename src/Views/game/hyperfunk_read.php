@@ -9,7 +9,7 @@ $backFolder = $msg['folder'] ?? 'inbox';
 <div style="display:flex; align-items:center; gap:0.75rem; margin-bottom:1.25rem; flex-wrap:wrap;">
     <a href="<?= url('/game/'.$slug.'/hyperfunk/'.$backFolder) ?>" class="btn btn-ghost btn-sm">← Zurück</a>
     <div class="game-page-title" style="margin-bottom:0; flex:1;">
-        <?= htmlspecialchars($msg['subject']) ?>
+        <?= $msg['subject'] !== '' ? htmlspecialchars($msg['subject']) : '(kein Betreff)' ?>
     </div>
     <?php if ($msg['sender_id'] && $msg['sender_id'] != $player['id']): ?>
     <a href="<?= url('/game/'.$slug.'/hyperfunk/compose?reply='.$msg['id']) ?>"

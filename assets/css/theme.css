@@ -712,7 +712,7 @@ footer .legal-links a::before { content: '·'; margin: 0 .6rem; text-decoration:
 .sst-chip-def { color: var(--green, #2ecc71); background: rgba(46,204,113,.12); border: 1px solid rgba(46,204,113,.35); }
 .sst-chip-ret { color: var(--text-dim); background: rgba(255,255,255,.05); border: 1px solid var(--border); }
 .sst-chip-mis { color: #4a9eff; background: rgba(74,158,255,.12); border: 1px solid rgba(74,158,255,.3); }
-.sst-stays { display: block; font-size: .7rem; color: var(--text-dim); margin-top: 1px; }
+.sst-stays { font-size: .72rem; color: var(--text-dim); white-space: nowrap; }
 .sst-tag { font-weight: 600; }
 .sst-tag-self { color: var(--accent); }
 .sst-tag-ally { color: var(--green, #2ecc71); }

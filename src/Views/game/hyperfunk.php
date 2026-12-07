@@ -91,7 +91,7 @@ $unreadCounts = [
                     <span class="hf-item-time"><?= date('d.m. H:i', strtotime($msg['sent_at'])) ?></span>
                 </div>
                 <div class="hf-item-subject <?= $isUnread ? 'font-bold' : '' ?>">
-                    <?= htmlspecialchars($msg['subject']) ?>
+                    <?= $msg['subject'] !== '' ? htmlspecialchars($msg['subject']) : '<span class="text-muted">(kein Betreff)</span>' ?>
                 </div>
                 <div class="hf-item-preview">
                     <?= htmlspecialchars(mb_substr(strip_tags($msg['body']), 0, 80)) ?>…

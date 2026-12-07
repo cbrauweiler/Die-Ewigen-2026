@@ -75,6 +75,14 @@ function runKT(\DieEwigen\Core\Database $db, array $server, \DieEwigen\Core\Data
          WHERE status IN ('outbound','returning') AND arrives_in_ticks > 0"
     );
 
+    // Verteidigende Flotten: Restdauer VOR den Ankünften verringern. Eine Verteidigung mit
+    // X KT kämpft so im Ankunfts-KT + X weiteren KT (X = 3 → 4 Kampfticks), wie es Sektorstatus
+    // und Militär anzeigen. Bei 0 kämpft sie in diesem KT noch mit und fliegt danach heim.
+    $db->execute(
+        "UPDATE fleets SET defend_ticks_remaining = defend_ticks_remaining - 1
+         WHERE status='defending' AND defend_ticks_remaining > 0"
+    );
+
     // Angekommene Flotten verarbeiten
     $arrived = $db->fetchAll(
         "SELECT * FROM fleets WHERE arrives_in_ticks = 0 AND status IN ('outbound','returning')"
@@ -122,12 +130,6 @@ function runKT(\DieEwigen\Core\Database $db, array $server, \DieEwigen\Core\Data
         sendSystemMessage($db, $rf['player_id'], 'Flotte zurückgekehrt',
             "Flotte {$rf['slot_number']}{$fromStr} ist sicher heimgekehrt.", 'combat');
     }
-
-    // Verteidigende Flotten: defend_ticks_remaining dekrementieren
-    $db->execute(
-        "UPDATE fleets SET defend_ticks_remaining = defend_ticks_remaining - 1
-         WHERE status='defending' AND defend_ticks_remaining > 0"
-    );
 
     // Verteidigende Flotten die fertig sind → zurückfliegen
     $doneDefending = $db->fetchAll(
@@ -198,9 +200,9 @@ function processArrivedFleet(\DieEwigen\Core\Database $db, array $fleet, array $
             [$fleet['id']]
         );
         sendSystemMessage($db, $pid, 'Flotte angekommen',
-            "Deine Flotte ist am Verteidigungsziel angekommen und verteidigt für {$fleet['defend_ticks']} KT.");
+            "Deine Flotte ist am Verteidigungsziel angekommen und verteidigt in diesem und den nächsten {$fleet['defend_ticks']} KT.");
         sendSystemMessage($db, $targetId, 'Verstärkung angekommen',
-            "Eine verbündete Flotte unterstützt dein System für {$fleet['defend_ticks']} KT.");
+            "Eine verbündete Flotte unterstützt dein System in diesem und den nächsten {$fleet['defend_ticks']} KT.");
         return;
     }
 

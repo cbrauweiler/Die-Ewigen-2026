@@ -326,9 +326,9 @@ final class NpcCommander
 
                     $travel = $this->dispatcher->travelTime($npc, $ships, $targetId, (int)$w['sector_num'], false);
                     if ($travel > $eta) continue;          // käme zu spät
-                    // Ankunft in KT $travel, verteidigt $hold KT (inkl. Ankunfts-KT) →
-                    // muss bis KT $eta bleiben: hold ≥ eta − travel + 1 (max. 3).
-                    $need = $eta - $travel + 1;
+                    // Ankunft in KT $travel, verteidigt dort + $hold weitere KT →
+                    // muss bis KT $eta bleiben: hold ≥ eta − travel (max. 3).
+                    $need = $eta - $travel;
                     if ($need > 3) continue;               // noch zu früh, später losfliegen
                     $hold = min(3, $need + 1);             // + 1 KT Puffer für Nachzügler
 

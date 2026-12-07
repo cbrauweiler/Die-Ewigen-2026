@@ -62,7 +62,7 @@ $raceCell = static function (int $pid, ?string $race) use ($raceVis, $raceAbbr, 
 $orderChip = static function (string $kind, int $stays = 0): string {
     return match ($kind) {
         'attack'    => '<span class="sst-chip sst-chip-att">Angriff</span>',
-        'defend'    => '<span class="sst-chip sst-chip-def">Verteidigung</span><small class="sst-stays">bleibt ' . $stays . ' KT</small>',
+        'defend'    => '<span class="sst-chip sst-chip-def">Verteidigung</span> <small class="sst-stays" title="verteidigt ab Ankunft + ' . $stays . ' KT">(+' . $stays . ' KT)</small>',
         'defending' => '<span class="sst-chip sst-chip-def">verteidigt</span>',
         'mission'   => '<span class="sst-chip sst-chip-mis">Mission</span>',
         default     => '<span class="sst-chip sst-chip-ret">Rückflug</span>',

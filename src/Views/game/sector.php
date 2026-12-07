@@ -461,14 +461,25 @@ function goToSector(val) {
     const n = Math.max(1, Math.min(<?= $maxSectorNum ?>, parseInt(val)||1));
     window.location.href = '<?= url('/game/'.$slug.'/sector/') ?>'+n;
 }
-document.getElementById('sector-input')?.addEventListener('keydown', function(e){
-    if(e.key==='Enter'){e.preventDefault();goToSector(this.value);}
-});
-
 // Blättern: Pfeiltasten ← / → (nicht beim Tippen in Feldern)
 (function () {
     const cur = <?= (int)$currentNum ?>, max = <?= (int)$maxSectorNum ?>;
     const go = d => { const n = cur + d; if (n >= 1 && n <= max) goToSector(n); };
+    const inp = document.getElementById('sector-input');
+
+    if (inp) {
+        inp.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter') { e.preventDefault(); goToSector(this.value); return; }
+            // Sektorfeld ist beim Aufruf markiert: solange nichts getippt wurde, blättern ← / → weiter
+            if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+            if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && parseInt(this.value, 10) === cur) {
+                e.preventDefault(); go(e.key === 'ArrowLeft' ? -1 : +1);
+            }
+        });
+        // Beim Aufruf markieren, damit man direkt eine Sektornummer tippen kann
+        // (nur mit Maus/Trackpad – auf dem Handy würde sonst die Tastatur aufklappen)
+        if (window.matchMedia('(pointer: fine)').matches) { inp.focus({ preventScroll: true }); inp.select(); }
+    }
 
     document.addEventListener('keydown', e => {
         if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;

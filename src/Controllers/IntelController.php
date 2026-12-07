@@ -47,8 +47,9 @@ class IntelController extends GameController
         // Vorbelegung aus Sektoransicht (?target=X:Y&action=probe|agent) bzw. nach einem Einsatz
         $targetCoord = trim($_GET['target'] ?? '');
         $action      = $_GET['action'] ?? '';
-        $lastMission = $_SESSION['intel_last_mission'] ?? 'messages';
-        $lastCount   = (int)($_SESSION['intel_last_count'] ?? $agents);
+        // Agenteneinsatz: immer alle Agenten und „Nachrichten“ vorbelegt (kein Merken des letzten Auftrags)
+        $lastMission = 'messages';
+        $lastCount   = $agents;
 
         // Letzte Einsätze wie im Original: die letzten 5 Ziele (Koordinaten + Name)
         $log = $db->fetchAll(
@@ -166,7 +167,6 @@ class IntelController extends GameController
         $mission = (string)($_POST['mission'] ?? '');
         if (!isset(Intel::MISSIONS[$mission])) $mission = 'messages';
         $def = Intel::MISSIONS[$mission];
-        $_SESSION['intel_last_mission'] = $mission;
 
         [$target, $coordQuery] = $this->targetFromRequest($db, 'agent');
         $tid = (int)$target['id'];
@@ -179,7 +179,6 @@ class IntelController extends GameController
 
         $myAgents = (int)($db->fetchValue("SELECT quantity FROM intel_agents WHERE player_id=?", [$pid]) ?? 0);
         $count    = min(max(0, (int)($_POST['agent_count'] ?? 0)), $myAgents);
-        $_SESSION['intel_last_count'] = $count;
         if ($count < 1) $this->fail('Keine Agenten für den Einsatz verfügbar.', $coordQuery);
 
         // Transmitterstrecke: gleicher Sektor → beide Planetare Börse, sonst beide Weltraumhandelsgilde

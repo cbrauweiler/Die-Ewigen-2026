@@ -130,8 +130,9 @@ class HyperfunkController extends GameController
         $subject = trim($_POST['subject'] ?? '');
         $body    = trim($_POST['body']    ?? '');
 
-        if (!$subject || !$body) {
-            $_SESSION['game_error'] = 'Betreff und Nachricht ausfüllen.';
+        // Betreff ist optional (Anzeige dann „(kein Betreff)“)
+        if ($body === '') {
+            $_SESSION['game_error'] = 'Bitte eine Nachricht eingeben.';
             header('Location: ' . url('/game/'.$this->slug.'/hyperfunk/compose')); exit;
         }
 

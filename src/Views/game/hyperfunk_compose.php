@@ -72,7 +72,7 @@ require ROOT . '/src/Views/game/partials/layout_start.php';
             <label>Betreff</label>
             <input type="text" name="subject" maxlength="128"
                    value="<?= htmlspecialchars(($replyTo ? 'AW: '.$replyTo['subject'] : '')) ?>"
-                   placeholder="Betreff eingeben...">
+                   placeholder="Betreff (optional)">
         </div>
 
         <!-- BBCode Toolbar -->

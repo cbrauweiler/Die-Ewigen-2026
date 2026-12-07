@@ -209,7 +209,7 @@ $actionLabel = [
                     <?= htmlspecialchars($msg['receiver_name'] ?? '?') ?>
                 </td>
                 <td style="font-size:0.82rem;">
-                    <?= htmlspecialchars($msg['subject']) ?>
+                    <?= $msg['subject'] !== '' ? htmlspecialchars($msg['subject']) : '(kein Betreff)' ?>
                 </td>
                 <td style="font-size:0.8rem; color:var(--text-dim); max-width:400px;">
                     <?= nl2br(htmlspecialchars(mb_substr($msg['body'], 0, 300))) ?>
