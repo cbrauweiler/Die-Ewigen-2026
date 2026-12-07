@@ -62,6 +62,11 @@ final class FleetDispatcher
         if (!$target)                       return $this->fail("Ziel {$targetSec}:{$targetSys} nicht gefunden.");
         if ((int)$target['id'] === $pid)    return $this->fail('Du kannst dich nicht selbst angreifen.');
 
+        // Eigene Allianz und Bündnispartner dürfen nicht angegriffen werden
+        if ($isAttack && self::isFriendly($db, $pid, (int)$target['id'])) {
+            return $this->fail('Mitglieder deiner Allianz und verbündeter Allianzen können nicht angegriffen werden.');
+        }
+
         // Zwangsurlaub / manueller Urlaub / Löschmodus: Ziel kann nicht angegriffen werden
         if ($isAttack && self::isPaused($target)) {
             return $this->fail('Dieser Spieler ist im Urlaubs- oder Löschmodus und kann nicht angegriffen werden.');
@@ -199,6 +204,30 @@ final class FleetDispatcher
             }
         }
         return $travel;
+    }
+
+    /**
+     * Befreundet = gleiche Allianz oder Allianzen mit angenommenem Bündnis (treaty).
+     * Befreundete Spieler dürfen sich nicht angreifen (Losschicken + Prüfung im KT).
+     */
+    public static function isFriendly(Database $db, int $a, int $b): bool
+    {
+        try {
+            $rows = $db->fetchAll("SELECT player_id, alliance_id FROM alliance_members WHERE player_id IN (?, ?)", [$a, $b]);
+            $ally = array_column($rows, 'alliance_id', 'player_id');
+            $aa = (int)($ally[$a] ?? 0);
+            $ab = (int)($ally[$b] ?? 0);
+            if (!$aa || !$ab) return false;
+            if ($aa === $ab) return true;
+            return (bool)$db->fetchValue(
+                "SELECT 1 FROM alliance_diplomacy WHERE type = 'treaty' AND accepted = 1
+                   AND ((alliance_id = ? AND target_alliance_id = ?) OR (alliance_id = ? AND target_alliance_id = ?))
+                 LIMIT 1",
+                [$aa, $ab, $ab, $aa]
+            );
+        } catch (\Throwable) {
+            return false;
+        }
     }
 
     /** Ist ein Spieler im Urlaubs- oder Löschmodus? */

@@ -668,6 +668,80 @@ class AdminController
     // Server bearbeiten
     // -------------------------------------------------------------------------
 
+    /** Server → Log: Protokoll der Cron-Läufe (WT/KT/NPC/Umzug), filterbar, plus Lücken in der Tick-Folge. */
+    public function serverLogs(array $params): void
+    {
+        $server = $this->serverModel->byId((int) $params['id']);
+        if (!$server) { http_response_code(404); return; }
+        $this->auth->requireServerAdmin($server['id']);
+
+        $portal = \DieEwigen\Core\Database::portal();
+        \DieEwigen\Core\TickLog::ensureTables($portal);
+        $config = $this->serverModel->config($server['id']);
+
+        $f = [
+            'type'   => array_key_exists($_GET['type'] ?? '', \DieEwigen\Core\TickLog::TYPES) ? $_GET['type'] : '',
+            'status' => $_GET['status'] ?? '',
+            'from'   => preg_match('/^\d{4}-\d{2}-\d{2}$/', $_GET['from'] ?? '') ? $_GET['from'] : '',
+            'to'     => preg_match('/^\d{4}-\d{2}-\d{2}$/', $_GET['to'] ?? '') ? $_GET['to'] : '',
+            'q'      => trim((string)($_GET['q'] ?? '')),
+        ];
+        if ($f['status'] !== 'problems' && !array_key_exists($f['status'], \DieEwigen\Core\TickLog::STATUS)) $f['status'] = '';
+
+        $where = ['server_id IN (?, 0)'];
+        $args  = [$server['id']];
+        if ($f['type'] !== '')   { $where[] = 'type = ?'; $args[] = $f['type']; }
+        if ($f['status'] === 'problems') $where[] = "status IN ('warning','error','skipped')";
+        elseif ($f['status'] !== '') { $where[] = 'status = ?'; $args[] = $f['status']; }
+        if ($f['from'] !== '')   { $where[] = 'started_at >= ?'; $args[] = $f['from'] . ' 00:00:00'; }
+        if ($f['to'] !== '')     { $where[] = 'started_at <= ?'; $args[] = $f['to'] . ' 23:59:59'; }
+        if ($f['q'] !== '')      { $where[] = '(message LIKE ? OR output LIKE ?)'; $args[] = '%' . $f['q'] . '%'; $args[] = '%' . $f['q'] . '%'; }
+        $sqlWhere = implode(' AND ', $where);
+
+        $perPage = 50;
+        $total   = (int)$portal->fetchValue("SELECT COUNT(*) FROM tick_runs WHERE {$sqlWhere}", $args);
+        $pages   = max(1, (int)ceil($total / $perPage));
+        $page    = min($pages, max(1, (int)($_GET['page'] ?? 1)));
+        $runs    = $portal->fetchAll(
+            "SELECT * FROM tick_runs WHERE {$sqlWhere} ORDER BY started_at DESC, id DESC LIMIT {$perPage} OFFSET " . (($page - 1) * $perPage),
+            $args
+        );
+
+        // Kennzahlen der letzten 24 h
+        $since = date('Y-m-d H:i:s', time() - 86400);
+        $stats = [];
+        foreach ($portal->fetchAll(
+            "SELECT type, status, COUNT(*) AS n, MAX(started_at) AS last FROM tick_runs
+             WHERE server_id IN (?, 0) AND started_at >= ? GROUP BY type, status", [$server['id'], $since]) as $r) {
+            $stats[$r['type']][$r['status']] = (int)$r['n'];
+            $stats[$r['type']]['last'] = max($stats[$r['type']]['last'] ?? '', $r['last']);
+        }
+
+        // Lücken in der Tick-Folge (Server-DB tick_log): Abstand > 1,5 × Intervall
+        $gaps = [];
+        try {
+            $sdb = \DieEwigen\Core\Database::named($server['db_name']);
+            foreach (['wt' => (int)($config['wt_interval'] ?? 60), 'kt' => (int)($config['kt_interval'] ?? 3)] as $t => $iv) {
+                $prev = null;
+                foreach ($sdb->fetchAll(
+                    "SELECT tick_number, executed_at FROM tick_log WHERE type = ? AND executed_at >= ? ORDER BY executed_at, id",
+                    [$t, $since]) as $row) {
+                    $ts = strtotime($row['executed_at']);
+                    if ($prev !== null && $ts - $prev['ts'] > max(1, $iv) * 60 * 1.5) {
+                        $gaps[] = ['type' => $t, 'from' => $prev['at'], 'to' => $row['executed_at'], 'tick' => (int)$row['tick_number'],
+                                   'minutes' => (int)round(($ts - $prev['ts']) / 60), 'missed' => max(1, (int)round(($ts - $prev['ts']) / 60 / max(1, $iv)) - 1)];
+                    }
+                    $prev = ['ts' => $ts, 'at' => $row['executed_at']];
+                }
+            }
+            usort($gaps, fn($a, $b) => strcmp($b['to'], $a['to']));
+        } catch (\Throwable) {
+        }
+
+        $auth = $this->auth;
+        require ROOT . '/src/Views/admin/server_logs.php';
+    }
+
     public function serverEdit(array $params): void
     {
         $server = $this->serverModel->byId((int) $params['id']);

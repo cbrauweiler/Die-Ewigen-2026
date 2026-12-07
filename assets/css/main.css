@@ -459,6 +459,8 @@ input[type="email"],
 input[type="url"],
 input[type="password"],
 input[type="number"],
+input[type="date"],
+input[type="datetime-local"],
 select,
 textarea {
     background: var(--bg-deep);

@@ -221,6 +221,7 @@ input[type="url"],
 input[type="password"],
 input[type="number"],
 input[type="datetime-local"],
+input[type="date"],
 select,
 textarea {
     background: rgba(var(--deep-rgb), 0.55);
@@ -757,3 +758,31 @@ footer .legal-links a::before { content: '·'; margin: 0 .6rem; text-decoration:
 .pg-st-open td { color: var(--gold); }
 .pg-st-locked td { color: var(--text-muted); }
 .pg-legend { margin-top: .6rem; font-size: .72rem; color: var(--text-muted); }
+
+/* ── Admin → Server → Log (Core/TickLog) ─────────────────────────────────── */
+.tl-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: .75rem; margin-bottom: 1.25rem; }
+.tl-stat { padding: .75rem 1rem; }
+.tl-stat-head { font-weight: 700; margin-bottom: .35rem; }
+.tl-stat-nums { display: flex; flex-wrap: wrap; gap: .6rem; font-size: .85rem; margin-bottom: .25rem; }
+.tl-stat-nums a { text-decoration: none; font-weight: 600; }
+.tl-ok { color: var(--green, #2ecc71); }
+.tl-warn { color: var(--gold, #f0b840); }
+.tl-err { color: var(--red, #e74c3c); }
+.tl-skip { color: var(--text-dim); }
+.tl-filter { display: flex; flex-wrap: wrap; gap: .75rem; align-items: flex-end; margin-bottom: 1.25rem; }
+.tl-filter .form-group { margin: 0; min-width: 130px; flex: 1; }
+.tl-count { padding: .6rem 1rem; font-size: .78rem; color: var(--text-dim); border-bottom: 1px solid var(--border); }
+.tl-table { width: 100%; border-collapse: collapse; font-size: .82rem; }
+.tl-table th, .tl-table td { padding: .4rem .6rem; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+.tl-table .num { text-align: right; white-space: nowrap; }
+.tl-type { font-weight: 700; font-family: var(--font-mono, monospace); }
+.tl-chip { display: inline-block; padding: .05rem .45rem; border-radius: 3px; font-size: .72rem; font-weight: 600; border: 1px solid currentColor; white-space: nowrap; }
+.tl-row-error td:first-child { box-shadow: inset 3px 0 0 var(--red, #e74c3c); }
+.tl-row-warning td:first-child { box-shadow: inset 3px 0 0 var(--gold, #f0b840); }
+.tl-msg { min-width: 260px; word-break: break-word; }
+.tl-msg summary { cursor: pointer; }
+.tl-out { margin: .4rem 0 0; padding: .5rem .6rem; max-height: 420px; overflow: auto; white-space: pre-wrap; font-size: .74rem; line-height: 1.4;
+          background: rgba(0,0,0,.35); border: 1px solid var(--border); border-radius: 4px; }
+.tl-pager { display: flex; justify-content: center; align-items: center; gap: 1rem; padding: .6rem; }
+
+input[type="date"], input[type="datetime-local"] { color-scheme: dark; }

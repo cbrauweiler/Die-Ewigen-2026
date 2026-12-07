@@ -162,6 +162,7 @@ $router->get ('/admin',                        [AdminController::class, 'dashboa
 $router->get ('/admin/server/create',          [AdminController::class, 'serverCreate']);
 $router->post('/admin/server/create',          [AdminController::class, 'serverCreatePost']);
 $router->get ('/admin/server/{id}/edit',       [AdminController::class, 'serverEdit']);
+$router->get ('/admin/server/{id}/logs',       [AdminController::class, 'serverLogs']);
 $router->get ('/admin/server/{id}/players',    [AdminController::class, 'serverPlayers']);
 $router->post('/admin/server/{id}/players/bulk',[AdminController::class, 'serverPlayersBulk']);
 $router->get ('/admin/server/{id}/trade-audit',[AdminController::class, 'tradeAudit']);

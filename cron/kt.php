@@ -265,6 +265,18 @@ function resolveCombat(\DieEwigen\Core\Database $db, array $fleets, int $targetI
         $attRace   = $attPlayer['race'] ?? 'eternal';
         $attShips  = array_filter(json_decode($fleetRow['ships_json'] ?? '{}', true) ?? [], fn($q) => $q > 0);
 
+        // Inzwischen befreundet (Allianzbeitritt/Bündnis während des Flugs)? → kein Kampf, Heimflug
+        if (\DieEwigen\Core\FleetDispatcher::isFriendly($db, (int)$pid, (int)$targetId)) {
+            echo "[KT]  Flotte {$fleetRow['id']}: Ziel ist inzwischen verbündet, Angriff abgebrochen.\n";
+            $db->execute(
+                "UPDATE fleets SET status='returning', mission='return', arrives_in_ticks=?, ticks_total=? WHERE id=?",
+                [(int)($fleetRow['ticks_total'] ?? 2), (int)($fleetRow['ticks_total'] ?? 2), $fleetRow['id']]
+            );
+            sendSystemMessage($db, (int)$pid, 'Angriff abgebrochen',
+                'Deine Flotte hat den Angriff abgebrochen, weil das Ziel inzwischen zu deiner Allianz oder einer verbündeten Allianz gehört. Sie fliegt nach Hause.');
+            continue;
+        }
+
         if (empty($attShips)) {
             echo "[KT]  Leere Angreifer-Flotte {$fleetRow['id']}, heimschicken.\n";
             $db->execute(

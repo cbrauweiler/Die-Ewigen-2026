@@ -23,14 +23,6 @@ if (is_file(ROOT . '/storage/maintenance.flag')) {
     exit(0);
 }
 
-// Lock
-$lockFile = ROOT . '/cron/cron.lock';
-$lockFp   = fopen($lockFile, 'w');
-if (!flock($lockFp, LOCK_EX | LOCK_NB)) { exit(0); }
-register_shutdown_function(function() use ($lockFp) {
-    flock($lockFp, LOCK_UN); fclose($lockFp);
-});
-
 // Autoloader (PSR-4: DieEwigen\... → src/...), wie in index.php
 spl_autoload_register(function (string $class): void {
     if (!str_starts_with($class, 'DieEwigen\\')) return;
@@ -41,6 +33,23 @@ use DieEwigen\Core\Database;
 use DieEwigen\Core\NpcCommander;
 use DieEwigen\Core\NpcProfile;
 use DieEwigen\Core\RoundManager;
+use DieEwigen\Core\TickLog;
+
+// Lock: läuft der vorige Aufruf noch, wird dieser übersprungen. Fällige WT/KT gehen dabei
+// nicht verloren – TickLog::claim() holt sie im nächsten Aufruf nach – und es wird protokolliert.
+$lockFile = ROOT . '/cron/cron.lock';
+$lockFp   = fopen($lockFile, 'w');
+if (!flock($lockFp, LOCK_EX | LOCK_NB)) {
+    try {
+        TickLog::write(Database::portal(), 0, 'cron', 'skipped', null, null, null,
+            'Vorheriger Cron-Lauf läuft noch – Aufruf übersprungen, fällige Ticks folgen im nächsten Lauf.');
+    } catch (\Throwable) {
+    }
+    exit(0);
+}
+register_shutdown_function(function() use ($lockFp) {
+    flock($lockFp, LOCK_UN); fclose($lockFp);
+});
 
 // PHP-Binary des aktuell laufenden Prozesses
 $phpBin = PHP_BINARY;
@@ -61,19 +70,28 @@ foreach ($servers as $server) {
     $ktInterval = max(1, (int)($cfg['kt_interval'] ?? 3));
     $npcEnabled = (int)($cfg['npc_enabled'] ?? 0);
 
-    if ($epochMinute % $wtInterval === 0) {
+    $sid    = (int)$server['id'];
+    $srvDbT = Database::named($server['db_name']);
+    $tickNo = fn(string $t) => fn() => (int)$srvDbT->fetchValue(
+        "SELECT COALESCE(MAX(tick_number),0) FROM tick_log WHERE type = ?", [$t]);
+
+    // WT/KT nach Zeitfenstern (TickLog::claim): ausgefallene Cron-Aufrufe werden nachgeholt,
+    // jeder Lauf landet im Protokoll (Admin → Server → Log)
+    $wtDue = TickLog::claim($portalDb, $sid, 'wt', $epochMinute, $wtInterval);
+    if ($wtDue !== null) {
         echo "[CRON] WT: {$server['slug']}\n";
-        passthru("{$phpBin} " . ROOT . "/cron/wt.php " . escapeshellarg($server['slug']) . " 2>&1");
+        TickLog::run($portalDb, $sid, 'wt', ROOT . '/cron/wt.php', $server['slug'], $tickNo('wt'), $wtDue);
     }
 
-    if ($epochMinute % $ktInterval === 0) {
+    $ktDue = TickLog::claim($portalDb, $sid, 'kt', $epochMinute, $ktInterval);
+    if ($ktDue !== null) {
         echo "[CRON] KT: {$server['slug']}\n";
-        passthru("{$phpBin} " . ROOT . "/cron/kt.php " . escapeshellarg($server['slug']) . " 2>&1");
+        TickLog::run($portalDb, $sid, 'kt', ROOT . '/cron/kt.php', $server['slug'], $tickNo('kt'), $ktDue);
     }
 
-    if ($npcEnabled && $epochMinute % $wtInterval === 0) {
+    if ($npcEnabled && $wtDue !== null) {
         echo "[CRON] NPC: {$server['slug']}\n";
-        passthru("{$phpBin} " . ROOT . "/cron/npc.php " . escapeshellarg($server['slug']) . " 2>&1");
+        TickLog::run($portalDb, $sid, 'npc', ROOT . '/cron/npc.php', $server['slug']);
     }
 
     // NPC-Präsenz (online NPCs minütlich als aktiv markieren) + Kampf-KI
@@ -92,7 +110,7 @@ foreach ($servers as $server) {
 
     if ($minute % 10 === 0) {
         echo "[CRON] Relocation: {$server['slug']}\n";
-        passthru("{$phpBin} " . ROOT . "/cron/relocation.php " . escapeshellarg($server['slug']) . " 2>&1");
+        TickLog::run($portalDb, $sid, 'relocation', ROOT . '/cron/relocation.php', $server['slug']);
     }
 }
 
@@ -197,6 +215,7 @@ if ((int)date('i') === 7) {
 
 // täglich 03:17: IP/Browserkennung in Protokollen nach log_retention_days entfernen
 if (date('H:i') === '03:17') {
+    TickLog::cleanup($portalDb, 30); // Tick-Protokoll 30 Tage
     $retDays = (int)\DieEwigen\Core\Settings::get('log_retention_days', '90');
     if ($retDays > 0) {
         $cut = date('Y-m-d H:i:s', time() - $retDays * 86400);

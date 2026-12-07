@@ -363,6 +363,14 @@ Backups zur Referenz: `install/Backup-PortalDB_*.sql`, `install/Backup-ServerDB_
 - **Kollektor-Belohnungen ohne Obergrenze**: `collector_max` ist nur die Baugrenze (ResourceController). Missionen (und Fortschrittsbelohnungen) geben Kollektoren auch darüber hinaus.
 - Militär → Flotteninfo zeigt „Fracht“ je Flotte (`Missions::cargoPerShip` + `cargoOf`, live im JS über `SHIP_DEFS[].cargo`).
 
+## Allianz-Schutz & Tick-Protokoll (Stand: 07.12.2026)
+- **Kein Angriff auf Freunde**: `FleetDispatcher::isFriendly($db, $a, $b)` = gleiche Allianz oder Bündnis (`alliance_diplomacy` type `treaty`, accepted = 1, beide Richtungen). `FleetDispatcher::send` lehnt solche Angriffe ab (gilt auch für NPCs). Wird das Ziel während des Flugs befreundet, bricht `cron/kt.php` (resolveCombat) den Angriff ab: Flotte fliegt heim, Nachricht „Angriff abgebrochen“.
+- **`src/Core/TickLog.php`** taktet WT/KT nach Zeitfenstern statt `Minute % Intervall == 0`: Slot = ⌊Epoch-Minute ÷ Intervall⌋, fällig wenn Slot > `tick_schedule.last_slot` (Portal-DB, bedingtes UPDATE gegen Doppelläufe). Fällt der Cron-Aufruf zur Taktminute aus (Lock: voriger Lauf rechnet noch), holt der nächste Aufruf den Tick nach (Warnung „verspätet“); mehrere verpasste Fenster → nur einer nachgeholt, Warnung mit Anzahl. Erster Lauf rastet ohne Nachholen ein.
+- `TickLog::run` startet wt/kt/npc/relocation per `proc_open`, reicht die Ausgabe durch und schreibt `tick_runs` (Portal-DB: server_id, type, status ok/warning/error/skipped, Dauer, Tick-Nr., Meldung, Ausgabe ≤ 60 KB). Fehler = Fatal/Exception/FEHLER/SQLSTATE/Exit ≠ 0 oder **tick_log-Nummer nicht gestiegen** („Kein WT gezählt“). Übersprungene Cron-Aufrufe = `type cron`, `server_id 0`. Aufräumen nach 30 Tagen (03:17).
+- **Admin → Server → Log** (`/admin/server/{id}/logs`, `AdminController::serverLogs`, View `admin/server_logs.php`, CSS `.tl-*`): 24-h-Zähler je Art, Lücken in der `tick_log`-Folge (> 1,5 × Intervall), Filter Art/Status („nur Probleme“)/Zeitraum/Volltext, Ausgabe aufklappbar.
+- Stündlich (:07) und täglich (03:17) laufen weiter zur exakten Minute (kein Nachholen).
+- Migration `2026-12-17_tick_runs.sql` (portal).
+
 ## Tarnvorrichtung (Original: Z-Zerstörer, Stand: 06.12.2026)
 - Techtree-Editor → Kampfwerte → je Rasse Checkbox „Tarnvorrichtung“ (nur Schiffe) = `race_stats.<rasse>.cloak`. Standard: nur Zerstörer der Ztahara (Seed + Migration `2026-12-16_ship_cloak.sql`).
 - Wirkung wie im Original: getarnte Schiffe einer **angreifenden** Flotte sieht das Ziel nicht – Sektorstatus (Schiffe, FP, Verlauf je Kampftick, auch in „Sektorflotten“), Entdeckungsmeldung, 📣-Allianzmeldung, Kopfzeile „Feindliche Flotten“, Geheimdienst-Systemstatus. Bei Verteidigung und im Kampf zählen sie normal.

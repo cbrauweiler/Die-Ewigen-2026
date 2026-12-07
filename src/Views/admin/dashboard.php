@@ -129,6 +129,7 @@ require ROOT . '/src/Views/partials/header.php';
 
                         <td style="text-align:right;">
                             <div style="display:flex; gap:0.5rem; justify-content:flex-end;">
+                                <a href="<?= url("/admin/server/{$tid}/logs") ?>" class="btn btn-ghost btn-sm" title="Protokoll der WT/KT-Läufe">Log</a>
                                 <a href="<?= url("/admin/server/{$tid}/edit") ?>" class="btn btn-outline btn-sm">Bearbeiten</a>
                                 <?php if ($srv['type'] === 'dev'): ?>
                                 <form method="post" action="<?= url("/admin/server/{$tid}/reset") ?>"
