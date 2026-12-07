@@ -260,7 +260,7 @@ CREATE TABLE IF NOT EXISTS `hyperfunk` (
 CREATE TABLE IF NOT EXISTS `messages` (
     `id`         INT UNSIGNED NOT NULL AUTO_INCREMENT,
     `player_id`  INT UNSIGNED NOT NULL,
-    `type`       ENUM('building','research','ship','defense','collector','probe','agent','combat','intel','sector','tronic','erhabener','system') NOT NULL DEFAULT 'system',
+    `type`       VARCHAR(20)  NOT NULL DEFAULT 'system',
     `subject`    VARCHAR(128) NOT NULL,
     `body`       TEXT         NOT NULL,
     `is_read`    TINYINT(1)   NOT NULL DEFAULT 0,

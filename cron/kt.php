@@ -158,10 +158,8 @@ function runKT(\DieEwigen\Core\Database $db, array $server, \DieEwigen\Core\Data
             $db->execute("UPDATE erhabener SET active=0");
             $portalDb->execute("UPDATE servers SET status='finished' WHERE slug=?", [$server['slug']]);
             $wt_msg = "Du hast die Runde gewonnen! Herzlichen Glückwunsch.";
-            $db->execute(
-                "INSERT INTO messages (sender_id, receiver_id, folder, subject, body, sent_at) VALUES (NULL,?,'inbox','RUNDENENDE – SIEG!',?,NOW())",
-                [(int)$erh['player_id'], $wt_msg]
-            );
+            // (vorher mit Hyperfunk-Spalten sender_id/receiver_id/folder → scheiterte still)
+            sendSystemMessage($db, (int)$erh['player_id'], 'RUNDENENDE – SIEG!', $wt_msg, 'erhabener');
             echo "[KT]  RUNDENENDE: Spieler {$erh['player_id']} hat gewonnen!\n";
         }
     } catch (\Throwable $e) {
@@ -1088,11 +1086,19 @@ function notifySectorLeadership(\DieEwigen\Core\Database $db, int $sectorId, str
 // =============================================================================
 function sendSystemMessage(\DieEwigen\Core\Database $db, int $playerId, string $subject, string $body, string $type = 'system'): void
 {
-    $db->insert('messages', [
+    $row = [
         'player_id' => $playerId,
         'type'      => $type,
         'subject'   => $subject,
         'body'      => $body,
         'sent_at'   => date('Y-m-d H:i:s'),
-    ]);
+    ];
+    try {
+        $db->insert('messages', $row);
+    } catch (\Throwable $e) {
+        // Unbekannter Typ (alte ENUM-Spalte) darf den KT nicht abbrechen → als 'system' zustellen
+        if ($type === 'system') throw $e;
+        echo "[KT]  Warning: Nachrichtentyp '{$type}' abgelehnt, als 'system' gesendet\n";
+        $db->insert('messages', ['type' => 'system'] + $row);
+    }
 }

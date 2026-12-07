@@ -1379,11 +1379,29 @@ function flushSystemMessages(\DieEwigen\Core\Database $db): void
     $rows = $GLOBALS['__wtMessages'] ?? [];
     $GLOBALS['__wtMessages'] = [];
     foreach (array_chunk($rows, 200) as $chunk) {
-        $db->execute(
-            "INSERT INTO messages (player_id, type, subject, body, sent_at) VALUES "
-            . implode(',', array_fill(0, count($chunk), '(?, ?, ?, ?, ?)')),
-            array_merge(...$chunk)
-        );
+        try {
+            $db->execute(
+                "INSERT INTO messages (player_id, type, subject, body, sent_at) VALUES "
+                . implode(',', array_fill(0, count($chunk), '(?, ?, ?, ?, ?)')),
+                array_merge(...$chunk)
+            );
+        } catch (\Throwable $e) {
+            // Eine fehlerhafte Nachricht (z. B. Typ, den die Spalte nicht kennt) darf weder die
+            // übrigen Nachrichten noch den WT kosten: einzeln, notfalls als Typ 'system'.
+            echo "[WT]  Warning: Nachrichten-Block nicht gespeichert, einzeln: " . $e->getMessage() . "\n";
+            foreach ($chunk as $row) {
+                try {
+                    $db->execute("INSERT INTO messages (player_id, type, subject, body, sent_at) VALUES (?, ?, ?, ?, ?)", $row);
+                } catch (\Throwable) {
+                    try {
+                        $row[1] = 'system';
+                        $db->execute("INSERT INTO messages (player_id, type, subject, body, sent_at) VALUES (?, ?, ?, ?, ?)", $row);
+                    } catch (\Throwable $e2) {
+                        echo "[WT]  Warning: Nachricht an Spieler {$row[0]} nicht gespeichert: " . $e2->getMessage() . "\n";
+                    }
+                }
+            }
+        }
     }
 }
 

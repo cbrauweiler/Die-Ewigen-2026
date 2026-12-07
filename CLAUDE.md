@@ -372,6 +372,9 @@ Backups zur Referenz: `install/Backup-PortalDB_*.sql`, `install/Backup-ServerDB_
 - Migration `2026-12-17_tick_runs.sql` (portal).
 - `kt.php` prüft die Intervallminute nur noch ohne Slug (manueller Aufruf); mit Slug entscheidet cron.php – sonst fielen nachgeholte KT still aus.
 
+- **Verschluckte WT (Ursache, 07.12.2026):** `messages.type` war ein ENUM ohne `artifact`. Im Strict Mode scheiterte jede Sektorartefakt-Nachricht (Kollektor-Spawn je Spieler, Sprung, Eroberung im KT) und brach den WT nach dem Ertrag ab – ohne Punkte, Geschenke, Siegprüfung und `tick_log`-Eintrag (live ~230 von 1440 WT/Tag). Migration `2026-12-18_messages_type_varchar.sql` macht die Spalte zu `VARCHAR(20)`; `flushSystemMessages` (wt.php) und `sendSystemMessage` (kt.php) weichen bei Ablehnung auf Typ `system` aus, damit eine Nachricht nie wieder einen Tick abbricht. Kategorie „System“ der Nachrichtenseite enthält `artifact`.
+- Rundenende-Nachricht in kt.php nutzte die Hyperfunk-Spalten (`sender_id/receiver_id/folder`) und scheiterte still – jetzt `sendSystemMessage(..., 'erhabener')`.
+
 ### Tick-Performance (Stand: 07.12.2026)
 - **Keine Abfragen je Spieler in WT/NPC-Schleifen.** Daten für alle Spieler mit je einer Abfrage laden (`WHERE player_id IN (…)` bzw. ganze Tabelle), Schreiben als Mehrzeilen-Upsert/`CASE`-Update. Auf dem Demo-NAS kostet jede Abfrage ~44 ms (prepare + execute + commit); WT dort 19,5 s → 2,6 s, NPC 22 s → 13 s bei vielen Aufträgen.
 - `wt.php`: `processIncome` (Gebäude/Kollektoren/Wandler vorgeladen, Gutschrift per `INSERT … ON DUPLICATE KEY UPDATE x = x + VALUES(x)`), `recalcAllPoints` (6 Tabellen-Abfragen, Punkte + Rang in einem `CASE`-Update, Rang bei Gleichstand nach id). Punkte entstehen NUR in `recalcAllPoints` (läuft vor Sektoraufstieg und Siegprüfung) – kein `points = points + …` mehr bei Bauten/Kollektoren.

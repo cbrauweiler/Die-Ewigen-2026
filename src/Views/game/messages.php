@@ -9,7 +9,7 @@ $catGroups = [
     'build' => ['label' => 'Bau',          'icon' => '⬡', 'types' => ['building','research','ship','defense','collector','probe','agent']],
     'combat'=> ['label' => 'Kampf',        'icon' => '⚔', 'types' => ['combat']],
     'intel' => ['label' => 'Geheimdienst', 'icon' => '◉', 'types' => ['intel']],
-    'system'=> ['label' => 'System',       'icon' => '⚙', 'types' => ['sector','tronic','erhabener','system']],
+    'system'=> ['label' => 'System',       'icon' => '⚙', 'types' => ['sector','artifact','tronic','erhabener','system']],
 ];
 $cat = $_GET['cat'] ?? 'all';
 if (!isset($catGroups[$cat])) $cat = 'all';
