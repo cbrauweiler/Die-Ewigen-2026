@@ -77,11 +77,12 @@ final class Converters
      * @param array|null $buildings Set building_type => …; null = aus der DB laden
      * @return array<string,float> gültige Anteile
      */
-    public static function normalize(Database $db, int $playerId, ?array $buildings = null): array
+    public static function normalize(Database $db, int $playerId, ?array $buildings = null, ?array $rows = null): array
     {
         $buildings ??= self::loadBuildings($db, $playerId);
 
-        $rows   = $db->fetchAll("SELECT active_resource, energy_share, type FROM converters WHERE player_id = ?", [$playerId]);
+        // $rows: vorgeladene converters-Zeilen (WT lädt sie für alle Spieler auf einmal)
+        $rows ??= $db->fetchAll("SELECT active_resource, energy_share, type FROM converters WHERE player_id = ?", [$playerId]);
         $stored = [];
         $clean  = count($rows) === count(self::RESOURCES);
         foreach ($rows as $r) {

@@ -54,6 +54,8 @@ foreach ($servers as $server) {
         runWT($db, $server, $portalDb);
     } catch (\Throwable $e) {
         echo "[WT] FEHLER: " . $e->getMessage() . "\n";
+        // Was bis zum Abbruch passiert ist, soll der Spieler trotzdem erfahren
+        try { flushSystemMessages($db); } catch (\Throwable) {}
         continue;
     }
 
@@ -75,60 +77,74 @@ function runWT(\DieEwigen\Core\Database $db, array $server, \DieEwigen\Core\Data
 {
     $cfg = loadConfig($db, $server['id'], $portalDb);
 
-    // Auto-Migration: optionale Spalten sicherstellen, damit der Cron auch auf
-    // älteren Servern ohne diese Spalten funktioniert.
-    foreach ([
-        "ALTER TABLE players ADD COLUMN IF NOT EXISTS vacation_started_at DATETIME DEFAULT NULL",
-        "ALTER TABLE players ADD COLUMN IF NOT EXISTS deletion_at DATETIME DEFAULT NULL",
-        "ALTER TABLE players ADD COLUMN IF NOT EXISTS deletion_relocated TINYINT(1) NOT NULL DEFAULT 0",
-        "ALTER TABLE players ADD COLUMN IF NOT EXISTS vacation_inactive TINYINT(1) NOT NULL DEFAULT 0",
-        "CREATE TABLE IF NOT EXISTS `sector_fleets` (
-            `id`               INT UNSIGNED NOT NULL AUTO_INCREMENT,
-            `origin_sector_id` INT UNSIGNED NOT NULL,
-            `target_sector_id` INT UNSIGNED NOT NULL,
-            `quantity`         INT UNSIGNED NOT NULL,
-            `status`           ENUM('outbound','returning') NOT NULL DEFAULT 'outbound',
-            `ticks_remaining`  SMALLINT UNSIGNED NOT NULL,
-            `ticks_total`      SMALLINT UNSIGNED NOT NULL,
-            `launched_by`      INT UNSIGNED DEFAULT NULL,
-            `launched_at`      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
-            PRIMARY KEY (`id`),
-            KEY `idx_origin` (`origin_sector_id`),
-            KEY `idx_target` (`target_sector_id`)
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
-        "CREATE TABLE IF NOT EXISTS `sector_artifacts` (
-            `id`              INT UNSIGNED NOT NULL AUTO_INCREMENT,
-            `artifact_key`    VARCHAR(64)  NOT NULL,
-            `sector_id`       INT UNSIGNED NOT NULL,
-            `ticks_in_sector` INT UNSIGNED NOT NULL DEFAULT 0,
-            `spawned_at`      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
-            `last_jump_at`    DATETIME     DEFAULT NULL,
-            PRIMARY KEY (`id`),
-            UNIQUE KEY `uq_artifact_key` (`artifact_key`),
-            KEY `idx_sector` (`sector_id`)
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
-    ] as $alter) {
-        try { $db->execute($alter); } catch (\Throwable) {}
-    }
+    // Laufzeit je Phase (steht in der Ausgabe → Admin → Server → Log)
+    $phT   = microtime(true);
+    $phLog = [];
+    $mark  = function (string $label) use (&$phT, &$phLog): void {
+        $now = microtime(true);
+        $phLog[] = $label . ' ' . (int)round(($now - $phT) * 1000) . 'ms';
+        $phT = $now;
+    };
 
-    // Portal-seitige ENUM-Erweiterung für Artefakte (idempotent, ignoriert Fehler).
-    try {
-        $portalDb->execute(
-            "ALTER TABLE techtree_items MODIFY COLUMN `category`
-             ENUM('buildings','research','ships','defenses','intel','sector_buildings','sector_artifacts') NOT NULL"
-        );
-        $portalDb->execute(
-            "ALTER TABLE techtree_categories MODIFY COLUMN `type`
-             ENUM('buildings','research','ships','defenses','intel','sector_buildings','sector_artifacts') NOT NULL"
-        );
-        $portalDb->execute(
-            "INSERT IGNORE INTO techtree_categories (`type`,`key`,`label`,`color`,`sort_order`,`active`)
-             VALUES ('sector_artifacts','general','Allgemein','var(--gold)',1,1)"
-        );
-    } catch (\Throwable) {}
+    // Auto-Migration: optionale Spalten sicherstellen, damit der Cron auch auf
+    // älteren Servern ohne diese Spalten funktioniert. Nur wenn etwas fehlt –
+    // vorher liefen die 8 DDL-Befehle (inkl. ALTER auf techtree_items) bei jedem WT.
+    if (!wtSchemaComplete($db, $portalDb)) {
+        foreach ([
+            "ALTER TABLE players ADD COLUMN IF NOT EXISTS vacation_started_at DATETIME DEFAULT NULL",
+            "ALTER TABLE players ADD COLUMN IF NOT EXISTS deletion_at DATETIME DEFAULT NULL",
+            "ALTER TABLE players ADD COLUMN IF NOT EXISTS deletion_relocated TINYINT(1) NOT NULL DEFAULT 0",
+            "ALTER TABLE players ADD COLUMN IF NOT EXISTS vacation_inactive TINYINT(1) NOT NULL DEFAULT 0",
+            "CREATE TABLE IF NOT EXISTS `sector_fleets` (
+                `id`               INT UNSIGNED NOT NULL AUTO_INCREMENT,
+                `origin_sector_id` INT UNSIGNED NOT NULL,
+                `target_sector_id` INT UNSIGNED NOT NULL,
+                `quantity`         INT UNSIGNED NOT NULL,
+                `status`           ENUM('outbound','returning') NOT NULL DEFAULT 'outbound',
+                `ticks_remaining`  SMALLINT UNSIGNED NOT NULL,
+                `ticks_total`      SMALLINT UNSIGNED NOT NULL,
+                `launched_by`      INT UNSIGNED DEFAULT NULL,
+                `launched_at`      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (`id`),
+                KEY `idx_origin` (`origin_sector_id`),
+                KEY `idx_target` (`target_sector_id`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+            "CREATE TABLE IF NOT EXISTS `sector_artifacts` (
+                `id`              INT UNSIGNED NOT NULL AUTO_INCREMENT,
+                `artifact_key`    VARCHAR(64)  NOT NULL,
+                `sector_id`       INT UNSIGNED NOT NULL,
+                `ticks_in_sector` INT UNSIGNED NOT NULL DEFAULT 0,
+                `spawned_at`      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                `last_jump_at`    DATETIME     DEFAULT NULL,
+                PRIMARY KEY (`id`),
+                UNIQUE KEY `uq_artifact_key` (`artifact_key`),
+                KEY `idx_sector` (`sector_id`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        ] as $alter) {
+            try { $db->execute($alter); } catch (\Throwable) {}
+        }
+
+        // Portal-seitige ENUM-Erweiterung für Artefakte (idempotent, ignoriert Fehler).
+        try {
+            $portalDb->execute(
+                "ALTER TABLE techtree_items MODIFY COLUMN `category`
+                 ENUM('buildings','research','ships','defenses','intel','sector_buildings','sector_artifacts') NOT NULL"
+            );
+            $portalDb->execute(
+                "ALTER TABLE techtree_categories MODIFY COLUMN `type`
+                 ENUM('buildings','research','ships','defenses','intel','sector_buildings','sector_artifacts') NOT NULL"
+            );
+            $portalDb->execute(
+                "INSERT IGNORE INTO techtree_categories (`type`,`key`,`label`,`color`,`sort_order`,`active`)
+                 VALUES ('sector_artifacts','general','Allgemein','var(--gold)',1,1)"
+            );
+        } catch (\Throwable) {}
+    }
+    $mark('Schema');
 
     // 0. Inaktive Accounts → Urlaubsmodus (sofort beendbar) + Sektor 1
     processInactivePlayers($db, $cfg);
+    $mark('Inaktive');
 
     // Pausierte Spieler (manueller Urlaub, befristeter Urlaub oder Löschmodus)
     // bekommen weder Ressourcen noch Baufortschritt.
@@ -174,6 +190,7 @@ function runWT(\DieEwigen\Core\Database $db, array $server, \DieEwigen\Core\Data
         processFinished($db, $item, $cfg);
     }
     $db->execute("DELETE FROM build_queue WHERE ticks_remaining = 0");
+    $mark('Bauschleife');
 
     // 2b. Sektor-Bauschleife verarbeiten (Sektorgebäude/Schiffe/Sonden)
     processSectorQueue($db);
@@ -181,12 +198,14 @@ function runWT(\DieEwigen\Core\Database $db, array $server, \DieEwigen\Core\Data
     // 2c. Handel: eingetroffene Schiffslieferungen + abgelaufene Anbote
     processTradeDeliveries($db);
     processTradeExpirations($db);
+    $mark('Sektor/Handel');
 
     // 2d. Missionen laufen seit 08.12.2026 im KT (cron/kt.php)
 
     // 3a. Sektorartefakte: Sprung-Logik & passive Bonus-Ressourcen vor processPlayerWT,
     //     damit der Kollektor-Output-Bonus beim Wandler-Schritt schon greift.
     $artifactSectorBonus = processSectorArtifactsPhase1($db, $cfg, $portalDb);
+    $mark('Artefakte');
 
     // 3b. Kollektoren → Energie → Wandler → Ressourcen — pausierte Spieler ausschließen
     $players = $db->fetchAll(
@@ -198,25 +217,27 @@ function runWT(\DieEwigen\Core\Database $db, array $server, \DieEwigen\Core\Data
     // Geheimdienst-Sabotage „Kollektoren“: −sab_collector_malus Energie je Kollektor (Original: 6)
     $sabotaged = \DieEwigen\Core\Intel::activeAll($db, (int)$db->fetchValue("SELECT COALESCE(MAX(tick_number),0) FROM tick_log WHERE type='wt'"));
     $sabMalus  = \DieEwigen\Core\Intel::sabotageParams('collector', $cfg)['effect'];
-    foreach ($players as $p) {
-        $boost = (float)($artifactSectorBonus['collector_pct'][$p['sector_id']] ?? 0);
-        processPlayerWT($db, $p, $cfg, $boost, isset($sabotaged[(int)$p['id']]['collector']) ? $sabMalus : 0.0);
-    }
+    processIncome($db, $players, $cfg, $artifactSectorBonus['collector_pct'] ?? [], $sabotaged, $sabMalus);
+    $mark('Ertrag');
 
     // 3c. Kollektor-Spawn-Effekte (würfeln pro Spieler im Sektor)
     processSectorArtifactsPhase2($db, $cfg, $artifactSectorBonus, $players);
 
     // 4. Zufallsgeschenke (Tronic, Kollektor, Agent) — unabhängige Rolls pro Spieler
     distributeRandomGifts($db, $players, $cfg);
+    $mark('Geschenke');
 
     // 4b. Account-Löschmodus: Sektor-1-Move nach 1 Tag, Komplettlöschung nach 7 Tagen
     processAccountDeletions($db, $portalDb, (int)$server['id']);
+    $mark('Löschmodus');
 
-    // 5. Sektor-Aufstieg prüfen
-    markPlayersForRelocation($db, $cfg);
-
-    // 6. Punkte für alle Spieler neu berechnen (sauber, nicht kumulativ)
+    // 5. Punkte für alle Spieler neu berechnen (sauber, nicht kumulativ). Vor dem
+    //    Sektoraufstieg, damit dieser die Punkte inkl. der Bauten dieses WT sieht.
     recalcAllPoints($db, $cfg, $portalDb);
+    $mark('Punkte');
+
+    // 6. Sektor-Aufstieg prüfen
+    markPlayersForRelocation($db, $cfg);
 
     // 7. Spielerzahlen pro Sektor aktualisieren
     $db->execute(
@@ -226,6 +247,11 @@ function runWT(\DieEwigen\Core\Database $db, array $server, \DieEwigen\Core\Data
 
     // 8. Siegbedingung prüfen
     checkVictory($db, $cfg, $portalDb, (int)$server['id']);
+    $mark('Umzug/Sieg');
+
+    flushSystemMessages($db);
+    $mark('Nachrichten');
+    echo "[WT]  Phasen: " . implode(' · ', $phLog) . "\n";
 }
 
 // =============================================================================
@@ -243,9 +269,6 @@ function processFinished(\DieEwigen\Core\Database $db, array $item, array $cfg):
                 [$pid, $qty, $qty]
             );
             // Systemnachricht
-            // Punkte pro Kollektor aus Server-Config
-            $colScore = (int)($cfg['points_per_collector'] ?? 150);
-            $db->execute("UPDATE players SET points = points + ? WHERE id = ?", [$qty * $colScore, $pid]);
             sendSystemMessage($db, $pid, 'Kollektor fertig',
                 "{$qty} Kollektor(en) wurden erfolgreich fertiggestellt.");
             break;
@@ -256,8 +279,7 @@ function processFinished(\DieEwigen\Core\Database $db, array $item, array $cfg):
                  ON DUPLICATE KEY UPDATE level = level + 1",
                 [$pid, $item['item_type']]
             );
-            addScore($db, $pid, $item['item_type'], 'buildings');
-            $playerRace = $db->fetchValue("SELECT race FROM players WHERE id = ?", [$pid]);
+            $playerRace = wtPlayerRace($db, (int)$pid);
             $bldName    = getTechName($item['item_type'], 'buildings', $playerRace);
             sendSystemMessage($db, $pid, 'Gebäude fertig',
                 "✓ {$bldName} wurde erfolgreich errichtet.");
@@ -274,8 +296,7 @@ function processFinished(\DieEwigen\Core\Database $db, array $item, array $cfg):
                  ON DUPLICATE KEY UPDATE level = level + 1",
                 [$pid, $item['item_type']]
             );
-            addScore($db, $pid, $item['item_type'], 'research');
-            $playerRace = $db->fetchValue("SELECT race FROM players WHERE id = ?", [$pid]);
+            $playerRace = wtPlayerRace($db, (int)$pid);
             $resName    = getTechName($item['item_type'], 'research', $playerRace);
             sendSystemMessage($db, $pid, 'Forschung abgeschlossen',
                 "✓ {$resName} wurde erfolgreich erforscht.");
@@ -287,8 +308,6 @@ function processFinished(\DieEwigen\Core\Database $db, array $item, array $cfg):
                  ON DUPLICATE KEY UPDATE quantity = quantity + ?",
                 [$pid, $item['item_type'], $qty, $qty]
             );
-            // Punkte für fertige Schiffe
-            addScore($db, $pid, $item['item_type'], 'ships');
             // Schiffe in Heimatflotte (slot 0)
             $fleet = $db->fetchOne("SELECT id, ships_json FROM fleets WHERE player_id = ? AND slot_number = 0", [$pid]);
             if ($fleet) {
@@ -305,7 +324,6 @@ function processFinished(\DieEwigen\Core\Database $db, array $item, array $cfg):
                  ON DUPLICATE KEY UPDATE quantity = quantity + ?",
                 [$pid, $item['item_type'], $qty, $qty]
             );
-            addScore($db, $pid, $item['item_type'], 'defenses');
             break;
 
         case 'probe':
@@ -341,7 +359,53 @@ function processFinished(\DieEwigen\Core\Database $db, array $item, array $cfg):
 }
 
 // =============================================================================
-function processPlayerWT(\DieEwigen\Core\Database $db, array $player, array $cfg, float $collectorBoostPct = 0.0, float $collectorMalus = 0.0): void
+// Ertrag aller (nicht pausierten) Spieler: Gebäude, Kollektoren und Wandler werden mit je
+// EINER Abfrage für alle geladen, die Gutschrift läuft als Mehrzeilen-Upsert. Vorher
+// 5–6 Abfragen je Spieler (bei vielen Spielern der größte Teil der WT-Laufzeit).
+function processIncome(\DieEwigen\Core\Database $db, array $players, array $cfg, array $boostBySector,
+                       array $sabotaged, float $sabMalus): void
+{
+    if (!$players) return;
+    $in = implode(',', array_map(fn($p) => (int)$p['id'], $players));
+
+    $buildings = [];
+    foreach ($db->fetchAll("SELECT player_id, building_type FROM buildings WHERE player_id IN ({$in})") as $r) {
+        $buildings[(int)$r['player_id']][$r['building_type']] = true;
+    }
+    $collectors = [];
+    foreach ($db->fetchAll("SELECT player_id, quantity FROM collectors WHERE player_id IN ({$in})") as $r) {
+        $collectors[(int)$r['player_id']] = (int)$r['quantity'];
+    }
+    $converters = [];
+    foreach ($db->fetchAll("SELECT player_id, active_resource, energy_share, type FROM converters WHERE player_id IN ({$in})") as $r) {
+        $converters[(int)$r['player_id']][] = $r;
+    }
+
+    $rows = [];
+    foreach ($players as $p) {
+        $pid = (int)$p['id'];
+        $u = calcPlayerIncome($db, $p, $cfg,
+            $buildings[$pid] ?? [], $collectors[$pid] ?? 0, $converters[$pid] ?? [],
+            (float)($boostBySector[$p['sector_id']] ?? 0),
+            isset($sabotaged[$pid]['collector']) ? $sabMalus : 0.0);
+        if ($u) $rows[] = [$pid, $u['multiplex'] ?? 0, $u['dyharra'] ?? 0, $u['iradium'] ?? 0, $u['eternium'] ?? 0];
+    }
+
+    // Fehlende resources-Zeile wird mit dem Ertrag angelegt (wie vorher: 0 + Ertrag)
+    foreach (array_chunk($rows, 500) as $chunk) {
+        $db->execute(
+            "INSERT INTO resources (player_id, multiplex, dyharra, iradium, eternium) VALUES "
+            . implode(',', array_fill(0, count($chunk), '(?, ?, ?, ?, ?)'))
+            . " ON DUPLICATE KEY UPDATE multiplex = multiplex + VALUES(multiplex), dyharra = dyharra + VALUES(dyharra),
+                                        iradium = iradium + VALUES(iradium), eternium = eternium + VALUES(eternium)",
+            array_merge(...$chunk)
+        );
+    }
+}
+
+/** Ertrag eines Spielers für diesen WT: ['multiplex' => x, …] (leer = nichts). */
+function calcPlayerIncome(\DieEwigen\Core\Database $db, array $player, array $cfg, array $bldBuilt, int $collectorCount,
+                          array $converterRows, float $collectorBoostPct = 0.0, float $collectorMalus = 0.0): array
 {
     $pid = $player['id'];
     $updates = [];
@@ -353,9 +417,6 @@ function processPlayerWT(\DieEwigen\Core\Database $db, array $player, array $cfg
     }
 
     // 2. Handelsboni (Gebäude prüfen)
-    $bldRow   = $db->fetchAll("SELECT building_type FROM buildings WHERE player_id = ?", [$pid]);
-    $bldBuilt = array_flip(array_column($bldRow, 'building_type'));
-
     foreach (['multiplex','dyharra','iradium','eternium'] as $res) {
         // Börse und Gilde sind additiv - beide geben Bonus wenn gebaut
         if (isset($bldBuilt['planetare_boerse'])) {
@@ -367,8 +428,6 @@ function processPlayerWT(\DieEwigen\Core\Database $db, array $player, array $cfg
     }
 
     // 3. Kollektoren → Energie → Wandler → Ressourcen
-    $colRow = $db->fetchOne("SELECT quantity FROM collectors WHERE player_id = ?", [$pid]);
-    $collectorCount = (int)($colRow['quantity'] ?? 0);
     // Kriegsartefakte: fester Energiestrom je Artefakt (Original sv_kriegsartefaktertrag),
     // ohne Sektorartefakt-Boost und ohne Sabotage-Malus
     $warEnergy = (int)($player['war_artifacts'] ?? 0) * max(0.0, (float)($cfg['war_artifact_energy_per_wt'] ?? 100));
@@ -384,7 +443,7 @@ function processPlayerWT(\DieEwigen\Core\Database $db, array $player, array $cfg
 
         // Gültige Verteilung (heilt doppelte/fehlende Zeilen, Standard 100 % M)
         $converters = [];
-        foreach (\DieEwigen\Core\Converters::normalize($db, (int)$pid, $bldBuilt) as $res => $share) {
+        foreach (\DieEwigen\Core\Converters::normalize($db, (int)$pid, $bldBuilt, $converterRows) as $res => $share) {
             if ($share > 0) $converters[] = ['active_resource' => $res, 'energy_share' => $share];
         }
 
@@ -416,21 +475,7 @@ function processPlayerWT(\DieEwigen\Core\Database $db, array $player, array $cfg
         }
     }
 
-    if (empty($updates)) return;
-
-    // Sicherstellen dass ein Ressourcen-Eintrag existiert
-    $exists = $db->fetchValue("SELECT player_id FROM resources WHERE player_id = ?", [$pid]);
-    if (!$exists) {
-        $db->insert('resources', [
-            'player_id' => $pid,
-            'multiplex' => 0, 'dyharra' => 0, 'iradium' => 0, 'eternium' => 0, 'tronic' => 0,
-        ]);
-    }
-
-    $sets   = implode(', ', array_map(fn($r) => "`{$r}` = `{$r}` + ?", array_keys($updates)));
-    $values = array_values($updates);
-    $values[] = $pid;
-    $db->execute("UPDATE resources SET {$sets} WHERE player_id = ?", $values);
+    return $updates;
 }
 
 
@@ -521,8 +566,6 @@ function distributeRandomGifts(\DieEwigen\Core\Database $db, array $players, arr
                  ON DUPLICATE KEY UPDATE quantity = quantity + VALUES(quantity)",
                 [$pid, $amount]
             );
-            $colScore = (int)($cfg['points_per_collector'] ?? 150);
-            $db->execute("UPDATE players SET points = points + ? WHERE id = ?", [$amount * $colScore, $pid]);
             $msg = str_replace('{n}', (string)$amount, $colTexts[array_rand($colTexts)]);
             sendSystemMessage($db, $pid, 'Kollektor gefunden', $msg, 'collector');
         }
@@ -734,7 +777,6 @@ function processSectorArtifactsPhase2(
     \DieEwigen\Core\Database $db, array $cfg, array $artifactState, array $players
 ): void {
     if (empty($artifactState['collector_spawn'])) return;
-    $colScore = (int)($cfg['points_per_collector'] ?? 150);
 
     foreach ($players as $p) {
         $secId  = (int)$p['sector_id'];
@@ -748,7 +790,6 @@ function processSectorArtifactsPhase2(
              ON DUPLICATE KEY UPDATE quantity = quantity + 1",
             [$pid]
         );
-        $db->execute("UPDATE players SET points = points + ? WHERE id = ?", [$colScore, $pid]);
         sendSystemMessage($db, $pid, '✨ Artefakt-Bonus',
             'Das Sektorartefakt hat einen zusätzlichen Kollektor in eurem Orbit aktiviert.', 'artifact');
     }
@@ -978,30 +1019,41 @@ function recalcAllPoints(\DieEwigen\Core\Database $db, array $cfg, \DieEwigen\Co
     // Schiffe auf Missionen zählen weiter zu den Punkten
     $missionShips = \DieEwigen\Core\Missions::shipsOnMission($db);
 
+    // Bestände aller Spieler mit je EINER Abfrage (vorher 7 Abfragen je Spieler)
+    $byPlayer = function (string $sql) use ($db): array {
+        $out = [];
+        foreach ($db->fetchAll($sql) as $r) $out[(int)$r['player_id']][] = $r;
+        return $out;
+    };
+    $allCollectors = array_column($db->fetchAll("SELECT player_id, quantity FROM collectors"), 'quantity', 'player_id');
+    $allBuildings  = $byPlayer("SELECT player_id, building_type FROM buildings");
+    $allResearch   = $byPlayer("SELECT player_id, research_type FROM research");
+    $allShips      = $byPlayer("SELECT player_id, ship_type, quantity FROM ships");
+    $allDefenses   = $byPlayer("SELECT player_id, defense_type, quantity FROM defenses");
+    $allResources  = array_column($db->fetchAll("SELECT player_id, multiplex, dyharra, iradium, eternium FROM resources"), null, 'player_id');
+
     $players = $db->fetchAll("SELECT id, race FROM players");
+    $points  = [];
     foreach ($players as $p) {
-        $pid  = $p['id'];
+        $pid  = (int)$p['id'];
         $race = $p['race'] ?? 'eternal';
 
         // Kollektoren
-        $colCount = (int)($db->fetchValue("SELECT COALESCE(quantity,0) FROM collectors WHERE player_id=?", [$pid]) ?? 0);
+        $colCount = (int)($allCollectors[$pid] ?? 0);
         $pts = $colCount * $colPts;
 
         // Gebäude
-        $buildings = $db->fetchAll("SELECT building_type FROM buildings WHERE player_id=?", [$pid]);
-        foreach ($buildings as $b) {
+        foreach ($allBuildings[$pid] ?? [] as $b) {
             $pts += $scores['buildings'][$b['building_type']][$race] ?? 0;
         }
 
         // Forschungen
-        $research = $db->fetchAll("SELECT research_type FROM research WHERE player_id=?", [$pid]);
-        foreach ($research as $r) {
+        foreach ($allResearch[$pid] ?? [] as $r) {
             $pts += $scores['research'][$r['research_type']][$race] ?? 0;
         }
 
         // Schiffe (score × anzahl) — inkl. in offenen Trade-Anboten und ausstehenden Lieferungen
-        $ships = $db->fetchAll("SELECT ship_type, quantity FROM ships WHERE player_id=?", [$pid]);
-        foreach ($ships as $s) {
+        foreach ($allShips[$pid] ?? [] as $s) {
             $pts += (($scores['ships'][$s['ship_type']][$race] ?? 0) * (int)$s['quantity']);
         }
         foreach (($tradeOffersShips[$pid] ?? []) as $sk => $qty) {
@@ -1015,14 +1067,13 @@ function recalcAllPoints(\DieEwigen\Core\Database $db, array $cfg, \DieEwigen\Co
         }
 
         // Verteidigung (score × anzahl)
-        $defenses = $db->fetchAll("SELECT defense_type, quantity FROM defenses WHERE player_id=?", [$pid]);
-        foreach ($defenses as $d) {
+        foreach ($allDefenses[$pid] ?? [] as $d) {
             $pts += (($scores['defenses'][$d['defense_type']][$race] ?? 0) * (int)$d['quantity']);
         }
 
         // Ressourcen-Punkte: (1×M + 2×D + 3×I + 4×E) / 100
         // Inkl. Ressourcen, die in offenen Trade-Anboten eingefroren sind.
-        $res = $db->fetchOne("SELECT multiplex, dyharra, iradium, eternium FROM resources WHERE player_id=?", [$pid]);
+        $res = $allResources[$pid] ?? null;
         $resSum = ['multiplex'=>0,'dyharra'=>0,'iradium'=>0,'eternium'=>0];
         if ($res) {
             foreach ($resSum as $k => $_) $resSum[$k] = (float)($res[$k] ?? 0);
@@ -1035,21 +1086,23 @@ function recalcAllPoints(\DieEwigen\Core\Database $db, array $cfg, \DieEwigen\Co
                        $resSum['iradium']   * 3 +
                        $resSum['eternium']  * 4) / 100);
 
-        $db->execute("UPDATE players SET points = ? WHERE id = ?", [$pts, $pid]);
+        $points[$pid] = (int)$pts;
     }
 
-    // Ränge per Bulk-Update nach Punkte-Sortierung
-    $ranked = $db->fetchAll("SELECT id FROM players ORDER BY points DESC");
-    $total  = count($ranked);
-    if ($total > 0) {
-        $rankCases = [];
-        foreach ($ranked as $i => $p) {
-            $rank = addslashes(\DieEwigen\Models\Player::calcRank($i + 1, $total));
-            $rankCases[] = "WHEN {$p['id']} THEN '{$rank}'";
-        }
-        $ids   = implode(',', array_column($ranked, 'id'));
-        $cases = implode(' ', $rankCases);
-        $db->execute("UPDATE players SET rank_label = CASE id {$cases} END WHERE id IN ({$ids})");
+    // Punkte + Ränge in einem Bulk-Update (Rang nach Punkten, bei Gleichstand nach id)
+    uksort($points, fn($a, $b) => [$points[$b], $a] <=> [$points[$a], $b]);
+    $total = count($points);
+    $pos   = 0;
+    $sets  = [];
+    foreach ($points as $pid => $pts) {
+        $rank   = addslashes(\DieEwigen\Models\Player::calcRank(++$pos, $total));
+        $sets[] = [$pid, $pts, $rank];
+    }
+    foreach (array_chunk($sets, 500) as $chunk) {
+        $ptCases = implode(' ', array_map(fn($r) => "WHEN {$r[0]} THEN {$r[1]}", $chunk));
+        $rkCases = implode(' ', array_map(fn($r) => "WHEN {$r[0]} THEN '{$r[2]}'", $chunk));
+        $ids     = implode(',', array_column($chunk, 0));
+        $db->execute("UPDATE players SET points = CASE id {$ptCases} END, rank_label = CASE id {$rkCases} END WHERE id IN ({$ids})");
     }
 
     // rank_label wird in checkVictory() aktuell gehalten
@@ -1285,48 +1338,53 @@ function processSectorQueue(\DieEwigen\Core\Database $db): void
 // =============================================================================
 function getTechName(string $key, string $category, ?string $race = null): string
 {
-    $portal = \DieEwigen\Core\Database::portal();
-    $row    = $portal->fetchOne(
-        "SELECT general_name, race_names FROM techtree_items WHERE category = ? AND `key` = ?",
-        [$category, $key]
-    );
+    // Techtree-Namen einmal pro WT laden statt eine Portal-Abfrage je Meldung
+    static $names = null;
+    if ($names === null) {
+        $names = [];
+        foreach (\DieEwigen\Core\Database::portal()->fetchAll(
+            "SELECT category, `key`, general_name, race_names FROM techtree_items") as $r) {
+            $names[$r['category']][$r['key']] = $r;
+        }
+    }
+    $row = $names[$category][$key] ?? null;
     if (!$row) return $key;
     if ($race !== null && !empty($row['race_names'])) {
-        $names = json_decode($row['race_names'], true) ?: [];
-        if (!empty($names[$race])) return $names[$race];
+        $rn = json_decode($row['race_names'], true) ?: [];
+        if (!empty($rn[$race])) return $rn[$race];
     }
     return $row['general_name'] ?? $key;
 }
 
 // =============================================================================
-function addScore(\DieEwigen\Core\Database $db, int $pid, string $key, string $category): void
+// Rasse eines Spielers (einmal pro WT für alle geladen). Punkte für fertige Bauten
+// vergibt recalcAllPoints() – das frühere addScore() je Eintrag war doppelte Arbeit.
+function wtPlayerRace(\DieEwigen\Core\Database $db, int $pid): string
 {
-    $portal = \DieEwigen\Core\Database::portal();
-    $row = $portal->fetchOne(
-        "SELECT base_cost, race_costs FROM techtree_items WHERE category = ? AND `key` = ?",
-        [$category, $key]
-    );
-    if (!$row) return;
-    $race = $db->fetchValue("SELECT race FROM players WHERE id = ?", [$pid]) ?? 'eternal';
-    $base = json_decode($row['base_cost']  ?? '{}', true) ?: [];
-    $rc   = json_decode($row['race_costs'] ?? '{}', true) ?: [];
-    $cost = !empty($rc[$race]) && is_array($rc[$race]) ? array_merge($base, $rc[$race]) : $base;
-    $score = \DieEwigen\Models\Techtree::calcScore($cost);
-    if ($score > 0) {
-        $db->execute("UPDATE players SET points = points + ? WHERE id = ?", [$score, $pid]);
-    }
+    static $races = null;
+    $races ??= array_column($db->fetchAll("SELECT id, race FROM players"), 'race', 'id');
+    return $races[$pid] ?? (string)($db->fetchValue("SELECT race FROM players WHERE id = ?", [$pid]) ?: 'eternal');
 }
 
 // =============================================================================
+// Systemnachrichten werden gesammelt und am Ende des WT (bzw. bei Abbruch) mit
+// wenigen Mehrzeilen-INSERTs geschrieben – vorher ein INSERT je Nachricht.
 function sendSystemMessage(\DieEwigen\Core\Database $db, int $playerId, string $subject, string $body, string $type = 'system'): void
 {
-    $db->insert('messages', [
-        'player_id' => $playerId,
-        'type'      => $type,
-        'subject'   => $subject,
-        'body'      => $body,
-        'sent_at'   => date('Y-m-d H:i:s'),
-    ]);
+    $GLOBALS['__wtMessages'][] = [$playerId, $type, $subject, $body, date('Y-m-d H:i:s')];
+}
+
+function flushSystemMessages(\DieEwigen\Core\Database $db): void
+{
+    $rows = $GLOBALS['__wtMessages'] ?? [];
+    $GLOBALS['__wtMessages'] = [];
+    foreach (array_chunk($rows, 200) as $chunk) {
+        $db->execute(
+            "INSERT INTO messages (player_id, type, subject, body, sent_at) VALUES "
+            . implode(',', array_fill(0, count($chunk), '(?, ?, ?, ?, ?)')),
+            array_merge(...$chunk)
+        );
+    }
 }
 
 // =============================================================================
@@ -1450,6 +1508,28 @@ function processAccountDeletions(\DieEwigen\Core\Database $db, \DieEwigen\Core\D
 }
 
 // =============================================================================
+/** Alle Spalten/Tabellen, die runWT() früher bei jedem WT per DDL angelegt hat, vorhanden? (2 Abfragen statt 8 DDL) */
+function wtSchemaComplete(\DieEwigen\Core\Database $db, \DieEwigen\Core\Database $portalDb): bool
+{
+    try {
+        $n = (int)$db->fetchValue(
+            "SELECT (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'players'
+                       AND COLUMN_NAME IN ('vacation_started_at','deletion_at','deletion_relocated','vacation_inactive'))
+                  + (SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE()
+                       AND TABLE_NAME IN ('sector_fleets','sector_artifacts'))"
+        );
+        if ($n < 6) return false;
+        $enum = (int)$portalDb->fetchValue(
+            "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
+               AND ((TABLE_NAME = 'techtree_items' AND COLUMN_NAME = 'category') OR (TABLE_NAME = 'techtree_categories' AND COLUMN_NAME = 'type'))
+               AND COLUMN_TYPE LIKE '%sector_artifacts%'"
+        );
+        return $enum === 2;
+    } catch (\Throwable) {
+        return false;
+    }
+}
+
 function loadConfig(\DieEwigen\Core\Database $db, int $serverId, \DieEwigen\Core\Database $portalDb): array
 {
     $rows = $portalDb->fetchAll(

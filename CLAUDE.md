@@ -370,6 +370,16 @@ Backups zur Referenz: `install/Backup-PortalDB_*.sql`, `install/Backup-ServerDB_
 - **Admin → Server → Log** (`/admin/server/{id}/logs`, `AdminController::serverLogs`, View `admin/server_logs.php`, CSS `.tl-*`): 24-h-Zähler je Art, Lücken in der `tick_log`-Folge (> 1,5 × Intervall), Filter Art/Status („nur Probleme“)/Zeitraum/Volltext, Ausgabe aufklappbar.
 - Stündlich (:07) und täglich (03:17) laufen weiter zur exakten Minute (kein Nachholen).
 - Migration `2026-12-17_tick_runs.sql` (portal).
+- `kt.php` prüft die Intervallminute nur noch ohne Slug (manueller Aufruf); mit Slug entscheidet cron.php – sonst fielen nachgeholte KT still aus.
+
+### Tick-Performance (Stand: 07.12.2026)
+- **Keine Abfragen je Spieler in WT/NPC-Schleifen.** Daten für alle Spieler mit je einer Abfrage laden (`WHERE player_id IN (…)` bzw. ganze Tabelle), Schreiben als Mehrzeilen-Upsert/`CASE`-Update. Auf dem Demo-NAS kostet jede Abfrage ~44 ms (prepare + execute + commit); WT dort 19,5 s → 2,6 s, NPC 22 s → 13 s bei vielen Aufträgen.
+- `wt.php`: `processIncome` (Gebäude/Kollektoren/Wandler vorgeladen, Gutschrift per `INSERT … ON DUPLICATE KEY UPDATE x = x + VALUES(x)`), `recalcAllPoints` (6 Tabellen-Abfragen, Punkte + Rang in einem `CASE`-Update, Rang bei Gleichstand nach id). Punkte entstehen NUR in `recalcAllPoints` (läuft vor Sektoraufstieg und Siegprüfung) – kein `points = points + …` mehr bei Bauten/Kollektoren.
+- `sendSystemMessage` in wt.php puffert; `flushSystemMessages()` schreibt am Ende des WT (und bei Abbruch) in 200er-Blöcken. Tech-Namen und Spielerrassen werden einmal pro WT gecacht.
+- Schema-DDL im WT nur noch, wenn `wtSchemaComplete()` etwas vermisst (vorher 8 DDL je WT, inkl. ALTER auf techtree_items).
+- Ausgabe `[WT]  Phasen: …` zeigt die Laufzeit je Phase (im Tick-Protokoll sichtbar).
+- `npc.php`: `npcPreload()` lädt Gebäude, Wandler, Bauschleife, Ressourcen, Forschung, Kollektoren, Flotten, Schiffe, Sabotage einmal für alle NPCs. Wandler setzt der NPC über `Converters::apply/save` (immer 4 Zeilen) und nur bei Änderung – vorher schrieb er 2–3 Zeilen, der WT „heilte“ sie jedes Mal (10 Schreibzugriffe je NPC und WT).
+- `Converters::normalize(..., $rows)` nimmt vorgeladene Zeilen an.
 
 ## Tarnvorrichtung (Original: Z-Zerstörer, Stand: 06.12.2026)
 - Techtree-Editor → Kampfwerte → je Rasse Checkbox „Tarnvorrichtung“ (nur Schiffe) = `race_stats.<rasse>.cloak`. Standard: nur Zerstörer der Ztahara (Seed + Migration `2026-12-16_ship_cloak.sql`).

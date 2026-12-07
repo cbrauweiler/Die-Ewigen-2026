@@ -268,10 +268,12 @@ function npcBuildShip(
 // Slot 1 = Angriff, Slot 2 = Verteidigung, Slot 0 = Heimatflotte, Slot 3 = Reserve (leer).
 // Jäger kommen nur in Slots, deren Träger sie aufnehmen können. Slots, die
 // unterwegs sind, bleiben unangetastet.
-function npcAssignFleets(Database $db, int $pid, string $race, array $profile, array $shipItems): void
+function npcAssignFleets(Database $db, int $pid, string $race, array $profile, array $shipItems,
+                         ?array $fleetRows = null, ?array $shipRows = null): void
 {
     $fleets = [];
-    foreach ($db->fetchAll("SELECT slot_number, status, ships_json FROM fleets WHERE player_id=?", [$pid]) as $f) {
+    $fleetRows ??= $db->fetchAll("SELECT slot_number, status, ships_json FROM fleets WHERE player_id=?", [$pid]);
+    foreach ($fleetRows as $f) {
         $fleets[(int)$f['slot_number']] = $f;
     }
     for ($slot = 0; $slot <= 3; $slot++) {
@@ -282,7 +284,8 @@ function npcAssignFleets(Database $db, int $pid, string $race, array $profile, a
     }
 
     $total = [];
-    foreach ($db->fetchAll("SELECT ship_type, quantity FROM ships WHERE player_id=?", [$pid]) as $r) {
+    $shipRows ??= $db->fetchAll("SELECT ship_type, quantity FROM ships WHERE player_id=?", [$pid]);
+    foreach ($shipRows as $r) {
         $total[$r['ship_type']] = (int)$r['quantity'];
     }
     $homeSlots = [];
@@ -427,7 +430,7 @@ function npcBuildDefense(
 // Setzt den Ressourcenschlüssel (energy_share) aller Wandler neu.
 // Wird bei jedem aktiven Tick aufgerufen, damit nach dem Bau weiterer Wandler die
 // Anteile automatisch korrekt verteilt werden (WT setzt neue Wandler auf 0%).
-function npcUpdateConverters(Database $db, int $pid, array $buildings): void
+function npcUpdateConverters(Database $db, int $pid, array $buildings, ?array $convRows = null): void
 {
     // Welche Ressource wird von welchem Wandler produziert?
     $wandlerByRes = [
@@ -468,13 +471,16 @@ function npcUpdateConverters(Database $db, int $pid, array $buildings): void
         }
     }
 
-    // Alle Converter-Zeilen neu schreiben (WT und NPC laufen nicht gleichzeitig)
-    $db->execute("DELETE FROM converters WHERE player_id=?", [$pid]);
-    foreach ($activeRes as $res => $type) {
-        $db->execute(
-            "INSERT INTO converters (player_id, active_resource, energy_share, type) VALUES (?,?,?,?)",
-            [$pid, $res, $shares[$res], $type]
-        );
+    // Über Converters (Regeln + immer 4 Zeilen) und nur bei Änderung schreiben. Vorher schrieb
+    // der NPC nur die gebauten Wandler (2–3 Zeilen); der WT „heilte“ das jedes Mal wieder auf
+    // 4 Zeilen – je NPC und WT zehn unnötige Schreibzugriffe.
+    $current = \DieEwigen\Core\Converters::normalize($db, $pid, $buildings, $convRows);
+    $want    = \DieEwigen\Core\Converters::apply($shares, $buildings);
+    foreach ($want as $res => $share) {
+        if (abs(($current[$res] ?? 0.0) - $share) > 0.00005) {
+            \DieEwigen\Core\Converters::save($db, $pid, $want, $buildings);
+            return;
+        }
     }
 }
 
@@ -500,6 +506,7 @@ function runNpcTick(Database $db, array $server, array $cfg, Database $portalDb)
     ), null, 'key');
 
     $npcs   = $db->fetchAll("SELECT * FROM players WHERE is_npc = 1");
+    $pre    = npcPreload($db, array_map(fn($n) => (int)$n['id'], $npcs));
     $active = 0;
     foreach ($npcs as $npc) {
         $profile = $profiles[(int)$npc['id']] ?? null;
@@ -508,7 +515,7 @@ function runNpcTick(Database $db, array $server, array $cfg, Database $portalDb)
         if ($schedule && !NpcProfile::onlineBetween($profile, $now - $window + 1, $now, $activity)) continue;
         $active++;
         try {
-            tickNpc($db, $npc, $cfg, $portalDb, $profile, $ttItems, $shipItems);
+            tickNpc($db, $npc, $cfg, $portalDb, $profile, $ttItems, $shipItems, $pre);
         } catch (\Throwable $e) {
             echo "[NPC] Fehler NPC #{$npc['id']}: " . $e->getMessage() . "\n";
         }
@@ -516,10 +523,50 @@ function runNpcTick(Database $db, array $server, array $cfg, Database $portalDb)
     echo "[NPC] {$active}/" . count($npcs) . " NPCs aktiv.\n";
 }
 
+/**
+ * Daten aller NPCs mit je EINER Abfrage laden (vorher ~11 Abfragen je NPC). Jeder NPC ändert
+ * im Tick nur seine eigenen Daten, der Stand vom Anfang des Laufs ist also für jeden aktuell;
+ * Ressourcen werden nach jedem Bauauftrag weiterhin frisch gelesen.
+ */
+function npcPreload(Database $db, array $ids): array
+{
+    $pre = ['buildings' => [], 'converters' => [], 'busy' => [], 'resources' => [], 'research' => [],
+            'collectors' => [], 'fleets' => [], 'ships' => [], 'sabotage' => [], 'wt' => 0];
+    if (!$ids) return $pre;
+    $in = implode(',', array_map('intval', $ids));
+    foreach ($db->fetchAll("SELECT player_id, building_type FROM buildings WHERE player_id IN ({$in})") as $r) {
+        $pre['buildings'][(int)$r['player_id']][$r['building_type']] = true;
+    }
+    foreach ($db->fetchAll("SELECT player_id, active_resource, energy_share, type FROM converters WHERE player_id IN ({$in})") as $r) {
+        $pre['converters'][(int)$r['player_id']][] = $r;
+    }
+    foreach ($db->fetchAll("SELECT player_id, type, COUNT(*) cnt FROM build_queue WHERE player_id IN ({$in}) GROUP BY player_id, type") as $r) {
+        $pre['busy'][(int)$r['player_id']][$r['type']] = (int)$r['cnt'];
+    }
+    foreach ($db->fetchAll("SELECT * FROM resources WHERE player_id IN ({$in})") as $r) {
+        $pre['resources'][(int)$r['player_id']] = $r;
+    }
+    foreach ($db->fetchAll("SELECT player_id, research_type FROM research WHERE player_id IN ({$in})") as $r) {
+        $pre['research'][(int)$r['player_id']][$r['research_type']] = true;
+    }
+    foreach ($db->fetchAll("SELECT player_id, quantity FROM collectors WHERE player_id IN ({$in})") as $r) {
+        $pre['collectors'][(int)$r['player_id']] = (int)$r['quantity'];
+    }
+    foreach ($db->fetchAll("SELECT player_id, slot_number, status, ships_json FROM fleets WHERE player_id IN ({$in})") as $r) {
+        $pre['fleets'][(int)$r['player_id']][] = $r;
+    }
+    foreach ($db->fetchAll("SELECT player_id, ship_type, quantity FROM ships WHERE player_id IN ({$in})") as $r) {
+        $pre['ships'][(int)$r['player_id']][] = $r;
+    }
+    $pre['wt']       = \DieEwigen\Core\Missions::roundWt($db);
+    $pre['sabotage'] = \DieEwigen\Core\Intel::activeAll($db, $pre['wt']);
+    return $pre;
+}
+
 // =============================================================================
 function tickNpc(
     Database $db, array $npc, array $cfg, Database $portalDb,
-    array $profile, array $ttItems, array $shipItems
+    array $profile, array $ttItems, array $shipItems, array $pre
 ): void {
     $pid  = (int)$npc['id'];
     $race = $npc['race'];
@@ -530,17 +577,11 @@ function tickNpc(
     // weniger effiziente NPCs lassen öfter etwas liegen.
     $bothers = fn(): bool => random_int(1, 100) <= $eff;
 
-    $bldRows   = $db->fetchAll("SELECT building_type FROM buildings WHERE player_id=?", [$pid]);
-    $buildings = array_flip(array_column($bldRows, 'building_type'));
-    npcUpdateConverters($db, $pid, $buildings);
+    $buildings = $pre['buildings'][$pid] ?? [];
+    npcUpdateConverters($db, $pid, $buildings, $pre['converters'][$pid] ?? []);
 
     // Bauwarteschlangen: building/research/collector je 1, Schiffe/Verteidigung mehrere
-    $busy = [];
-    foreach ($db->fetchAll(
-        "SELECT type, COUNT(*) cnt FROM build_queue WHERE player_id=? GROUP BY type", [$pid]
-    ) as $r) {
-        $busy[$r['type']] = (int)$r['cnt'];
-    }
+    $busy = $pre['busy'][$pid] ?? [];
     $maxShipQ = max(1, (int)round((int)($cfg['npc_max_ship_queue'] ?? 5) * $arch['ship_queue']));
     $maxDefQ  = max(1, (int)round((int)($cfg['npc_max_def_queue']  ?? 3) * $arch['def_queue']));
 
@@ -550,11 +591,10 @@ function tickNpc(
     $shipOpen = max(0, $maxShipQ - ($busy['ship']    ?? 0));
     $defOpen  = max(0, $maxDefQ  - ($busy['defense'] ?? 0));
 
-    $res = $db->fetchOne("SELECT * FROM resources WHERE player_id=?", [$pid]);
+    $res = $pre['resources'][$pid] ?? null;
     if (!$res) return;
-    $resRows    = $db->fetchAll("SELECT research_type FROM research WHERE player_id=?", [$pid]);
-    $researched = array_flip(array_column($resRows, 'research_type'));
-    $colCount   = (int)($db->fetchValue("SELECT COALESCE(quantity,0) FROM collectors WHERE player_id=?", [$pid]) ?? 0);
+    $researched = $pre['research'][$pid] ?? [];
+    $colCount   = (int)($pre['collectors'][$pid] ?? 0);
     $colMax     = (int)($cfg['collector_max'] ?? 0);
 
     $speedFactor = max(0.1, (float)($cfg['speed_factor'] ?? 1.0));
@@ -630,7 +670,7 @@ function tickNpc(
 
             case 'ships':
                 if (!isset($buildings['raumwerft'])) break;
-                if (\DieEwigen\Core\Intel::isSabotaged($db, $pid, 'shipyard', \DieEwigen\Core\Missions::roundWt($db))) break; // Raumwerft sabotiert
+                if (isset($pre['sabotage'][$pid]['shipyard'])) break; // Raumwerft sabotiert
                 if ($colCount < (int)($colTarget * $arch['military_gate'])) break;
                 while ($shipOpen > 0
                     && npcBuildShip($db, $pid, $race, $res, $buildings, $researched, $shipItems, $profile, $speedFactor)) {
@@ -666,7 +706,7 @@ function tickNpc(
     }
 
     // ── Flottenaufstellung ───────────────────────────────────────────────────
-    npcAssignFleets($db, $pid, $race, $profile, $shipItems);
+    npcAssignFleets($db, $pid, $race, $profile, $shipItems, $pre['fleets'][$pid] ?? [], $pre['ships'][$pid] ?? []);
 }
 
 // =============================================================================

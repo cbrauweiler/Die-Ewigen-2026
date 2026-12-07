@@ -41,8 +41,10 @@ foreach ($servers as $server) {
     if ($onlySlug !== null && $server['slug'] !== $onlySlug) continue;
     $ktInterval = max(1, (int)($server['kt_interval'] ?? 3));
 
-    // Nur wenn Minute ein Vielfaches des Intervalls ist (0, 3, 6, 9 ...)
-    if ($currentMinute % $ktInterval !== 0) {
+    // Mit Slug entscheidet cron.php (TickLog::claim), ob der KT fällig ist – auch verspätet
+    // nachgeholt. Die eigene Minutenprüfung ließ nachgeholte KT bisher still ausfallen.
+    // Ohne Slug (manueller Aufruf) gilt weiter: nur zur vollen Intervallminute.
+    if ($onlySlug === null && $currentMinute % $ktInterval !== 0) {
         continue;
     }
 
