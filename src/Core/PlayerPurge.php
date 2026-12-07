@@ -18,6 +18,7 @@ final class PlayerPurge
         'intel_probes', 'intel_reports', 'build_queue', 'converters',
         'alliance_members', 'alliance_requests', 'trade_offers',
         'trade_ship_deliveries', 'player_missions', 'player_progress', 'npc_profiles',
+        'player_stats', 'player_activity',
     ];
 
     /** Tabellen, in denen der Spieler auf einer von zwei Seiten stehen kann. */

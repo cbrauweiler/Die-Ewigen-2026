@@ -295,6 +295,7 @@ $router->post('/game/{slug}/alliance/dissolve',                      [AllianceCo
 $router->get ('/game/{slug}/ranking',           [GameController::class, 'ranking']);
 $router->get ('/game/{slug}/ranking/{tab}',      [GameController::class, 'ranking']);
 $router->get ('/game/{slug}/battle-report/{id}', [GameController::class, 'battleReport']);
+$router->get ('/game/{slug}/statistics',          [GameController::class, 'statistics']);
 $router->get ('/game/{slug}/options',             [GameController::class, 'options']);
 $router->post('/game/{slug}/options/save',         [GameController::class, 'optionsPost']);
 $router->post('/game/{slug}/options/rename',       [GameController::class, 'optionsPost']);

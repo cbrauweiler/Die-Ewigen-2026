@@ -93,7 +93,41 @@ class GameController
             );
         } catch (\Throwable) {}
 
+        // Onlinezeiten für die Statistik (Stufe je Stunde, höchstens ein Schreibzugriff pro Stunde)
+        \DieEwigen\Core\PlayerStats::track(\DieEwigen\Core\Database::server($slug), $slug, (int)$player['id'], $this->activityLevel);
+
         return true;
+    }
+
+    /** Stufe für die Onlinezeiten: 2 = Seite aufgerufen, 1 = nur Chat, 0 = zählt nicht (Chat-Abfrage im Hintergrund). */
+    protected int $activityLevel = 2;
+
+    // =========================================================================
+    // Statistik (Original statistics.php: Punkte-/Kollektorenverlauf, Aktivität, Kollektorenraub)
+    // =========================================================================
+    public function statistics(array $params): void
+    {
+        if (!$this->init($params['slug'])) return;
+        $db  = \DieEwigen\Core\Database::server($this->slug);
+        $pid = (int)$this->player['id'];
+
+        $series = \DieEwigen\Core\PlayerStats::series($db, $pid);
+        // Aktueller Stand als letzter Punkt („jetzt“), damit die Kurve bis heute reicht
+        $series[] = [
+            't'          => date('Y-m-d H:i:s'),
+            'points'     => (int)($db->fetchValue("SELECT points FROM players WHERE id = ?", [$pid]) ?? 0),
+            'collectors' => (int)($db->fetchValue("SELECT quantity FROM collectors WHERE player_id = ?", [$pid]) ?? 0),
+            'now'        => true,
+        ];
+
+        $this->render('statistics', [
+            'page'      => 'statistics',
+            'pageTitle' => 'Statistik',
+            'series'    => $series,
+            'activity'  => \DieEwigen\Core\PlayerStats::activity($db, $pid),
+            'thefts'    => \DieEwigen\Core\PlayerStats::collectorThefts($db, $pid),
+            'tab'       => ($_GET['tab'] ?? '') === 'lost' ? 'lost' : 'stolen',
+        ]);
     }
 
     /** Eingehende und ausgehende Angriffsflotten zurückrufen, sobald der Spieler

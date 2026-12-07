@@ -108,6 +108,12 @@ foreach ($servers as $server) {
         }
     }
 
+    // Statistik: Punkte + Kollektoren alle 6 Stunden (0/6/12/18 Uhr) festhalten; ein
+    // ausgefallener Aufruf wird beim nächsten nachgeholt (1 Prüfabfrage pro Minute)
+    if (\DieEwigen\Core\PlayerStats::snapshot($srvDbT)) {
+        echo "[CRON] Statistik-Messpunkt: {$server['slug']}\n";
+    }
+
     if ($minute % 10 === 0) {
         echo "[CRON] Relocation: {$server['slug']}\n";
         TickLog::run($portalDb, $sid, 'relocation', ROOT . '/cron/relocation.php', $server['slug']);

@@ -41,7 +41,7 @@ final class AppBar
     /** Alle Menü-Keys aus partials/nav.php (bei neuen Menüpunkten ergänzen). */
     public const NAV_KEYS = ['overview', 'hyperfunk', 'messages', 'buildings', 'research', 'resources', 'trade',
         'production', 'defense', 'military', 'intel', 'sector', 'sectorstatus', 'missions', 'politics',
-        'alliance', 'ranking', 'options'];
+        'alliance', 'ranking', 'statistics', 'options'];
 
     /** Katalog aller möglichen Keys (zum Prüfen beim Speichern). */
     public static function allKeys(): array

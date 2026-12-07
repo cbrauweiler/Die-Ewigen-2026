@@ -135,6 +135,8 @@ class ChatController extends GameController
 
     private function start(array $params, bool $post = false): bool
     {
+        // Onlinezeiten: Abfragen im Hintergrund zählen nicht, Schreiben/Moderieren = „nur Chat aktiv“
+        $this->activityLevel = $post ? 1 : 0;
         if (!$this->init($params['slug'])) return false;
         if ((int)($this->serverCfg['chat_enabled'] ?? 1) !== 1) {
             $this->json(['ok' => false, 'error' => 'Der Chat ist auf diesem Server deaktiviert.'], 403);

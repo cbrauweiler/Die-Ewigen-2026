@@ -198,6 +198,7 @@ class RoundManager
             'npc_profiles',   // NPCs bekommen in jeder Runde eine neue Persönlichkeit
             'player_missions', // laufende Missionen + Abklingzeiten
             'player_progress', // erreichte Stufen der Fortschrittsbelohnungen
+            'player_stats', 'player_activity', // Statistik: Verlauf + Onlinezeiten gelten je Runde
             'chat_messages',   // Sektor-/Allianz-/Serverchat (Allianzen und Sektoren gibt es danach neu)
             'converters',     // Energieverteilung → Standard 100 % Multiplex (Converters::normalize)
             'tick_log',   // Rundenalter (WT-Zähler) beginnt wieder bei 0 – Siegmodus 'ticks', Artefakte, Tronic-Skalierung

@@ -56,6 +56,7 @@ if (!$politicsDisabled) {
 $navItems += [
     'alliance'     => ['icon' => '◈', 'label' => 'Allianz'],
     'ranking'      => ['icon' => '◆', 'label' => 'Rangliste'],
+    'statistics'   => ['icon' => '◔', 'label' => 'Statistik'],
     'options'      => ['icon' => '⚙', 'label' => 'Optionen'],
 ];
 ?>
