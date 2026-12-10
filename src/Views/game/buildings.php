@@ -47,9 +47,8 @@ $categories = [
 </div>
 <?php endif; ?>
 
-<?php foreach ($categories as $catKey => $cat): ?>
-<?php $catDefs = array_filter($allDefs, fn($d) => $d['category'] === $catKey); ?>
-<?php if (empty($catDefs)) continue; ?>
+<?php foreach ($techtree->grouped('buildings', $categories) as $catKey => $cat):
+    $catDefs = $cat['items']; ?>
 
 <div style="margin-bottom:1.5rem;">
     <div class="section-title" style="color:<?= htmlspecialchars($cat['color']) ?>; margin-bottom:0.75rem;"><?= htmlspecialchars($cat['label']) ?></div>

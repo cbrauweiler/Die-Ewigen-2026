@@ -213,89 +213,11 @@ class MilitaryController extends GameController
     {
         if (!$this->init($params['slug'])) return;
 
-        $db   = Database::server($this->slug);
-        $pid  = $this->player['id'];
-        $slot = (int)($params['slot'] ?? 1);
-
-        $fleet = $db->fetchOne("SELECT * FROM fleets WHERE player_id=? AND slot_number=?", [$pid, $slot]);
-        if ($fleet && in_array($fleet['status'], ['outbound', 'defending'])) {
-            $ticksLeft  = (int)($fleet['arrives_in_ticks'] ?? 0);
-            $ticksTotal = (int)($fleet['ticks_total'] ?? $ticksLeft);
-
-            // Vor dem UPDATE merken — die Spalten werden gleich genullt.
-            $prevTargetId = (int)($fleet['target_player_id'] ?? 0);
-            $prevMission  = $fleet['mission'] ?? '';
-            $prevDetected = (int)($fleet['detected'] ?? 0);
-            $prevStatus   = $fleet['status'];
-
-            if ($fleet['status'] === 'outbound' && $ticksLeft >= $ticksTotal) {
-                // Noch kein KT geflogen → sofort zurück
-                $db->execute(
-                    "UPDATE fleets SET status='home', mission=NULL, target_player_id=NULL,
-                     arrives_in_ticks=NULL, ticks_total=NULL, defend_ticks=NULL, defend_ticks_remaining=NULL
-                     WHERE player_id=? AND slot_number=?",
-                    [$pid, $slot]
-                );
-                $_SESSION['game_success'] = "Flotte {$slot} sofort zurückgekehrt (noch nicht abgeflogen).";
-            } else {
-                // Rückreisezeit = bereits zurückgelegte Strecke (outbound) oder volle Distanz (defending)
-                $returnTicks = ($prevStatus === 'defending')
-                    ? $ticksTotal
-                    : ($ticksTotal - $ticksLeft);
-                if ($returnTicks < 1) $returnTicks = 1;
-
-                $db->execute(
-                    "UPDATE fleets SET status='returning', mission='return', target_player_id=NULL,
-                     arrives_in_ticks=?, defend_ticks=NULL, defend_ticks_remaining=NULL
-                     WHERE player_id=? AND slot_number=?",
-                    [$returnTicks, $pid, $slot]
-                );
-                $_SESSION['game_success'] = "Flotte {$slot} wurde zurückgerufen (Rückreise: {$returnTicks} KT).";
-            }
-
-            // Ziel benachrichtigen — nur wenn der Anflug ursprünglich sichtbar
-            // war (Angriff: scanner-detected=1; Defend: immer detected=1).
-            // Verteidigende Flotten waren bereits am Ziel angekommen ("Verstärkung
-            // angekommen"-Nachricht), Angreifer waren erkannt — beide Seiten sollen
-            // sehen, dass der Anflug abgebrochen wurde.
-            if ($prevTargetId > 0 && $prevDetected === 1) {
-                $mySys = $db->fetchOne(
-                    "SELECT sec.number AS sn, sys.system_number AS sys_n, p.player_name
-                     FROM players p JOIN systems sys ON sys.player_id = p.id
-                     JOIN sectors sec ON sec.id = sys.sector_id
-                     WHERE p.id = ?",
-                    [$pid]
-                );
-                $origin = $mySys
-                    ? "{$mySys['sn']}:{$mySys['sys_n']} ({$mySys['player_name']})"
-                    : 'unbekannter Herkunft';
-                $isAttack = ($prevMission === 'attack');
-                $subject  = $isAttack
-                    ? '↩ Feindliche Flotte zurückgezogen'
-                    : '↩ Verbündete Flotte zurückgezogen';
-                $body = $isAttack
-                    ? ($prevStatus === 'defending'
-                        ? "Die feindliche Flotte von {$origin} hat sich zurückgezogen."
-                        : "Die feindliche Flotte von {$origin} hat sich vor dem Einschlag zurückgezogen.")
-                    : ($prevStatus === 'defending'
-                        ? "Die verbündete Flotte von {$origin} hat sich zurückgezogen."
-                        : "Die verbündete Flotte von {$origin} hat sich zurückgezogen.");
-                $db->insert('messages', [
-                    'player_id' => $prevTargetId,
-                    'type'      => 'combat',
-                    'subject'   => $subject,
-                    'body'      => $body,
-                    'sent_at'   => date('Y-m-d H:i:s'),
-                ]);
-            }
-
-            ActionLog::player($this->slug, $pid, 'fleet_recall', [
-                'slot'        => $slot,
-                'prev_status' => $prevStatus,
-            ]);
-        } else {
-            $_SESSION['game_error'] = "Flotte {$slot} kann nicht zurückgerufen werden.";
-        }
+        // Regeln (Rückreise, Nachricht ans Ziel nur bei entdeckter Flotte) im FleetDispatcher
+        $dispatcher = new FleetDispatcher(Database::server($this->slug), $this->slug, $this->serverCfg);
+        $res = $dispatcher->recall((int)$this->player['id'], (int)($params['slot'] ?? 1));
+        if ($res['ok']) $_SESSION['game_success'] = $res['message'];
+        else            $_SESSION['game_error']   = $res['error'];
         header('Location: ' . url('/game/'.$this->slug.'/military')); exit;
     }
 }

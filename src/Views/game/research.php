@@ -8,16 +8,7 @@ $hideBlocked = (bool)($player['option_hide_blocked'] ?? false);
 $hideBuilt   = (bool)($player['option_hide_built']   ?? false);
 $activeQueue = array_filter($queue, fn($q) => $q['type'] === 'research');
 
-// Kategorien aus DB laden (sortierbar im Admin)
-$categories = $techtree->categories('research');
-// Fallback auf Rohschlüssel falls keine DB-Kategorien vorhanden
-if (empty($categories)) {
-    $categories = [];
-    foreach ($techtree->all('research') as $d) {
-        $k = $d['category'];
-        if (!isset($categories[$k])) $categories[$k] = ['label' => ucfirst($k), 'color' => 'var(--text-dim)'];
-    }
-}
+// Gruppen (Reihenfolge/Namen aus techtree_categories) liefert Techtree::grouped()
 ?>
 
 <?php if (!empty($error)): ?><div class="alert alert-error"><?= htmlspecialchars($error) ?></div><?php endif; ?>
@@ -48,9 +39,8 @@ if (empty($categories)) {
 </div>
 <?php endif; ?>
 
-<?php foreach ($categories as $catKey => $cat): ?>
-<?php $catDefs = array_filter($allDefs, fn($d) => $d['category'] === $catKey); ?>
-<?php if (empty($catDefs)) continue; ?>
+<?php foreach ($techtree->grouped('research') as $catKey => $cat):
+    $catDefs = $cat['items']; ?>
 
 <div style="margin-bottom:1.5rem;">
     <div class="section-title" style="color:<?= htmlspecialchars($cat['color']) ?>; margin-bottom:0.75rem;"><?= htmlspecialchars($cat['label']) ?></div>

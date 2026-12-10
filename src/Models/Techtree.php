@@ -167,6 +167,31 @@ class Techtree
         return $this->items[$category] ?? [];
     }
 
+    /**
+     * Alle aktiven Einträge einer Kategorie nach Unterkategorie gruppiert, für die
+     * Gebäude-/Forschungsseite: [subKey => ['label', 'color', 'items' => [key => def]]].
+     * Reihenfolge und Namen aus techtree_categories; Einträge, deren Unterkategorie dort
+     * fehlt oder deaktiviert ist, kommen in eigene Gruppen dahinter – so ist jedes aktive
+     * Gebäude sichtbar und baubar, und die Übersicht (zählt alle aktiven) stimmt.
+     */
+    public function grouped(string $category, array $fallback = []): array
+    {
+        $groups = [];
+        foreach ($this->cats[$category] ?? [] as $k => $c) {
+            $groups[$k] = ['label' => $c['label'], 'color' => $fallback[$k]['color'] ?? ($c['color'] ?: 'var(--text-dim)'), 'items' => []];
+        }
+        foreach ($this->items[$category] ?? [] as $key => $def) {
+            $k = (string)($def['category'] ?? '') ?: 'general';
+            $groups[$k] ??= [
+                'label' => $fallback[$k]['label'] ?? ucfirst($k),
+                'color' => $fallback[$k]['color'] ?? 'var(--text-dim)',
+                'items' => [],
+            ];
+            $groups[$k]['items'][$key] = $def;
+        }
+        return array_filter($groups, fn($g) => $g['items']);
+    }
+
     /** Rassen-Name für diesen Eintrag */
     public function name(string $category, string $key): string
     {

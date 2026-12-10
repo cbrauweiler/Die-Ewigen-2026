@@ -66,8 +66,8 @@ final class NpcCommander
             }
         }
 
-        // Erst den eigenen Sektor schützen, dann (falls erlaubt) angreifen
-        return array_merge($log, $this->defendSector(), $this->attack());
+        // Erst den eigenen Sektor schützen, laufende Angriffe prüfen, dann (falls erlaubt) angreifen
+        return array_merge($log, $this->defendSector(), $this->reconsider(), $this->attack());
     }
 
     // ─── Angriffe ────────────────────────────────────────────────────────────
@@ -158,7 +158,7 @@ final class NpcCommander
                         * (1 + 2 * ($grudges[$tid] ?? 0))
                         * min($myPower / max(1.0, $est), 3.0)
                         / max(1, $travel);
-                $cands[] = ['t' => $t, 'score' => $score, 'noise' => $noise];
+                $cands[] = ['t' => $t, 'score' => $score, 'noise' => $noise, 'travel' => $travel];
             }
             if (!$cands) continue;
 
@@ -167,7 +167,7 @@ final class NpcCommander
             $best = null;
             $maxLoss = 25 + (int)$profile['risk'] * 0.4;     // akzeptierter HP-Verlust in %: 25 (vorsichtig) … 65 (wagemutig)
             foreach (array_slice($cands, 0, 3) as $c) {
-                $sim = $this->simulate($ships, $npc['race'], (int)$c['t']['id'], $c['noise']);
+                $sim = $this->simulate($ships, $npc['race'], (int)$c['t']['id'], $c['noise'], $c['travel']);
                 if ($sim !== null && $sim['outcome'] === 'attacker_wins' && $sim['loss'] <= $maxLoss) { $best = $c['t']; break; }
             }
             if (!$best) continue;
@@ -188,6 +188,54 @@ final class NpcCommander
             $why = isset($grudges[(int)$best['id']]) ? ' (Vergeltung)' : '';
             $log[] = "#{$pid} greift #{$best['id']} an{$why} (ETA {$res['eta']} KT, Kraft "
                    . round($myPower) . " vs. ~" . round($best['def_power']) . ")";
+        }
+        return $log;
+    }
+
+    /**
+     * Rückzug: Kurz vor dem Einschlag (≤ 3 KT) schaut ein Online-NPC – wie ein Spieler per
+     * Sonde – noch einmal aufs Ziel. Gewinnt die Simulation gegen das, was jetzt dort steht
+     * oder rechtzeitig zur Verteidigung ankommt, nicht mehr (oder würde der Sieg deutlich
+     * mehr kosten als seine Schmerzgrenze), ruft er die Flotte zurück. Offline merkt er
+     * nichts. Der Schätzfehler (±15 %) wird je KT einmal gewürfelt, die Prüfung jede Minute
+     * kommt also im selben KT zum selben Ergebnis; Abklingzeit läuft normal weiter.
+     */
+    public function reconsider(): array
+    {
+        $rows = $this->db->fetchAll(
+            "SELECT f.player_id, f.slot_number, f.ships_json, f.target_player_id, f.arrives_in_ticks
+               FROM fleets f JOIN players p ON p.id = f.player_id
+              WHERE p.is_npc = 1 AND f.status = 'outbound' AND f.mission = 'attack'
+                AND f.arrives_in_ticks BETWEEN 1 AND 3"
+        );
+        if (!$rows) return [];
+        $log = []; $now = time(); $npcs = null;
+        foreach ($rows as $f) {
+            $pid     = (int)$f['player_id'];
+            $tid     = (int)$f['target_player_id'];
+            $eta     = (int)$f['arrives_in_ticks'];
+            $profile = $this->profiles[$pid] ?? null;
+            if (!$profile || $tid <= 0) continue;
+            if ($this->schedule && !NpcProfile::isOnline($profile, $now, $this->activity)) continue;
+            $npcs ??= $this->npcRows();
+            $npc = $npcs[$pid] ?? null;
+            $ships = array_filter(array_map('intval', json_decode($f['ships_json'] ?? '{}', true) ?: []));
+            if (!$npc || !$ships) continue;
+
+            $noise = 0.85 + NpcProfile::roll($pid, "recall:$tid:$eta:" . (int)$f['slot_number']) * 0.3;
+            $sim   = $this->simulate($ships, $npc['race'], $tid, $noise, $eta);
+            if ($sim === null) continue;
+            $risk    = (int)$profile['risk'];
+            $maxLoss = 25 + $risk * 0.4 + 15;                  // etwas mehr Luft als beim Losschicken
+            $lost    = $sim['outcome'] !== 'attacker_wins';
+            $costly  = !$lost && $sim['loss'] > $maxLoss && $risk < 70;   // Wagemutige ziehen Teuer-Siege durch
+            if (!$lost && !$costly) continue;
+
+            $res = $this->dispatcher->recall($pid, (int)$f['slot_number']);
+            if ($res['ok']) {
+                $log[] = "#{$pid} bricht Angriff auf #{$tid} ab (" . ($lost ? 'keine Siegchance' : 'zu teuer, ' . round($sim['loss']) . ' % Verlust')
+                       . ", noch {$eta} KT)";
+            }
         }
         return $log;
     }
@@ -327,9 +375,11 @@ final class NpcCommander
 
     /**
      * Probekampf mit der CombatEngine gegen das, was beim Ziel steht oder zur Verteidigung
-     * anfliegt (Mengen × Schätzfehler). Rückgabe: outcome + HP-Verlust des Angreifers in %.
+     * anfliegt (Mengen × Schätzfehler). Mit $arrival zählen anfliegende Verteidiger nur,
+     * wenn sie spätestens mit dem Angreifer ankommen (sonst verpassen sie den Kampf).
+     * Rückgabe: outcome + HP-Verlust des Angreifers in %.
      */
-    private function simulate(array $ships, string $race, int $targetId, float $noise): ?array
+    private function simulate(array $ships, string $race, int $targetId, float $noise, ?int $arrival = null): ?array
     {
         try {
             $tgt = $this->db->fetchOne("SELECT race FROM players WHERE id = ?", [$targetId]);
@@ -338,11 +388,12 @@ final class NpcCommander
 
             $own = []; $groups = [];
             foreach ($this->db->fetchAll(
-                "SELECT f.player_id, f.status, f.ships_json, p.race FROM fleets f JOIN players p ON p.id = f.player_id
+                "SELECT f.player_id, f.status, f.ships_json, f.arrives_in_ticks, p.race FROM fleets f JOIN players p ON p.id = f.player_id
                   WHERE (f.player_id = ? AND f.status IN ('home','defending'))
                      OR (f.target_player_id = ? AND f.mission = 'defend' AND f.status IN ('outbound','defending'))",
                 [$targetId, $targetId]
             ) as $f) {
+                if ($arrival !== null && $f['status'] === 'outbound' && (int)$f['arrives_in_ticks'] > $arrival) continue;
                 $u = json_decode($f['ships_json'] ?? '{}', true) ?: [];
                 if ((int)$f['player_id'] === $targetId) {
                     foreach ($u as $k => $q) $own[$k] = ($own[$k] ?? 0) + (int)$q;
