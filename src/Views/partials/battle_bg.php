@@ -4,14 +4,20 @@
  * und Kollektorring. Angreifer K'Tharr (rot) + Z'Tahara (grün), Verteidiger Ewige
  * (blau) + Ishtar (silber).
  *
- * Ebenen (assets/img/battle/, 1536×1024, deckungsgleich): bg.webp (Planet, Station,
- * Kollektoren) + je Rasse eine transparente Flottenebene. Quelle: zwei KI-Bilder
- * (Gesamtbild + dasselbe Bild ohne Schiffe), Schiffe per Differenz freigestellt.
+ * Hintergrund assets/img/battle/bg.webp (1536×1024: Planet, Station, Kollektoren). Die
+ * Schiffe liegen einzeln je Rasse in einem Atlas (ships_<rasse>.webp, Lage in
+ * battle_bg_ships.php) und driften jedes für sich (Richtung, Weite, Takt aus der Lage
+ * abgeleitet, also bei jedem Aufruf gleich). Quelle: zwei KI-Bilder (Gesamtbild +
+ * dasselbe Bild ohne Schiffe), Schiffe per Differenz freigestellt.
  * Laserfeuer, Treffer und Kollektor-Leuchten sind SVG/CSS (Stil .bbg-* in theme.css),
  * Koordinaten in Bildpixeln. Bei prefers-reduced-motion steht alles still.
  */
 $__bbgV = \DieEwigen\Core\Updater::currentVersion();
 $__bbgImg = fn(string $n) => url('/assets/img/battle/' . $n . '.webp') . '?v=' . $__bbgV;
+
+$__bbgShips = require __DIR__ . '/battle_bg_ships.php';
+// Grundrichtung je Rasse (Angreifer rücken vor, Verteidiger halten dagegen)
+$__bbgDir = ['ktharr' => [1, .8], 'ztahara' => [1, .6], 'ewige' => [-.7, -.6], 'ishtar' => [-.8, -.5]];
 
 $__bbgColor = ['ktharr' => '#ff6a5a', 'ztahara' => '#5ee08a', 'ewige' => '#6fb6ff', 'ishtar' => '#dfe8f4'];
 
@@ -40,12 +46,29 @@ $__bbgCollectors = [
 $__bbgTransmitters = [[750, 152], [820, 304], [375, 366], [455, 348]];
 ?>
 <div class="bbg" aria-hidden="true">
-    <div class="bbg-stage">
+    <div class="bbg-stage" style="<?php foreach (array_keys($__bbgShips) as $r) echo '--bbg-' . $r . ':url(' . $__bbgImg('ships_' . $r) . ');'; ?>">
         <img class="bbg-layer" src="<?= $__bbgImg('bg') ?>" alt="" decoding="async">
-        <img class="bbg-layer bbg-fleet bbg-ktharr"  src="<?= $__bbgImg('ktharr') ?>"  alt="" decoding="async">
-        <img class="bbg-layer bbg-fleet bbg-ztahara" src="<?= $__bbgImg('ztahara') ?>" alt="" decoding="async">
-        <img class="bbg-layer bbg-fleet bbg-ewige"   src="<?= $__bbgImg('ewige') ?>"   alt="" decoding="async">
-        <img class="bbg-layer bbg-fleet bbg-ishtar"  src="<?= $__bbgImg('ishtar') ?>"  alt="" decoding="async">
+        <div class="bbg-ships">
+        <?php foreach ($__bbgShips as $race => [$aw, $ah, $list]):
+            [$bx, $by] = $__bbgDir[$race];
+            foreach ($list as [$x, $y, $w, $h, $ax, $ay, $area]):
+                $seed = ($x * 7 + $y * 13) % 97;                       // fester „Zufall“ je Schiff
+                $amp  = max(3, min(13, 15 - sqrt($area) / 14));         // kleine Schiffe bewegen sich mehr
+                $ang  = ($seed / 97 - .5) * 1.4;                        // ±40° um die Grundrichtung
+                $dx   = round(($bx * cos($ang) - $by * sin($ang)) * $amp, 1);
+                $dy   = round(($bx * sin($ang) + $by * cos($ang)) * $amp, 1);
+                $st = sprintf(
+                    'left:%.3F%%;top:%.3F%%;width:%.3F%%;height:%.3F%%;'
+                    . 'background-size:calc(%d*var(--u)) calc(%d*var(--u));background-position:calc(%d*var(--u)) calc(%d*var(--u));'
+                    . '--dx:%s;--dy:%s;--r:%.2F;--d:%.1Fs;--d2:%.1Fs;--dl:-%.1Fs',
+                    $x / 15.36, $y / 10.24, $w / 15.36, $h / 10.24,
+                    $aw, $ah, -$ax, -$ay,
+                    $dx, $dy, $area > 6000 ? .15 : .25 + ($seed % 5) / 10,
+                    8 + $seed % 9 + $area / 6000, 9 + ($seed * 3) % 11, ($seed * 5) % 17);
+        ?>
+            <i class="bbg-ship bbg-<?= $race ?>" style="<?= $st ?>"></i>
+        <?php endforeach; endforeach; ?>
+        </div>
         <svg class="bbg-fx" viewBox="0 0 1536 1024" preserveAspectRatio="none">
             <defs>
                 <radialGradient id="bbg-boom">

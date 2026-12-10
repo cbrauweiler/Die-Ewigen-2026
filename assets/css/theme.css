@@ -859,11 +859,17 @@ input[type="date"], input[type="datetime-local"] { color-scheme: dark; }
     animation: bbg-zoom 70s ease-in-out infinite alternate;
 }
 .bbg-layer, .bbg-fx { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-.bbg-fleet { will-change: transform; animation: ease-in-out infinite alternate; }
-.bbg-ktharr  { animation-name: bbg-drift-a1; animation-duration: 19s; }
-.bbg-ztahara { animation-name: bbg-drift-a2; animation-duration: 23s; }
-.bbg-ewige   { animation-name: bbg-drift-d1; animation-duration: 21s; }
-.bbg-ishtar  { animation-name: bbg-drift-d2; animation-duration: 26s; }
+/* Einzelschiffe: Lage/Atlas-Ausschnitt/Drift (--dx/--dy in Bildpixeln, --r Grad, --d/--d2 Takt) setzt battle_bg.php */
+.bbg-ships { position: absolute; inset: 0; --u: calc(max(100vw, 150vh) / 1536); }
+.bbg-ship {
+    position: absolute; display: block; background-repeat: no-repeat; will-change: translate, rotate;
+    animation: bbg-ship var(--d) ease-in-out var(--dl) infinite alternate,
+               bbg-sway var(--d2) ease-in-out var(--dl) infinite alternate;
+}
+.bbg-ship.bbg-ktharr  { background-image: var(--bbg-ktharr); }
+.bbg-ship.bbg-ztahara { background-image: var(--bbg-ztahara); }
+.bbg-ship.bbg-ewige   { background-image: var(--bbg-ewige); }
+.bbg-ship.bbg-ishtar  { background-image: var(--bbg-ishtar); }
 /* Lesbarkeit: abdunkeln, Mitte etwas heller */
 .bbg::after {
     content: ''; position: absolute; inset: 0;
@@ -882,10 +888,8 @@ input[type="date"], input[type="datetime-local"] { color-scheme: dark; }
 .bbg-trans { fill: none; stroke: #7ff3ff; stroke-width: 2; opacity: 0; transform-box: fill-box; transform-origin: center; animation: bbg-trans 3.4s ease-out infinite; }
 
 @keyframes bbg-zoom     { from { transform: scale(1); } to { transform: scale(1.04); } }
-@keyframes bbg-drift-a1 { from { transform: translate(0, 0); } to { transform: translate(.45%, .35%); } }
-@keyframes bbg-drift-a2 { from { transform: translate(0, 0); } to { transform: translate(.4%, .45%); } }
-@keyframes bbg-drift-d1 { from { transform: translate(0, 0); } to { transform: translate(-.25%, .2%); } }
-@keyframes bbg-drift-d2 { from { transform: translate(0, 0); } to { transform: translate(-.15%, -.15%); } }
+@keyframes bbg-ship { from { translate: 0 0; } to { translate: calc(var(--dx) * var(--u)) calc(var(--dy) * var(--u)); } }
+@keyframes bbg-sway { from { rotate: calc(var(--r) * -1deg); } to { rotate: calc(var(--r) * 1deg); } }
 @keyframes bbg-shot {
     0%          { stroke-dashoffset: 70;    opacity: 0; }
     1%          { opacity: 1; }
