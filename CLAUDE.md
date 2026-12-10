@@ -198,7 +198,7 @@ Backups zur Referenz: `install/Backup-PortalDB_*.sql`, `install/Backup-ServerDB_
 
 ### Rollen (admin_roles.role)
 - `super_admin` – Vollzugriff auf alles
-- `server_admin` – Zugriff auf zugewiesene Server (edit, players, support)
+- `server_admin` – Zugriff auf zugewiesene Server: Dashboard `/admin` (nur eigene Server, Status/Registrierung/Ticks nur als Anzeige), Einstellungen, Rundensteuerung + Battleround, Log, Bots, Spieler, Support. Nur Super-Admin: Server anlegen/löschen/zurücksetzen, Status-/Registrierungs-/Tick-Schalter, Admins, Kristallpalast, Mail, Rechtliches, System
 - `supporter` – Zugriff nur auf Support-Sektion (Hyperfunk prüfen, Sanktionen)
 
 ### Navigation (nur für eingeloggte Admins/Supporter)

@@ -22,9 +22,18 @@ class AdminController
 
     public function dashboard(array $params): void
     {
-        $this->auth->requireSuperAdmin();
+        // Super-Admins sehen alles, Server-Admins nur ihre zugewiesenen Server
+        // (die Navigation zeigt „Server-Admin“ beiden Rollen).
+        $this->auth->requireAdminLevel();
+        $auth    = $this->auth;
+        $isSuper = $auth->isSuperAdmin();
         $servers = $this->serverModel->allForAdmin();
-        $auth      = $this->auth;
+        if (!$isSuper) {
+            $servers = array_values(array_filter(
+                $servers,
+                fn($srv) => $auth->isServerAdmin((int)$srv['id'])
+            ));
+        }
 
         require ROOT . '/src/Views/admin/dashboard.php';
     }
@@ -1069,8 +1078,8 @@ class AdminController
     /** Battleround sofort starten — Werte aus dem Form, sticky in server_config. */
     public function battleroundStart(array $params): void
     {
-        $this->auth->requireSuperAdmin();
         $serverId = (int)$params['id'];
+        $this->auth->requireServerAdmin($serverId);
 
         $opts = [
             'multiplex'       => max(0, (int)($_POST['multiplex']  ?? 0)),
@@ -1119,8 +1128,8 @@ class AdminController
      */
     public function battleroundCancel(array $params): void
     {
-        $this->auth->requireSuperAdmin();
         $serverId = (int)$params['id'];
+        $this->auth->requireServerAdmin($serverId);
         \DieEwigen\Core\Database::portal()->execute(
             "UPDATE servers
                 SET battleround_start_at = NULL,
@@ -1135,8 +1144,8 @@ class AdminController
     /** Battleround-Zeitplan setzen (Battleround-Ende + Auto-Reset, Auto-After-Hours). */
     public function battleroundSchedule(array $params): void
     {
-        $this->auth->requireSuperAdmin();
         $serverId = (int)$params['id'];
+        $this->auth->requireServerAdmin($serverId);
         $server   = $this->serverModel->byId($serverId);
         if (!$server) { http_response_code(404); return; }
 
@@ -1166,8 +1175,8 @@ class AdminController
     /** Start der neuen Runde planen (oder Plan entfernen). Der Cron startet sie zum Zeitpunkt. */
     public function roundSchedule(array $params): void
     {
-        $this->auth->requireSuperAdmin();
         $serverId = (int)$params['id'];
+        $this->auth->requireServerAdmin($serverId);
         $server   = $this->serverModel->byId($serverId);
         if (!$server) { http_response_code(404); return; }
         $back = url('/admin/server/'.$serverId.'/edit#tab-general');
@@ -1206,8 +1215,8 @@ class AdminController
     /** Rundenreset jetzt durchführen — Slug-Confirm Pflicht. */
     public function roundResetNow(array $params): void
     {
-        $this->auth->requireSuperAdmin();
         $serverId = (int)$params['id'];
+        $this->auth->requireServerAdmin($serverId);
         $server   = $this->serverModel->byId($serverId);
         if (!$server) { http_response_code(404); return; }
 
@@ -1229,8 +1238,8 @@ class AdminController
     /** Neue Runde direkt starten (Ticks an, kein automatischer Zeitplan). */
     public function roundStartNow(array $params): void
     {
-        $this->auth->requireSuperAdmin();
         $serverId = (int)$params['id'];
+        $this->auth->requireServerAdmin($serverId);
         try {
             (new \DieEwigen\Core\RoundManager())->startNewRound($serverId);
             $_SESSION['admin_success'] = 'Neue Runde gestartet — alle Spieler in Sektor 1, Ticks laufen.';

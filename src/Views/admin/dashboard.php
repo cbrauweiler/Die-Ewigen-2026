@@ -1,6 +1,10 @@
 <?php
 $pageTitle = 'Server-Admin';
 require ROOT . '/src/Views/partials/header.php';
+$isSuper = $isSuper ?? $auth->isSuperAdmin();
+// Toggle-Badges: Super-Admins schalten per Klick, Server-Admins sehen nur den Stand.
+$badgeTag = $isSuper ? 'button type="submit"' : 'span';
+$badgeEnd = $isSuper ? 'button' : 'span';
 ?>
 
 <div class="container">
@@ -10,6 +14,7 @@ require ROOT . '/src/Views/partials/header.php';
             <h1 class="page-title">Server-Admin</h1>
             <p class="page-subtitle" style="margin-bottom:0;">Serververwaltung und Systemkonfiguration</p>
         </div>
+        <?php if ($isSuper): ?>
         <div style="display:flex; gap:0.75rem; flex-wrap:wrap;">
             <a href="<?= url('/admin/admins') ?>" class="btn btn-outline btn-sm">Admins verwalten</a>
             <a href="<?= url('/admin/announcements') ?>" class="btn btn-outline btn-sm">Kristallpalast</a>
@@ -21,6 +26,7 @@ require ROOT . '/src/Views/partials/header.php';
             </a>
             <a href="<?= url('/admin/server/create') ?>" class="btn btn-primary">+ Neuer Server</a>
         </div>
+        <?php endif; ?>
     </div>
 
     <?php if (!empty($error)): ?>
@@ -49,7 +55,7 @@ require ROOT . '/src/Views/partials/header.php';
                 <?php if (empty($servers)): ?>
                     <tr>
                         <td colspan="8" style="text-align:center; padding:2rem; color:var(--text-muted);">
-                            Noch keine Server angelegt.
+                            <?= $isSuper ? 'Noch keine Server angelegt.' : 'Dir ist noch kein Server zugewiesen.' ?>
                         </td>
                     </tr>
                 <?php endif; ?>
@@ -67,7 +73,7 @@ require ROOT . '/src/Views/partials/header.php';
 
                         <!-- Status – klickbar -->
                         <td>
-                            <form method="post" action="<?= url("/admin/server/{$tid}/toggle/status") ?>" style="display:inline;">
+                            <?php if ($isSuper): ?><form method="post" action="<?= url("/admin/server/{$tid}/toggle/status") ?>" style="display:inline;"><?php endif; ?>
                                 <?php
                                     [$sLabel, $sStyle] = match($srv['status']) {
                                         'active'      => ['Aktiv',       'badge-active'],
@@ -80,16 +86,16 @@ require ROOT . '/src/Views/partials/header.php';
                                         default       => 'Aktiv',
                                     };
                                 ?>
-                                <button type="submit" class="badge <?= $sStyle ?>"
-                                        title="Klicken → <?= $nextStatus ?>">
+                                <<?= $badgeTag ?> class="badge <?= $sStyle ?>"
+                                        <?= $isSuper ? 'title="Klicken → '.$nextStatus.'"' : '' ?>>
                                     <?= $sLabel ?>
-                                </button>
-                            </form>
+                                </<?= $badgeEnd ?>>
+                            <?php if ($isSuper): ?></form><?php endif; ?>
                         </td>
 
                         <!-- Registrierung – klickbar -->
                         <td>
-                            <form method="post" action="<?= url("/admin/server/{$tid}/toggle/registration") ?>" style="display:inline;">
+                            <?php if ($isSuper): ?><form method="post" action="<?= url("/admin/server/{$tid}/toggle/registration") ?>" style="display:inline;"><?php endif; ?>
                                 <?php
                                     [$rLabel, $rClass, $rNext] = match($srv['registration']) {
                                         'open'   => ['Offen',      'badge-open',   'Einladung'],
@@ -97,22 +103,22 @@ require ROOT . '/src/Views/partials/header.php';
                                         default  => ['Geschlossen','badge-closed', 'Offen'],
                                     };
                                 ?>
-                                <button type="submit" class="badge <?= $rClass ?>"
-                                        title="Klicken → <?= $rNext ?>">
+                                <<?= $badgeTag ?> class="badge <?= $rClass ?>"
+                                        <?= $isSuper ? 'title="Klicken → '.$rNext.'"' : '' ?>>
                                     <?= $rLabel ?>
-                                </button>
-                            </form>
+                                </<?= $badgeEnd ?>>
+                            <?php if ($isSuper): ?></form><?php endif; ?>
                         </td>
 
                         <!-- Ticks – klickbar -->
                         <td>
-                            <form method="post" action="<?= url("/admin/server/{$tid}/toggle/ticks") ?>" style="display:inline;">
-                                <button type="submit"
+                            <?php if ($isSuper): ?><form method="post" action="<?= url("/admin/server/{$tid}/toggle/ticks") ?>" style="display:inline;"><?php endif; ?>
+                                <<?= $badgeTag ?>
                                         class="badge <?= $ticksOn ? 'badge-active' : 'badge-inactive' ?>"
-                                        title="Klicken → Ticks <?= $ticksOn ? 'deaktivieren' : 'aktivieren' ?>">
+                                        <?= $isSuper ? 'title="Klicken → Ticks '.($ticksOn ? 'deaktivieren' : 'aktivieren').'"' : '' ?>>
                                     <?= $ticksOn ? 'Aktiv' : 'Inaktiv' ?>
-                                </button>
-                            </form>
+                                </<?= $badgeEnd ?>>
+                            <?php if ($isSuper): ?></form><?php endif; ?>
                         </td>
 
                         <!-- Typ -->
@@ -132,16 +138,18 @@ require ROOT . '/src/Views/partials/header.php';
                                 <a href="<?= url("/admin/server/{$tid}/logs") ?>" class="btn btn-ghost btn-sm" title="Protokoll der WT/KT-Läufe">Log</a>
                                 <a href="<?= url("/admin/server/{$tid}/bots") ?>" class="btn btn-ghost btn-sm" title="Botschutz: auffällige Spieler">Bots</a>
                                 <a href="<?= url("/admin/server/{$tid}/edit") ?>" class="btn btn-outline btn-sm">Bearbeiten</a>
-                                <?php if ($srv['type'] === 'dev'): ?>
+                                <?php if ($isSuper && $srv['type'] === 'dev'): ?>
                                 <form method="post" action="<?= url("/admin/server/{$tid}/reset") ?>"
                                       onsubmit="return confirm('Server wirklich zurücksetzen? Alle Spielerdaten werden gelöscht!')">
                                     <button type="submit" class="btn btn-danger btn-sm">Reset</button>
                                 </form>
                                 <?php endif; ?>
+                                <?php if ($isSuper): ?>
                                 <form method="post" action="<?= url("/admin/server/{$tid}/delete") ?>"
                                       onsubmit="return confirm('SERVER WIRKLICH LÖSCHEN?\n\nDatenbank und alle Daten werden unwiderruflich gelöscht!\n\nServer: <?= htmlspecialchars(addslashes($srv['name'])) ?>')">
                                     <button type="submit" class="btn btn-danger btn-sm">Löschen</button>
                                 </form>
+                                <?php endif; ?>
                             </div>
                         </td>
                     </tr>
