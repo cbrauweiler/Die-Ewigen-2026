@@ -80,15 +80,20 @@ final class PlayerStats
     }
 
     /** Verlauf eines Spielers: [['t' => 'Y-m-d H:i:s', 'points' => n, 'collectors' => n], …] (älteste zuerst). */
+    /** Zeitraum der Verlaufsdiagramme in Tagen. */
+    public const SERIES_DAYS = 7;
+
+    /** Messpunkte der letzten SERIES_DAYS Tage (PHP-Zeit, nicht NOW() – Zeitzonen können abweichen). */
     public static function series(Database $db, int $pid): array
     {
         self::ensureTables($db);
+        $since = date('Y-m-d H:i:s', time() - self::SERIES_DAYS * 86400);
         try {
             return array_map(fn($r) => [
                 't'          => (string)$r['taken_at'],
                 'points'     => (int)$r['points'],
                 'collectors' => (int)$r['collectors'],
-            ], $db->fetchAll("SELECT taken_at, points, collectors FROM player_stats WHERE player_id = ? ORDER BY taken_at", [$pid]));
+            ], $db->fetchAll("SELECT taken_at, points, collectors FROM player_stats WHERE player_id = ? AND taken_at >= ? ORDER BY taken_at", [$pid, $since]));
         } catch (\Throwable) {
             return [];
         }

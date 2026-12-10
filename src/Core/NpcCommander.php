@@ -22,12 +22,18 @@ final class NpcCommander
     private bool $schedule;
     private int $activity;
 
+    private ?Database $portal;
+
+    /** Techtree im Format der CombatEngine (pro Lauf einmal geladen). */
+    private ?array $combatTT = null;
+
     public function __construct(
         private Database $db,
         private string $slug,
         private array $cfg,
         ?Database $portal = null
     ) {
+        $this->portal     = $portal;
         $this->dispatcher = new FleetDispatcher($db, $slug, $cfg, $portal);
         $this->schedule   = (int)($cfg['npc_schedule'] ?? 1) === 1;
         $this->activity   = (int)($cfg['npc_activity'] ?? 100);
@@ -67,10 +73,16 @@ final class NpcCommander
     // ─── Angriffe ────────────────────────────────────────────────────────────
 
     /**
-     * Online-NPCs greifen mit Flotte 1 an, wenn die Server-Einstellungen das Ziel
-     * erlauben (npc_attack_players / npc_attack_npcs). Nie im eigenen Sektor und
-     * nie, solange dem eigenen Sektor ein Angriff droht. Menschen sind durch
-     * Neulingsschutz und eine Tagesobergrenze an NPC-Angriffen geschützt.
+     * Online-NPCs greifen an, wenn die Server-Einstellungen das Ziel erlauben
+     * (npc_attack_players / npc_attack_npcs). Nie im eigenen Sektor und nie, solange
+     * dem eigenen Sektor ein Angriff droht. Menschen sind durch Neulingsschutz und eine
+     * Tagesobergrenze an NPC-Angriffen geschützt.
+     *
+     * Volle Stärke: alle Flotten daheim werden in Flotte 1 zusammengezogen (vorsichtige
+     * NPCs mit risk < 40 behalten ihre Verteidigungsflotte 2). Machbarkeit: grobe
+     * Schätzung (Heimatflotten, Türme, Verteidiger vor Ort/im Anflug, die Hälfte der
+     * Heimatflotten gerade aktiver Sektornachbarn als mögliche Verstärkung), danach werden die besten Ziele mit der
+     * echten CombatEngine durchgerechnet – angegriffen wird nur, was die Simulation gewinnt.
      */
     public function attack(): array
     {
@@ -98,9 +110,22 @@ final class NpcCommander
             // Höchstes Gut: droht dem eigenen Sektor etwas, bleibt die Flotte daheim
             if ($this->sectorThreatened((int)$npc['sector_id'])) continue;
 
-            $fleet = $this->db->fetchOne("SELECT status, ships_json FROM fleets WHERE player_id=? AND slot_number=1", [$pid]);
-            $ships = $fleet ? array_filter(json_decode($fleet['ships_json'] ?? '{}', true) ?: [], fn($q) => (int)$q > 0) : [];
-            if (!$fleet || $fleet['status'] !== 'home' || !$ships) continue;
+            // Alle Flotten daheim zusammenziehen; Flotte 1 muss frei sein (sie fliegt)
+            $keepDef = (int)$profile['risk'] < 40;
+            $slotRows = [];
+            foreach ($this->db->fetchAll("SELECT slot_number, status, ships_json FROM fleets WHERE player_id=?", [$pid]) as $fr) {
+                $slotRows[(int)$fr['slot_number']] = $fr;
+            }
+            if (($slotRows[1]['status'] ?? '') !== 'home') continue;
+            $ships = []; $useSlots = [];
+            foreach ($slotRows as $sn => $fr) {
+                if ($fr['status'] !== 'home' || ($keepDef && $sn === 2)) continue;
+                $useSlots[] = $sn;
+                foreach (json_decode($fr['ships_json'] ?? '{}', true) ?: [] as $k => $q) {
+                    if ((int)$q > 0) $ships[$k] = ($ships[$k] ?? 0) + (int)$q;
+                }
+            }
+            if (!$ships || !$this->hasCombatShips($ships, $npc['race'])) continue;
             $myPower = $this->power($ships, $npc['race']);
             if ($myPower <= 0) continue;
 
@@ -109,19 +134,23 @@ final class NpcCommander
             $margin  = 2.0 - (int)$profile['risk'] / 100;     // Risiko 100 → 1,0×, Risiko 0 → 2,0×
             $myPts   = (int)$npc['points'];
 
-            $best = null; $bestScore = 0.0;
+            $cands = [];
             foreach ($targets as $tid => $t) {
                 if ($tid === $pid || (int)$t['sector_id'] === (int)$npc['sector_id']) continue;
                 if ((int)$t['is_npc'] === 1 ? !$vsNpcs : !$vsPlayers) continue;
                 if (FleetDispatcher::isPaused($t)) continue;
+                // Kein Pulk: fliegt schon ein NPC-Angriff auf das Ziel, sucht sich der nächste ein anderes
+                if (($t['npc_incoming'] ?? 0) > 0) continue;
                 if ($myPts > 0 && (int)$t['points'] < (int)floor($myPts * $limit)) continue;
                 if ((int)$t['is_npc'] === 0) {
                     if ($newbieSec > 0 && !empty($t['created_at']) && strtotime($t['created_at']) > $now - $newbieSec) continue;
                     if ($maxPerDay > 0 && $this->attacksOnToday($tid) >= $maxPerDay) continue;
                 }
 
-                // Aufklärung ist nie perfekt: ±30 % Schätzfehler, stündlich neu
-                $est = $t['def_power'] * (0.7 + NpcProfile::roll($pid, "est:$tid:" . date('YmdH', $now)) * 0.6);
+                // Aufklärung ist nie perfekt: ±30 % Schätzfehler, stündlich neu.
+                // Verteidigung = vor Ort + im Anflug + ein Teil der Sektornachbarn (Verstärkung)
+                $noise = 0.7 + NpcProfile::roll($pid, "est:$tid:" . date('YmdH', $now)) * 0.6;
+                $est   = ($t['def_power'] + 0.5 * $t['reinf_power']) * $noise;
                 if ($myPower < $est * $margin) continue;
 
                 $travel = $this->dispatcher->travelTime($npc, $ships, $tid, (int)$t['sector_num'], true);
@@ -129,9 +158,25 @@ final class NpcCommander
                         * (1 + 2 * ($grudges[$tid] ?? 0))
                         * min($myPower / max(1.0, $est), 3.0)
                         / max(1, $travel);
-                if ($score > $bestScore) { $bestScore = $score; $best = $t; }
+                $cands[] = ['t' => $t, 'score' => $score, 'noise' => $noise];
+            }
+            if (!$cands) continue;
+
+            // Die besten Ziele mit der echten Kampf-Engine durchrechnen
+            usort($cands, fn($a, $b) => $b['score'] <=> $a['score']);
+            $best = null;
+            $maxLoss = 25 + (int)$profile['risk'] * 0.4;     // akzeptierter HP-Verlust in %: 25 (vorsichtig) … 65 (wagemutig)
+            foreach (array_slice($cands, 0, 3) as $c) {
+                $sim = $this->simulate($ships, $npc['race'], (int)$c['t']['id'], $c['noise']);
+                if ($sim !== null && $sim['outcome'] === 'attacker_wins' && $sim['loss'] <= $maxLoss) { $best = $c['t']; break; }
             }
             if (!$best) continue;
+
+            // Volle Stärke: alles Genutzte in Flotte 1 legen, die anderen Slots leeren
+            foreach ($useSlots as $sn) {
+                $this->db->execute("UPDATE fleets SET ships_json = ? WHERE player_id = ? AND slot_number = ? AND status = 'home'",
+                    [$sn === 1 ? json_encode($ships) : '{}', $pid, $sn]);
+            }
 
             $res = $this->dispatcher->send($npc, 1, 'attack', (int)$best['sector_num'], (int)$best['system_num']);
             if (!$res['ok']) continue;
@@ -139,6 +184,7 @@ final class NpcCommander
             $this->db->execute("UPDATE npc_profiles SET last_attack_at = ? WHERE player_id = ?", [date('Y-m-d H:i:s', $now), $pid]);
             $this->profiles[$pid]['last_attack_at'] = date('Y-m-d H:i:s', $now);
             $this->attacksToday[(int)$best['id']] = $this->attacksOnToday((int)$best['id']) + 1;
+            $targets[(int)$best['id']]['npc_incoming'] = ($targets[(int)$best['id']]['npc_incoming'] ?? 0) + 1;
             $why = isset($grudges[(int)$best['id']]) ? ' (Vergeltung)' : '';
             $log[] = "#{$pid} greift #{$best['id']} an{$why} (ETA {$res['eta']} KT, Kraft "
                    . round($myPower) . " vs. ~" . round($best['def_power']) . ")";
@@ -151,7 +197,7 @@ final class NpcCommander
     {
         $targets = [];
         foreach ($this->db->fetchAll(
-            "SELECT p.id, p.race, p.points, p.is_npc, p.created_at,
+            "SELECT p.id, p.race, p.points, p.is_npc, p.created_at, p.last_active,
                     p.vacation_until, p.vacation_started_at, p.deletion_at,
                     sys.sector_id, sec.number AS sector_num, sys.system_number AS system_num,
                     COALESCE(c.quantity, 0) AS collectors
@@ -165,17 +211,40 @@ final class NpcCommander
             $targets[$t['id']] = $t;
         }
 
-        // Eigene Flotten daheim/verteidigend + verbündete Verteidiger beim Ziel
+        // Eigene Flotten daheim + Verteidiger vor Ort oder im Anflug zum Ziel
+        $homePower = [];
         foreach ($this->db->fetchAll(
-            "SELECT f.player_id, f.target_player_id, f.status, f.ships_json, p.race
+            "SELECT f.player_id, f.target_player_id, f.status, f.mission, f.ships_json, p.race
                FROM fleets f JOIN players p ON p.id = f.player_id
-              WHERE f.status IN ('home','defending')"
+              WHERE f.status IN ('home','defending') OR (f.status = 'outbound' AND f.mission = 'defend')"
         ) as $f) {
-            $at = $f['status'] === 'defending' && $f['target_player_id'] ? (int)$f['target_player_id'] : (int)$f['player_id'];
-            if (isset($targets[$at])) {
-                $targets[$at]['units'][] = ['ships', $f['race'], json_decode($f['ships_json'] ?? '{}', true) ?: []];
-            }
+            $own = $f['status'] === 'home';
+            $at  = $own ? (int)$f['player_id'] : (int)$f['target_player_id'];
+            $units = json_decode($f['ships_json'] ?? '{}', true) ?: [];
+            if (isset($targets[$at])) $targets[$at]['units'][] = ['ships', $f['race'], $units];
+            if ($own) $homePower[(int)$f['player_id']] = ($homePower[(int)$f['player_id']] ?? 0.0) + $this->power($units, $f['race']);
         }
+        // Mögliche Verstärkung: Heimatflotten der Sektormitglieder, die gerade aktiv sind
+        // (letzte 30 min – nur die können rechtzeitig reagieren; Sektor 1 hilft nicht)
+        $activeSince = time() - 1800;
+        $sectorPower = []; $activePower = [];
+        foreach ($targets as $tid => $t) {
+            $isActive = !empty($t['last_active']) && strtotime((string)$t['last_active']) >= $activeSince;
+            $activePower[$tid] = $isActive ? ($homePower[$tid] ?? 0.0) : 0.0;
+            $sectorPower[(int)$t['sector_id']] = ($sectorPower[(int)$t['sector_id']] ?? 0.0) + $activePower[$tid];
+        }
+        foreach ($targets as $tid => $t) {
+            $targets[$tid]['reinf_power'] = (int)$t['sector_num'] === 1 ? 0.0
+                : max(0.0, ($sectorPower[(int)$t['sector_id']] ?? 0.0) - $activePower[$tid]);
+        }
+        // Laufende NPC-Angriffe je Ziel (gegen Pulkbildung)
+        foreach ($this->db->fetchAll(
+            "SELECT f.target_player_id AS tid, COUNT(*) AS n FROM fleets f JOIN players a ON a.id = f.player_id
+              WHERE a.is_npc = 1 AND f.mission = 'attack' AND f.status = 'outbound' GROUP BY f.target_player_id"
+        ) as $r) {
+            if (isset($targets[(int)$r['tid']])) $targets[(int)$r['tid']]['npc_incoming'] = (int)$r['n'];
+        }
+
         $defs = [];
         foreach ($this->db->fetchAll("SELECT player_id, defense_type, quantity FROM defenses") as $d) {
             $defs[(int)$d['player_id']][$d['defense_type']] = (int)$d['quantity'];
@@ -254,6 +323,71 @@ final class NpcCommander
             $out[(int)$n['id']] = $n;
         }
         return $out;
+    }
+
+    /**
+     * Probekampf mit der CombatEngine gegen das, was beim Ziel steht oder zur Verteidigung
+     * anfliegt (Mengen × Schätzfehler). Rückgabe: outcome + HP-Verlust des Angreifers in %.
+     */
+    private function simulate(array $ships, string $race, int $targetId, float $noise): ?array
+    {
+        try {
+            $tgt = $this->db->fetchOne("SELECT race FROM players WHERE id = ?", [$targetId]);
+            if (!$tgt) return null;
+            $scale = fn(array $u) => array_map(fn($q) => (int)round((int)$q * $noise), array_filter($u, fn($q) => (int)$q > 0));
+
+            $own = []; $groups = [];
+            foreach ($this->db->fetchAll(
+                "SELECT f.player_id, f.status, f.ships_json, p.race FROM fleets f JOIN players p ON p.id = f.player_id
+                  WHERE (f.player_id = ? AND f.status IN ('home','defending'))
+                     OR (f.target_player_id = ? AND f.mission = 'defend' AND f.status IN ('outbound','defending'))",
+                [$targetId, $targetId]
+            ) as $f) {
+                $u = json_decode($f['ships_json'] ?? '{}', true) ?: [];
+                if ((int)$f['player_id'] === $targetId) {
+                    foreach ($u as $k => $q) $own[$k] = ($own[$k] ?? 0) + (int)$q;
+                } elseif ($u) {
+                    $groups[] = ['race' => $f['race'], 'fleet' => $scale($u), 'commander_def' => 0];
+                }
+            }
+            array_unshift($groups, ['race' => $tgt['race'], 'fleet' => $scale($own), 'commander_def' => 0]);
+
+            $towers = [];
+            foreach ($this->db->fetchAll("SELECT defense_type, quantity FROM defenses WHERE player_id = ?", [$targetId]) as $d) {
+                $towers[$d['defense_type']] = (int)$d['quantity'];
+            }
+            $buildings = $this->db->fetchAll("SELECT building_type, level FROM buildings WHERE player_id = ?", [$targetId]);
+
+            $fleetAll = [];
+            foreach ($groups as $g) foreach ($g['fleet'] as $k => $q) $fleetAll[$k] = ($fleetAll[$k] ?? 0) + $q;
+
+            $r = CombatEngine::resolve(
+                [['fleet' => $ships, 'player' => ['id' => 0, 'race' => $race], 'commander_att' => 0, '_race' => $race]],
+                ['fleet' => $fleetAll, 'towers' => $scale($towers), 'player' => ['id' => $targetId, 'race' => $tgt['race']],
+                 'commander_def' => 0, 'buildings' => $buildings, 'groups' => $groups],
+                $this->cfg, $this->combatTechtree()
+            );
+            return ['outcome' => (string)$r['outcome'], 'loss' => (float)($r['attacker']['loss_rate'] ?? 100)];
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    /** Schiffe + Türme mit Basis- und Rassenwerten (Format wie cron/kt.php). */
+    private function combatTechtree(): array
+    {
+        if ($this->combatTT !== null) return $this->combatTT;
+        $tt = [];
+        foreach (($this->portal ?? Database::portal())->fetchAll(
+            "SELECT `key`, category, stats, race_stats FROM techtree_items WHERE category IN ('ships','defenses') AND active = 1"
+        ) as $it) {
+            $tt[$it['key']] = [
+                'key' => $it['key'], 'category' => $it['category'],
+                'stats'      => json_decode($it['stats'] ?? '{}', true) ?: [],
+                'race_stats' => json_decode($it['race_stats'] ?? '{}', true) ?: [],
+            ];
+        }
+        return $this->combatTT = $tt;
     }
 
     // ─── Sektorverteidigung ──────────────────────────────────────────────────

@@ -450,3 +450,11 @@ Backups zur Referenz: `install/Backup-PortalDB_*.sql`, `install/Backup-ServerDB_
 - Hyperfunk: Betreff optional (Anzeige „(kein Betreff)“), nur die Nachricht ist Pflicht.
 - Sektoransicht: Sektorfeld beim Aufruf markiert (nur mit Maus/Trackpad); ←/→ blättern im Feld weiter, solange nichts getippt wurde.
 - Politik: Tabs „Sektorkommandant“ und „Basiskommandant“ zeigen oben den Sektorlager-Bestand (`$stock`), nicht nur „Allgemein“.
+
+## Bugfix-/NPC-Runde (Stand: 10.12.2026)
+- **Transmitter im Kampfbericht**: beim Kollektorraub verbrauchte Transmitter zählen wie im Original als zerstört – `kt.php` addiert sie im Bericht zu `losses.transmitterschiff`; der Renderer nimmt `max(losses, fleet_before − survivors)`, damit auch ältere Berichte stimmen. Bestand/Flotte wurden schon vorher korrekt abgezogen.
+- **Militär**: Zielkoordinaten je Flotte in `sessionStorage` (`de-mil-target-<slug>`) – bleiben beim Speichern der Aufstellung/Neuladen erhalten; `?target=` hat Vorrang.
+- **NPC-Transmitter**: Obergrenze `__transmitter_cap` (runNpcTick) = größter Kollektorbestand × `collector_steal_pct` % × 1,5 + 10; darüber fließt der Doktrin-Anteil in Kampfschiffe.
+- **NPC-Angriffe** (`NpcCommander::attack`): alle Flotten daheim werden vor dem Start in Flotte 1 zusammengezogen (risk < 40 behält Flotte 2). Schätzung = Heimatflotten + Türme + Verteidiger vor Ort/im Anflug + 50 % der Heimatflotten gerade aktiver Sektornachbarn (last_active ≤ 30 min), ±30 % Fehler. Die 3 besten Ziele werden mit `CombatEngine::resolve` simuliert (`simulate()`, Techtree aus der Portal-DB); angegriffen wird nur bei Sieg und HP-Verlust ≤ 25 + risk×0,4 %. Kein Pulk: fliegt schon ein NPC-Angriff auf ein Ziel, nimmt der nächste ein anderes.
+- **Chat**: Sektorstatus-Meldungen (`🚨 Sektorstatus …`, einzeilig gespeichert) zeigt `chat.js::sectorAlert` mehrzeilig (Kopf rot, ⚔ rot, 🛡 grün, Klasse `.chat-alert`).
+- **Statistik**: Punkte-/Kollektorenverlauf nur noch die letzten `PlayerStats::SERIES_DAYS` (7) Tage.

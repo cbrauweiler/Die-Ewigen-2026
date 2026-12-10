@@ -89,8 +89,10 @@ class BattleReportRenderer
                 $q = (int)$q;
                 if ($q <= 0) continue;
                 $blk  = (int)(isset($a['blocked_own']) ? ($a['blocked_own'][$k] ?? 0) : ($attBlkSplit[$i][$k] ?? 0));
-                $lost = isset($a['losses'][$k]) ? (int)$a['losses'][$k]
-                      : $q - (int)($a['survivors'][$k] ?? $q);
+                // Verluste = im Kampf zerstört; beim Kollektorraub verbrauchte Transmitter fehlen
+                // bei älteren Berichten in losses, stecken aber in survivors (Original: zählen als zerstört)
+                $lost = isset($a['losses'][$k]) ? (int)$a['losses'][$k] : 0;
+                if (isset($a['survivors'])) $lost = max($lost, $q - (int)($a['survivors'][$k] ?? 0));
                 $add('a', $r, (string)$k, $q, $blk, $lost);
                 if ($mine) $own[$k] = [($own[$k][0] ?? 0) + $q, ($own[$k][1] ?? 0) + $blk, ($own[$k][2] ?? 0) + min($q, $lost)];
             }

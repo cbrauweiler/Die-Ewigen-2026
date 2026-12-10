@@ -138,6 +138,23 @@
         flush();
         return { node: span, mentionsMe };
     }
+    // Sektorstatus-Meldung (ChatController::sectorAlert, einzeilig gespeichert:
+    // „🚨 Sektorstatus Ziel (s:y): … – ⚔ … | 🛡 …“) mehrzeilig und farbig darstellen
+    function sectorAlert(text) {
+        if (!text.startsWith('🚨 Sektorstatus')) return null;
+        const cut = text.indexOf(' – ');
+        const head = cut > 0 ? text.slice(0, cut) : text;
+        const box = el('span', 'chat-text chat-alert-body');
+        box.appendChild(el('span', 'chat-alert-head', head));
+        if (cut > 0) {
+            text.slice(cut + 3).split(' | ').forEach((part) => {
+                const p = part.trim();
+                if (!p) return;
+                box.appendChild(el('span', 'chat-alert-row ' + (p.startsWith('⚔') ? 'is-att' : p.startsWith('🛡') ? 'is-def' : ''), p));
+            });
+        }
+        return box;
+    }
     function addLine(m) {
         if (m.day !== lastDay) {
             lastDay = m.day;
@@ -153,9 +170,15 @@
         name.dataset.k = m.k; name.dataset.id = m.id; name.dataset.name = m.name; name.dataset.me = m.me ? '1' : '';
         line.appendChild(name);
         knownNames.add(m.name);
-        const text = mentionText(m.text);
-        if (text.mentionsMe && !m.me) line.classList.add('mentions-me');
-        line.appendChild(text.node);
+        const alert = sectorAlert(m.text);
+        if (alert) {
+            line.classList.add('chat-alert');
+            line.appendChild(alert);
+        } else {
+            const text = mentionText(m.text);
+            if (text.mentionsMe && !m.me) line.classList.add('mentions-me');
+            line.appendChild(text.node);
+        }
         line.title = LABEL[m.ch] + (m.tag ? ' · ' + m.tag : '') + ' · ' + m.day + ' ' + m.time;
         log.appendChild(line);
     }

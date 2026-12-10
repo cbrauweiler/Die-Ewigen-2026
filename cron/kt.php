@@ -660,7 +660,11 @@ function resolveCombat(\DieEwigen\Core\Database $db, array $fleets, int $targetI
             'race'              => $attRace,
             'coord'             => $c ? $c['s'].':'.$c['n'] : '?:?',
             'fleet_before'      => $attackers[$i]['fleet'],
-            'losses'            => $perAtt['losses']    ?? [],
+            // Beim Kollektorraub verbrauchte Transmitter zählen wie im Original als zerstört
+            'losses'            => ($stolenByIdx[$i] ?? 0) > 0
+                ? array_merge($perAtt['losses'] ?? [], ['transmitterschiff' =>
+                      (int)($perAtt['losses']['transmitterschiff'] ?? 0) + (int)$stolenByIdx[$i]])
+                : ($perAtt['losses'] ?? []),
             'survivors'         => $updatedFleetJson[$fleetRow['id']] ?? ($perAtt['survivors'] ?? []),
             'blocked'           => $result['attacker']['blocked'] ?? [],   // Gesamt (ältere Berichte)
             'blocked_own'       => $perAtt['blocked'] ?? [],

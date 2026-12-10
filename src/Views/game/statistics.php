@@ -91,7 +91,7 @@ $chart = function (string $title, string $key, array $series) use ($h, $num, $sh
         <div class="st-head">
             <span class="st-title">' . $h($title) . '</span>
             <span class="st-value">' . $num($now) . '</span>
-            <span class="' . $chip . '">' . $chipText . ' seit Rundenbeginn</span>
+            <span class="' . $chip . '">' . $chipText . ' in ' . \DieEwigen\Core\PlayerStats::SERIES_DAYS . ' Tagen</span>
         </div>' . $note . '
         <div class="st-chart" tabindex="0" data-points="' . $h(json_encode($tipData)) . '" data-w="' . $W . '" aria-label="' . $h($title) . ' – mit Pfeiltasten durch die Messpunkte">
             ' . $svg . '

@@ -553,6 +553,28 @@ function recallAllToHome() {
 
 document.addEventListener('DOMContentLoaded', updateAllFleetInfos);
 
+// Zielkoordinaten je Flotte merken (sessionStorage), damit sie beim Speichern der
+// Flottenaufstellung bzw. nach dem Neuladen erhalten bleiben. Ein Ziel aus dem Link
+// (?target=) hat Vorrang.
+(function () {
+    const KEY = 'de-mil-target-<?= htmlspecialchars($slug, ENT_QUOTES) ?>';
+    const fromLink = <?= ($targetSector !== '' && $targetSystem !== '') ? 'true' : 'false' ?>;
+    let saved = {};
+    try { saved = JSON.parse(sessionStorage.getItem(KEY) || '{}') || {}; } catch (e) {}
+    const store = () => { try { sessionStorage.setItem(KEY, JSON.stringify(saved)); } catch (e) {} };
+    document.querySelectorAll('.fleet-send-form').forEach(form => {
+        const slot = form.querySelector('input[name="slot"]')?.value;
+        const fs = form.querySelector('input[name="target_sector"]');
+        const fy = form.querySelector('input[name="target_system"]');
+        if (!slot || !fs || !fy) return;
+        if (!fromLink && saved[slot]) { fs.value = saved[slot][0] || ''; fy.value = saved[slot][1] || ''; }
+        const keep = () => { saved[slot] = [fs.value, fy.value]; store(); };
+        fs.addEventListener('input', keep);
+        fy.addEventListener('input', keep);
+        if (fromLink) keep();
+    });
+})();
+
 // Klick auf Zielkoordinate einer unterwegs-Flotte → in alle verfügbaren Zielinputs übernehmen
 document.addEventListener('click', function(e) {
     const link = e.target.closest('.fleet-target-link');
@@ -565,7 +587,7 @@ document.addEventListener('click', function(e) {
     document.querySelectorAll('.fleet-send-form').forEach(form => {
         const fs = form.querySelector('input[name="target_sector"]');
         const fy = form.querySelector('input[name="target_system"]');
-        if (fs && fy) { fs.value = sec; fy.value = sys; filled++; }
+        if (fs && fy) { fs.value = sec; fy.value = sys; fy.dispatchEvent(new Event('input')); filled++; }
     });
     if (filled > 0) {
         const orig = link.style.color;

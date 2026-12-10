@@ -453,6 +453,13 @@ a.hf-name-link:hover, a.hf-name-link:focus-visible { color: var(--accent); borde
 .chat-name::after { content: ':'; margin-right: 0.3rem; font-weight: 400; color: var(--text-muted); }
 .chat-name:hover { color: var(--accent); }
 .chat-text { color: var(--text-dim); white-space: pre-wrap; }
+/* Sektorstatus-Meldung im Allianzchat */
+.chat-line.chat-alert { border-left: 3px solid var(--red, #e74c3c); background: rgba(231, 76, 60, .08); border-radius: 4px; padding-top: .25rem; padding-bottom: .25rem; }
+.chat-alert-body { display: block; flex-basis: 100%; margin-top: .2rem; }
+.chat-alert-head { display: block; color: var(--red, #e74c3c); font-weight: 700; }
+.chat-alert-row { display: block; padding-left: .6rem; color: var(--text-dim); }
+.chat-alert-row.is-att { color: #ff7a6b; }
+.chat-alert-row.is-def { color: var(--neon-green, #2ecc71); }
 .chat-mention { color: var(--accent); font-weight: 700; }
 .chat-mention.is-me { color: #1a1205; background: var(--gold, #f0b429); border-radius: 3px; padding: 0 0.2rem; }
 .chat-line.mentions-me { background: rgba(240, 180, 41, 0.10); box-shadow: inset 2px 0 0 var(--gold, #f0b429); }

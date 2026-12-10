@@ -172,7 +172,7 @@ function npcQueueItem(
 // Jäger fliegen mit Geschwindigkeit 9 und machen die ganze Flotte unbrauchbar langsam.
 function npcBuildShip(
     Database $db, int $pid, string $race, array $res, array $buildings, array $researched,
-    array $shipItems, array $profile, float $speedFactor
+    array $shipItems, array $profile, float $speedFactor, int $transmitterCap = PHP_INT_MAX
 ): bool {
     if (!isset($buildings['raumwerft'])) return false;
 
@@ -201,10 +201,6 @@ function npcBuildShip(
             if ((float)($a['stats']['attack'] ?? 0) > 0) $shares[$key] = 1 / max(1.0, $a['value']);
         }
     }
-    if (!$shares) return false;
-    $sum = array_sum($shares);
-    foreach ($shares as $k => $v) $shares[$k] = $v / $sum;
-
     // Bestand inkl. Bauaufträgen
     $count = [];
     foreach ($db->fetchAll("SELECT ship_type, quantity FROM ships WHERE player_id=?", [$pid]) as $r) {
@@ -215,6 +211,14 @@ function npcBuildShip(
     ) as $r) {
         $count[$r['item_type']] = ($count[$r['item_type']] ?? 0) + (int)$r['qty'];
     }
+
+    // Transmitter nur so viele, wie ein Raubzug überhaupt verbrauchen kann (Obergrenze
+    // aus runNpcTick); darüber hinaus fließt ihr Anteil in die Kampfschiffe
+    if (($count['transmitterschiff'] ?? 0) >= $transmitterCap) unset($shares['transmitterschiff']);
+
+    if (!$shares) return false;
+    $sum = array_sum($shares);
+    foreach ($shares as $k => $v) $shares[$k] = $v / $sum;
 
     $totalValue = 0.0; $carrierCap = 0; $carriedLoad = 0;
     foreach ($count as $key => $n) {
@@ -245,6 +249,10 @@ function npcBuildShip(
         if ($afford < 1 || $afford === PHP_INT_MAX) continue;
 
         $qty = max(1, (int)floor($afford * $spend));
+        if ($key === 'transmitterschiff') {
+            $qty = min($qty, $transmitterCap - ($count[$key] ?? 0));
+            if ($qty < 1) continue;
+        }
         $needs = (int)($a['stats']['capacity_needed'] ?? 0);
         if ($needs > 0) {
             $free = intdiv(max(0, $carrierCap - $carriedLoad), $needs);
@@ -506,6 +514,10 @@ function runNpcTick(Database $db, array $server, array $cfg, Database $portalDb)
     ), null, 'key');
 
     $npcs   = $db->fetchAll("SELECT * FROM players WHERE is_npc = 1");
+    // Obergrenze Transmitter: ein Raubzug stiehlt höchstens collector_steal_pct % der
+    // Kollektoren des Ziels → größter Bestand im Spiel × Quote × 1,5 (Verluste) + 10
+    $maxCol = (int)($db->fetchValue("SELECT COALESCE(MAX(quantity), 0) FROM collectors") ?? 0);
+    $cfg['__transmitter_cap'] = (int)ceil($maxCol * (float)($cfg['collector_steal_pct'] ?? 15) / 100 * 1.5) + 10;
     $pre    = npcPreload($db, array_map(fn($n) => (int)$n['id'], $npcs));
     $active = 0;
     foreach ($npcs as $npc) {
@@ -673,7 +685,8 @@ function tickNpc(
                 if (isset($pre['sabotage'][$pid]['shipyard'])) break; // Raumwerft sabotiert
                 if ($colCount < (int)($colTarget * $arch['military_gate'])) break;
                 while ($shipOpen > 0
-                    && npcBuildShip($db, $pid, $race, $res, $buildings, $researched, $shipItems, $profile, $speedFactor)) {
+                    && npcBuildShip($db, $pid, $race, $res, $buildings, $researched, $shipItems, $profile, $speedFactor,
+                                    (int)($cfg['__transmitter_cap'] ?? PHP_INT_MAX))) {
                     $shipOpen--;
                     $reload();
                 }
