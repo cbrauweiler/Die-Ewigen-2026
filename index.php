@@ -163,6 +163,8 @@ $router->get ('/admin/server/create',          [AdminController::class, 'serverC
 $router->post('/admin/server/create',          [AdminController::class, 'serverCreatePost']);
 $router->get ('/admin/server/{id}/edit',       [AdminController::class, 'serverEdit']);
 $router->get ('/admin/server/{id}/logs',       [AdminController::class, 'serverLogs']);
+$router->get ('/admin/server/{id}/bots',       [AdminController::class, 'serverBots']);
+$router->post('/admin/server/{id}/bots',       [AdminController::class, 'serverBotsPost']);
 $router->get ('/admin/server/{id}/players',    [AdminController::class, 'serverPlayers']);
 $router->post('/admin/server/{id}/players/bulk',[AdminController::class, 'serverPlayersBulk']);
 $router->get ('/admin/server/{id}/trade-audit',[AdminController::class, 'tradeAudit']);
@@ -268,6 +270,7 @@ $router->post('/game/{slug}/intel/status',                 [IntelController::cla
 $router->get ('/game/{slug}/politics',                          [PoliticsController::class, 'index']);
 $router->post('/game/{slug}/politics/vote',                     [PoliticsController::class, 'vote']);
 $router->post('/game/{slug}/politics/rename',                   [PoliticsController::class, 'rename']);
+$router->post('/game/{slug}/politics/sphere-code',              [PoliticsController::class, 'sphereCode']);
 $router->post('/game/{slug}/politics/set-tax',                  [PoliticsController::class, 'setTax']);
 $router->post('/game/{slug}/politics/appoint-bk',               [PoliticsController::class, 'appointBk']);
 $router->post('/game/{slug}/politics/build-sector-building',    [PoliticsController::class, 'buildSectorBuilding']);
@@ -296,6 +299,9 @@ $router->get ('/game/{slug}/ranking',           [GameController::class, 'ranking
 $router->get ('/game/{slug}/ranking/{tab}',      [GameController::class, 'ranking']);
 $router->get ('/game/{slug}/battle-report/{id}', [GameController::class, 'battleReport']);
 $router->get ('/game/{slug}/statistics',          [GameController::class, 'statistics']);
+$router->get ('/game/{slug}/verify',              [GameController::class, 'verify']);
+$router->post('/game/{slug}/verify',              [GameController::class, 'verify']);
+$router->post('/game/{slug}/options/sphere',      [GameController::class, 'spherePost']);
 $router->get ('/game/{slug}/options',             [GameController::class, 'options']);
 $router->post('/game/{slug}/options/save',         [GameController::class, 'optionsPost']);
 $router->post('/game/{slug}/options/rename',       [GameController::class, 'optionsPost']);

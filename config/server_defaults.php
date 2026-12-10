@@ -29,6 +29,17 @@ return [
     'sector_promotion_points'   => 200000,
 
     // -------------------------------------------------------------------------
+    // Unendlichkeitssphäre (Core\Sphere): eigene Sektoren gründen / per Code beitreten.
+    // Sphärensektoren liegen hinter den Spielsektoren (start … start + max − 1).
+    // Obergrenzen in Core\ServerLimits (200 Sektoren, 10 Systeme je Sektor).
+    // -------------------------------------------------------------------------
+    'sphere_enabled'            => 0,     // Funktion aus (zusätzlich muss das Gebäude im Techtree aktiv sein)
+    'sphere_sector_start'       => 250,   // erste Sektornummer für Sphärensektoren
+    'sphere_sector_max'         => 50,    // so viele Sphärensektoren gibt es höchstens
+    'sphere_players_per_sector' => 5,     // Systeme je Sphärensektor (max. 10)
+    'sphere_cooldown_hours'     => 48,    // Abklingzeit zwischen zwei Sprüngen eines Spielers
+
+    // -------------------------------------------------------------------------
     // Startressourcen
     // -------------------------------------------------------------------------
     'start_multiplex'           => 10000,
@@ -243,5 +254,18 @@ return [
     'battleround_collectors'       => 5000,
     'battleround_include_npc'      => 0,
     'battleround_include_sector1'  => 0,
+
+    // -------------------------------------------------------------------------
+    // Botschutz (Core\BotGuard): Captcha nur bei Verdacht, Übersicht unter
+    // Admin → Server → Botschutz.
+    // -------------------------------------------------------------------------
+    'bot_protection'         => 1,    // 1 = an
+    'bot_rate_per_min'       => 60,   // mehr Seitenaufrufe pro Minute → Prüfung (0 = aus)
+    'bot_rhythm_check'       => 1,    // gleichmäßiger Takt (Uhrwerk) → Prüfung
+    'bot_max_active_hours'   => 20,   // aktive Stunden je Tag, ab denen ein Tag auffällig ist (0 = aus)
+    'bot_suspicious_days'    => 2,    // so viele auffällige Tage in 7 Tagen → Prüfung (höchstens alle 12 h)
+    'bot_check_interval_min' => 0,    // zusätzlich regelmäßig alle X Minuten aktiver Nutzung prüfen (0 = aus)
+    'bot_max_failures'       => 5,    // falsche Eingaben bis zur Sperre
+    'bot_lock_minutes'       => 15,   // Sperre nach zu vielen Fehlversuchen
 
 ];

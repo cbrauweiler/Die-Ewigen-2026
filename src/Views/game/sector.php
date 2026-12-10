@@ -15,7 +15,13 @@ $maxPoints   = PHP_INT_MAX; // Kein Höchstlimit – nur Mindestpunkte
 // Spielsektoren – Sektor 1 (Startsektor) ist zusätzlich.
 $currentNum  = $viewSector ? (int)$viewSector['number'] : 1;
 $sectorCount = (int)($serverCfg['sector_count'] ?? count($sectors) ?: 1);
-$maxSectorNum = $sectorCount + 1;
+// Blätterliste: Spielsektoren 1 … sector_count + 1 plus bewohnte Sphärensektoren (Unendlichkeitssphäre)
+$navNums = range(1, $sectorCount + 1);
+foreach ($sectors as $__s) if ((int)$__s['player_count'] > 0 || (int)$__s['number'] === $currentNum) $navNums[] = (int)$__s['number'];
+$navNums = array_values(array_unique($navNums)); sort($navNums);
+$__i = (int)array_search($currentNum, $navNums, true);
+$navAt = fn(int $d) => $navNums[max(0, min(count($navNums) - 1, $__i + $d))];
+$maxSectorNum = max($navNums);
 
 // Sektornamen und Kommandant
 $sectorDisplayName = $viewSector
@@ -36,16 +42,16 @@ foreach ($sectorPlayers as $sp) {
         <?php endif; ?>
     </div>
     <div style="display:flex; align-items:center; gap:0.4rem;">
-        <a href="<?= url('/game/'.$slug.'/sector/'.max(1,$currentNum-2)) ?>" class="btn btn-outline btn-sm" style="padding:0.35rem 0.55rem;">«</a>
-        <a href="<?= url('/game/'.$slug.'/sector/'.max(1,$currentNum-1)) ?>" class="btn btn-outline btn-sm" style="padding:0.35rem 0.55rem;">‹</a>
+        <a href="<?= url('/game/'.$slug.'/sector/'.$navAt(-2)) ?>" class="btn btn-outline btn-sm" style="padding:0.35rem 0.55rem;">«</a>
+        <a href="<?= url('/game/'.$slug.'/sector/'.$navAt(-1)) ?>" class="btn btn-outline btn-sm" style="padding:0.35rem 0.55rem;">‹</a>
         <div style="display:flex; align-items:center; gap:0.3rem;">
             <input type="number" id="sector-input" value="<?= $currentNum ?>" min="1" max="<?= $maxSectorNum ?>"
                    style="width:3.5rem; text-align:center; padding:0.35rem 0.4rem; font-size:0.82rem;"
                    onchange="goToSector(this.value)"
                    onfocus="this.select()">
         </div>
-        <a href="<?= url('/game/'.$slug.'/sector/'.min($maxSectorNum,$currentNum+1)) ?>" class="btn btn-outline btn-sm" style="padding:0.35rem 0.55rem;">›</a>
-        <a href="<?= url('/game/'.$slug.'/sector/'.min($maxSectorNum,$currentNum+2)) ?>" class="btn btn-outline btn-sm" style="padding:0.35rem 0.55rem;">»</a>
+        <a href="<?= url('/game/'.$slug.'/sector/'.$navAt(1)) ?>" class="btn btn-outline btn-sm" style="padding:0.35rem 0.55rem;">›</a>
+        <a href="<?= url('/game/'.$slug.'/sector/'.$navAt(2)) ?>" class="btn btn-outline btn-sm" style="padding:0.35rem 0.55rem;">»</a>
     </div>
 </div>
 
@@ -331,7 +337,9 @@ foreach ($sectorPlayers as $sp) {
     <?php if ($currentNum === 1): ?>
     <span><?= count($sectorPlayers) ?> Systeme (Startsektor – kein Limit)</span>
     <?php else: ?>
-    <span><?= count($sectorPlayers) ?> / <?= (int)($serverCfg['systems_per_sector']??100) ?> Systeme</span>
+    <span><?= count($sectorPlayers) ?> / <?= \DieEwigen\Core\Sphere::isSphereNumber($serverCfg, $currentNum)
+        ? \DieEwigen\Core\Sphere::cfg($serverCfg)['per'] : (int)($serverCfg['systems_per_sector']??100) ?> Systeme<?=
+        \DieEwigen\Core\Sphere::isSphereNumber($serverCfg, $currentNum) ? ' · ∞ Sphärensektor' : '' ?></span>
     <?php endif; ?>
 </div>
 
@@ -463,8 +471,8 @@ function goToSector(val) {
 }
 // Blättern: Pfeiltasten ← / → (nicht beim Tippen in Feldern)
 (function () {
-    const cur = <?= (int)$currentNum ?>, max = <?= (int)$maxSectorNum ?>;
-    const go = d => { const n = cur + d; if (n >= 1 && n <= max) goToSector(n); };
+    const cur = <?= (int)$currentNum ?>, nav = <?= json_encode($navNums) ?>, at = nav.indexOf(cur);
+    const go = d => { const n = nav[at + d]; if (at >= 0 && n !== undefined) goToSector(n); };
     const inp = document.getElementById('sector-input');
 
     if (inp) {

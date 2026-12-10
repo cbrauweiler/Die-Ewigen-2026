@@ -15,6 +15,9 @@ use DieEwigen\Core\Database;
  */
 class ChatController extends GameController
 {
+    /** Chat-Abfragen laufen im Hintergrund – der Botschutz prüft nur echte Seitenaufrufe. */
+    protected bool $botGuard = false;
+
     public function poll(array $params): void
     {
         if (!$this->start($params)) return;

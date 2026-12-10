@@ -199,6 +199,7 @@ class RoundManager
             'player_missions', // laufende Missionen + Abklingzeiten
             'player_progress', // erreichte Stufen der Fortschrittsbelohnungen
             'player_stats', 'player_activity', // Statistik: Verlauf + Onlinezeiten gelten je Runde
+            'bot_checks',      // Botschutz-Prüfungen
             'chat_messages',   // Sektor-/Allianz-/Serverchat (Allianzen und Sektoren gibt es danach neu)
             'converters',     // Energieverteilung → Standard 100 % Multiplex (Converters::normalize)
             'tick_log',   // Rundenalter (WT-Zähler) beginnt wieder bei 0 – Siegmodus 'ticks', Artefakte, Tronic-Skalierung
@@ -213,6 +214,9 @@ class RoundManager
                 SET sector_name = NULL, commander_id = NULL, base_commander_id = NULL,
                     tax_pct = 0, total_points = 0, player_count = 0"
         );
+        // Unendlichkeitssphäre: Codes und Abklingzeiten gelten je Runde (Sphärensektoren werden neu gegründet)
+        try { $db->execute("UPDATE sectors SET sphere_code = NULL"); } catch (\Throwable) {}
+        try { $db->execute("UPDATE players SET sphere_moved_at = NULL"); } catch (\Throwable) {}
         // Sektor 1 wieder als "Start Sektor" benennen (Konvention aus Provisionierung)
         $db->execute(
             "UPDATE sectors SET sector_name = 'Start Sektor' WHERE number = 1"

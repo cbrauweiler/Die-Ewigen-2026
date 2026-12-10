@@ -64,6 +64,8 @@ function runRelocation(Database $db, array $server, Database $portalDb): void
 
     $cfg = loadServerCfg($db, $server, $portalDb);
     $maxPerSector = (int)($cfg['systems_per_sector'] ?? 100);
+    // Nur normale Spielsektoren (2 … sector_count + 1), nie Sphärensektoren der Unendlichkeitssphäre
+    $maxSectorNum = 1 + max(1, (int)($cfg['sector_count'] ?? 25));
 
     foreach ($pending as $p) {
         // Sektor noch Sektor 1?
@@ -80,9 +82,9 @@ function runRelocation(Database $db, array $server, Database $portalDb): void
         // Freien Sektor finden
         $target = $db->fetchOne(
             "SELECT s.id, s.number FROM sectors s
-             WHERE s.number > 1 AND s.player_count < ?
+             WHERE s.number BETWEEN 2 AND ? AND s.player_count < ?
              ORDER BY s.player_count ASC, RAND() LIMIT 1",
-            [$maxPerSector]
+            [$maxSectorNum, $maxPerSector]
         );
 
         if (!$target) {

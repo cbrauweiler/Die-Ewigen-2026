@@ -23,8 +23,10 @@ CREATE TABLE IF NOT EXISTS `sectors` (
     `tax_pct`           TINYINT UNSIGNED NOT NULL DEFAULT 0,
     `total_points`      BIGINT UNSIGNED NOT NULL DEFAULT 0,
     `player_count`      INT UNSIGNED NOT NULL DEFAULT 0,
+    `sphere_code`       VARCHAR(8)   DEFAULT NULL,
     PRIMARY KEY (`id`),
-    UNIQUE KEY `uq_number` (`number`)
+    UNIQUE KEY `uq_number` (`number`),
+    UNIQUE KEY `uq_sphere_code` (`sphere_code`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- -----------------------------------------------------------------------------
@@ -55,6 +57,7 @@ CREATE TABLE IF NOT EXISTS `players` (
     `hyperfunk_banned_until`   DATETIME     DEFAULT NULL,
     `war_artifacts`            INT UNSIGNED NOT NULL DEFAULT 0,
     `collectors_stolen`        INT UNSIGNED NOT NULL DEFAULT 0,
+    `sphere_moved_at`          DATETIME     DEFAULT NULL,
     PRIMARY KEY (`id`),
     UNIQUE KEY `uq_account` (`account_id`),
     KEY `idx_sector` (`sector_id`),
@@ -694,4 +697,21 @@ CREATE TABLE IF NOT EXISTS `player_activity` (
     `hour`      TINYINT UNSIGNED NOT NULL,
     `level`     TINYINT UNSIGNED NOT NULL DEFAULT 2,
     PRIMARY KEY (`player_id`, `day`, `hour`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- -----------------------------------------------------------------------------
+-- Botschutz: Prüfungen (Captcha) je Spieler (Core\BotGuard)
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `bot_checks` (
+    `id`           INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `player_id`    INT UNSIGNED NOT NULL,
+    `reason`       VARCHAR(16)  NOT NULL,
+    `detail`       VARCHAR(255) DEFAULT NULL,
+    `failures`     INT UNSIGNED NOT NULL DEFAULT 0,
+    `locked_until` DATETIME     DEFAULT NULL,
+    `created_at`   DATETIME     NOT NULL,
+    `solved_at`    DATETIME     DEFAULT NULL,
+    PRIMARY KEY (`id`),
+    KEY `idx_player_open` (`player_id`, `solved_at`),
+    KEY `idx_created` (`created_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

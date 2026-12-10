@@ -251,6 +251,54 @@ $abItem = fn(string $k) => '<div class="ab-item" data-key="' . htmlspecialchars(
 
 </div>
 
+<?php if (!empty($sphere['show'])):
+    $sp = $sphere['cfg']; $spSec = $sphere['sector'];
+    $spInSphere = !empty($spSec['sphere_code']); ?>
+<!-- ─── Unendlichkeitssphäre (Regeln in Core\Sphere) ───────────────────────── -->
+<div class="card sph-card" style="margin-top:1.25rem;">
+    <div class="card-title">∞ Unendlichkeitssphäre</div>
+    <p class="sph-text">
+        Die Sphäre teleportiert dein System mit allem, was du gebaut hast, in einen eigenen Sektor.
+        Gründe einen neuen Sektor oder tritt mit dem Code aus der Sektorpolitik einem Sphärensektor
+        deiner Mitspieler bei (höchstens <?= (int)$sp['per'] ?> Systeme je Sektor).
+        <?php if ($sp['cooldown'] > 0): ?>Danach lädt sich die Sphäre <?= (int)$sp['cooldown'] ?> Stunden auf.<?php endif; ?>
+    </p>
+    <p class="sph-text">
+        Dein Sektor: <strong><?= (int)($spSec['number'] ?? 0) ?></strong>
+        <?php if ($spInSphere): ?>· Sphärensektor, Code <code class="sph-code"><?= htmlspecialchars(\DieEwigen\Core\Sphere::formatCode($spSec['sphere_code'])) ?></code><?php endif; ?>
+        · noch <?= (int)$sphere['free'] ?> von <?= (int)$sp['max'] ?> Sphärensektoren frei
+    </p>
+    <?php if ($sphere['blockers']): ?>
+        <ul class="sph-block">
+            <?php foreach ($sphere['blockers'] as $b): ?><li><?= htmlspecialchars($b) ?></li><?php endforeach; ?>
+        </ul>
+    <?php else: ?>
+    <form method="POST" action="<?= url('/game/'.$slug.'/options/sphere') ?>" class="sph-form"
+          onsubmit="return confirm('Dein System jetzt per Unendlichkeitssphäre teleportieren?');">
+        <?= \DieEwigen\Core\Csrf::field() ?>
+        <label class="sph-opt"><input type="radio" name="mode" value="found" <?= $sphere['free'] > 0 ? 'checked' : 'disabled' ?>>
+            Neuen Sektor gründen<?= $sphere['free'] > 0 ? '' : ' (alle vergeben)' ?></label>
+        <label class="sph-opt"><input type="radio" name="mode" value="join" <?= $sphere['free'] > 0 ? '' : 'checked' ?>>
+            Sphärensektor beitreten</label>
+        <div class="sph-code-row">
+            <input type="text" name="code" maxlength="12" placeholder="ABCD-EFGH" autocomplete="off"
+                   style="max-width:10rem; text-transform:uppercase; letter-spacing:.12em;">
+            <span class="form-hint">Code aus der Sektorpolitik des Zielsektors</span>
+        </div>
+        <button type="submit" class="btn btn-primary" style="margin-top:.6rem;">Sphäre aktivieren</button>
+    </form>
+    <script>
+    (function () {
+        const f = document.querySelector('.sph-form'); if (!f) return;
+        const row = f.querySelector('.sph-code-row'), inp = row.querySelector('input');
+        const sync = () => { const j = f.mode.value === 'join'; row.hidden = !j; inp.required = j; };
+        f.querySelectorAll('input[name=mode]').forEach(r => r.addEventListener('change', sync)); sync();
+    })();
+    </script>
+    <?php endif; ?>
+</div>
+<?php endif; ?>
+
 <!-- ─── Urlaubsmodus ─────────────────────────────────────────────────────── -->
 <div class="card" style="margin-top:1.25rem; border-color:<?= $vacationStartedAt ? '#2c5282' : 'var(--border)' ?>;">
     <div class="card-title">🌴 Urlaubsmodus</div>

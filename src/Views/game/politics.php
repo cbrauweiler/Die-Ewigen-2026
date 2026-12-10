@@ -87,6 +87,30 @@ foreach ($sectorBuildings ?? [] as $sb) $buildingNameByKey[$sb['key']] = $sb['ge
 
 <?php if ($tab === 'allgemein'): ?>
 
+<?php if (!empty($sector['sphere_code'])): ?>
+<!-- Sphärensektor: Beitrittscode für die Unendlichkeitssphäre (Core\Sphere) -->
+<div class="card sph-pol" style="margin-bottom:1rem;">
+    <div class="card-title">∞ Sphärensektor</div>
+    <div class="sph-pol-row">
+        <div>
+            <div class="sph-pol-lbl">Beitrittscode</div>
+            <code class="sph-code sph-code-lg"><?= htmlspecialchars(\DieEwigen\Core\Sphere::formatCode($sector['sphere_code'])) ?></code>
+        </div>
+        <p class="sph-text" style="margin:0; flex:1; min-width:220px;">
+            Mit diesem Code können Spieler mit einer Unendlichkeitssphäre (Optionen) deinem Sektor beitreten,
+            solange Platz ist. Gib ihn nur an Mitspieler weiter, die ihr im Sektor haben wollt.
+        </p>
+        <?php if ($isCommander): ?>
+        <form method="POST" action="<?= url('/game/'.$slug.'/politics/sphere-code') ?>"
+              onsubmit="return confirm('Neuen Code erzeugen? Der alte gilt dann nicht mehr.');">
+            <?= \DieEwigen\Core\Csrf::field() ?>
+            <button type="submit" class="btn btn-outline btn-sm">Neuen Code erzeugen</button>
+        </form>
+        <?php endif; ?>
+    </div>
+</div>
+<?php endif; ?>
+
 <!-- ═══ ALLGEMEIN: SEKTOR-INFO ══════════════════════════════════════════════ -->
 <div class="card" style="margin-bottom:1rem;">
     <div class="card-title">Sektor-Info</div>

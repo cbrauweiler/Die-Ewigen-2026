@@ -120,7 +120,7 @@ Im Browser speichert das Spiel außerdem Einstellungen des Chats (z. B. Filter, 
 
 ## 6. Spielinhalte, Chat und Nachrichten
 
-Alles, was du im Spiel tust oder schreibst (Spielstand, Hyperfunk-Nachrichten, Chat, Allianzdaten), speichern wir, um das Spiel bereitzustellen. Chatnachrichten werden nach 14 Tagen gelöscht, Spielstände beim Rundenende zurückgesetzt. Für deine Statistikseite speichern wir außerdem, in welchen Stunden du im Spiel aktiv warst (nur sichtbar für dich), sowie alle 6 Stunden deine Punkte und Kollektoren; beides wird beim Rundenende gelöscht. Admins und Supporter können Nachrichten bei Verdacht auf Regelverstöße einsehen und regelwidrige Inhalte entfernen.
+Alles, was du im Spiel tust oder schreibst (Spielstand, Hyperfunk-Nachrichten, Chat, Allianzdaten), speichern wir, um das Spiel bereitzustellen. Chatnachrichten werden nach 14 Tagen gelöscht, Spielstände beim Rundenende zurückgesetzt. Für deine Statistikseite speichern wir außerdem, in welchen Stunden du im Spiel aktiv warst (nur sichtbar für dich), sowie alle 6 Stunden deine Punkte und Kollektoren; beides wird beim Rundenende gelöscht. Zum Schutz vor automatisierten Programmen (Bots) werten wir die Zeitpunkte deiner Seitenaufrufe während der Sitzung und deine aktiven Stunden aus; bei Verdacht bitten wir um eine Captcha-Eingabe. Gespeichert werden nur Anlass, Zeitpunkt und Fehlversuche der Prüfung (Admins sehen sie zur Missbrauchserkennung), gelöscht beim Rundenende (Art. 6 Abs. 1 lit. f DSGVO, fairer Spielbetrieb). Admins und Supporter können Nachrichten bei Verdacht auf Regelverstöße einsehen und regelwidrige Inhalte entfernen.
 
 ## 7. E-Mails und Newsletter
 

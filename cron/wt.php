@@ -846,6 +846,8 @@ function checkSectorPromotion(\DieEwigen\Core\Database $db, array $cfg): void
 {
     $threshold    = (int)($cfg['sector_promotion_points'] ?? 5000);
     $maxPerSector = (int)($cfg['systems_per_sector'] ?? 100);
+    // Nur normale Spielsektoren (2 … sector_count + 1), nie Sphärensektoren der Unendlichkeitssphäre
+    $maxSectorNum = 1 + max(1, (int)($cfg['sector_count'] ?? 25));
 
     // Spieler in Sektor 1 die die Schwelle überschreiten
     $candidates = $db->fetchAll(
@@ -865,9 +867,9 @@ function checkSectorPromotion(\DieEwigen\Core\Database $db, array $cfg): void
     $availSectors = $db->fetchAll(
         "SELECT s.id, s.number, s.player_count
          FROM sectors s
-         WHERE s.number > 1 AND s.player_count < ?
+         WHERE s.number BETWEEN 2 AND ? AND s.player_count < ?
          ORDER BY s.player_count ASC, RAND()",
-        [$maxPerSector]
+        [$maxSectorNum, $maxPerSector]
     );
 
     if (empty($availSectors)) {
@@ -890,10 +892,10 @@ function checkSectorPromotion(\DieEwigen\Core\Database $db, array $cfg): void
         // Sektoren-Liste neu laden damit player_count aktuell ist
         $target = $db->fetchOne(
             "SELECT id, player_count FROM sectors
-             WHERE number > 1 AND player_count < ?
+             WHERE number BETWEEN 2 AND ? AND player_count < ?
              ORDER BY player_count ASC, RAND()
              LIMIT 1",
-            [$maxPerSector]
+            [$maxSectorNum, $maxPerSector]
         );
 
         if (!$target) {

@@ -276,6 +276,25 @@ class PoliticsController extends GameController
         $this->backToPolitics('kommandant');
     }
 
+    // ─── Sphärensektor: neuen Beitrittscode erzeugen (SK) ─────────────────────
+    public function sphereCode(array $params): void
+    {
+        if (!$this->init($params['slug'])) return;
+        \DieEwigen\Core\Csrf::verifyOrFail();
+        $db = Database::server($this->slug);
+        $sectorId = (int)($this->player['sector_id'] ?? 0);
+        if (!$this->requireNonStartSector($db, $sectorId)) return;
+        if (!$this->requireCommander($db, $sectorId)) return;
+        $code = \DieEwigen\Core\Sphere::regenerateCode($db, $this->serverCfg, $sectorId);
+        if ($code === null) {
+            $_SESSION['game_error'] = 'Dieser Sektor ist kein Sphärensektor.';
+        } else {
+            ActionLog::player($this->slug, $this->player['id'], 'sphere_code_new', ['sector_id' => $sectorId]);
+            $_SESSION['game_success'] = 'Neuer Beitrittscode: ' . \DieEwigen\Core\Sphere::formatCode($code);
+        }
+        $this->backToPolitics();
+    }
+
     // ─── Handelssteuer setzen (SK, benötigt Sektorhandelszentrum) ─────────────
     public function setTax(array $params): void
     {

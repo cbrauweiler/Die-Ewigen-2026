@@ -75,6 +75,7 @@ class AdminController
             }
         }
 
+        [$config] = \DieEwigen\Core\ServerLimits::clamp($config);
         $result = $this->serverModel->create($data, $config);
 
         if ($result['success']) {
@@ -669,6 +670,43 @@ class AdminController
     // -------------------------------------------------------------------------
 
     /** Server → Log: Protokoll der Cron-Läufe (WT/KT/NPC/Umzug), filterbar, plus Lücken in der Tick-Folge. */
+    /** Botschutz: „Auffällige Spieler“ (Regeln in Core\BotGuard). */
+    public function serverBots(array $params): void
+    {
+        $server = $this->serverModel->byId((int) $params['id']);
+        if (!$server) { http_response_code(404); return; }
+        $this->auth->requireServerAdmin($server['id']);
+        $config = $this->serverModel->config($server['id']);
+        $sdb    = \DieEwigen\Core\Database::named($server['db_name']);
+        $days   = max(1, min(60, (int)($_GET['days'] ?? 14)));
+        $rows   = \DieEwigen\Core\BotGuard::overview($sdb, $config, $days);
+        $botCfg = \DieEwigen\Core\BotGuard::cfg($config);
+        $flash  = $_SESSION['admin_success'] ?? null;
+        unset($_SESSION['admin_success']);
+        $auth = $this->auth;
+        require ROOT . '/src/Views/admin/server_bots.php';
+    }
+
+    /** Botschutz: Prüfung von Hand auslösen oder offene Prüfung aufheben. */
+    public function serverBotsPost(array $params): void
+    {
+        $server = $this->serverModel->byId((int) $params['id']);
+        if (!$server) { http_response_code(404); return; }
+        $this->auth->requireServerAdmin($server['id']);
+        \DieEwigen\Core\Csrf::verifyOrFail();
+        $sdb = \DieEwigen\Core\Database::named($server['db_name']);
+        \DieEwigen\Core\BotGuard::ensureTable($sdb);
+        $pid = (int)($_POST['player_id'] ?? 0);
+        if ($pid > 0 && ($_POST['do'] ?? '') === 'challenge') {
+            \DieEwigen\Core\BotGuard::challenge($sdb, $pid, 'admin', 'von ' . ($this->auth->username() ?? 'Admin'));
+            $_SESSION['admin_success'] = 'Prüfung ausgelöst – erscheint beim nächsten Seitenaufruf des Spielers.';
+        } elseif ($pid > 0 && ($_POST['do'] ?? '') === 'dismiss') {
+            \DieEwigen\Core\BotGuard::dismiss($sdb, $pid);
+            $_SESSION['admin_success'] = 'Offene Prüfung aufgehoben.';
+        }
+        header('Location: ' . url('/admin/server/' . $server['id'] . '/bots')); exit;
+    }
+
     public function serverLogs(array $params): void
     {
         $server = $this->serverModel->byId((int) $params['id']);
@@ -793,9 +831,10 @@ class AdminController
                 $config[$key] = $_POST['cfg_' . $key];
             }
         }
+        [$config, $limitNotes] = \DieEwigen\Core\ServerLimits::clamp($config, $this->serverModel->config($server['id']));
         $this->serverModel->updateConfig($server['id'], $config);
 
-        $_SESSION['admin_success'] = 'Server aktualisiert.';
+        $_SESSION['admin_success'] = 'Server aktualisiert.' . ($limitNotes ? ' ' . implode(' ', $limitNotes) : '');
         header('Location: ' . url('/admin/server/' . $server['id'] . '/edit'));
         exit;
     }

@@ -177,12 +177,13 @@ $fmt        = fn(?string $dt) => $dt ? date('d.m.Y H:i', strtotime($dt)) : '—'
             <div class="config-grid">
                 <div class="form-group">
                     <label>Anzahl Spielsektoren</label>
-                    <input type="number" name="cfg_sector_count" value="<?= $val('sector_count') ?>" min="1" oninput="updateTotal()">
-                    <span class="form-hint">Sektor 1 (Startsektor) ist zusätzlich und wird nicht mitgezählt.</span>
+                    <input type="number" name="cfg_sector_count" value="<?= $val('sector_count') ?>" min="1" max="<?= \DieEwigen\Core\ServerLimits::MAX_SECTORS ?>" oninput="updateTotal()">
+                    <span class="form-hint">Max. <?= \DieEwigen\Core\ServerLimits::MAX_SECTORS ?>. Sektor 1 (Startsektor) ist zusätzlich und wird nicht mitgezählt.</span>
                 </div>
                 <div class="form-group">
                     <label>Systeme pro Sektor (Max.)</label>
-                    <input type="number" name="cfg_systems_per_sector" value="<?= $val('systems_per_sector') ?>" min="1" oninput="updateTotal()">
+                    <input type="number" name="cfg_systems_per_sector" value="<?= $val('systems_per_sector') ?>" min="1" max="<?= \DieEwigen\Core\ServerLimits::MAX_PLAYERS_PER_SECTOR ?>" oninput="updateTotal()">
+                    <span class="form-hint">Max. <?= \DieEwigen\Core\ServerLimits::MAX_PLAYERS_PER_SECTOR ?> – zusammen höchstens <?= number_format(\DieEwigen\Core\ServerLimits::MAX_SECTORS * \DieEwigen\Core\ServerLimits::MAX_PLAYERS_PER_SECTOR, 0, ',', '.') ?> Spieler.</span>
                 </div>
                 <div class="form-group">
                     <label>Gesamtkapazität</label>
@@ -193,6 +194,45 @@ $fmt        = fn(?string $dt) => $dt ? date('d.m.Y H:i', strtotime($dt)) : '—'
                 <div class="form-group">
                     <label>Aufstiegspunkte</label>
                     <input type="number" name="cfg_sector_promotion_points" value="<?= $val('sector_promotion_points') ?>" min="1">
+                </div>
+            </div>
+        </div>
+
+        <!-- Unendlichkeitssphäre (Core\Sphere) -->
+        <div class="card" style="margin-bottom:1.25rem;">
+            <div class="card-title">∞ Unendlichkeitssphäre</div>
+            <p class="form-hint" style="margin:-.25rem 0 .75rem;">
+                Spieler mit dem Gebäude „Unendlichkeitssphäre“ gründen in den Optionen einen eigenen Sektor oder treten
+                per Code (steht in der Sektorpolitik) einem Sphärensektor bei. Das Gebäude muss zusätzlich unter
+                Technologien aktiviert sein. Sphärensektoren nimmt die automatische Verteilung (Sektoraufstieg) nie.
+            </p>
+            <div class="config-grid">
+                <div class="form-group">
+                    <label>Unendlichkeitssphäre</label>
+                    <select name="cfg_sphere_enabled">
+                        <option value="0" <?= $val('sphere_enabled') != '1' ? 'selected' : '' ?>>Aus</option>
+                        <option value="1" <?= $val('sphere_enabled') == '1' ? 'selected' : '' ?>>An</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Erster Sphärensektor</label>
+                    <input type="number" name="cfg_sphere_sector_start" value="<?= $val('sphere_sector_start') ?>" min="2" max="<?= \DieEwigen\Core\ServerLimits::MAX_SECTOR_NUMBER ?>">
+                    <span class="form-hint">Muss hinter den Spielsektoren liegen (Standard 250)</span>
+                </div>
+                <div class="form-group">
+                    <label>Anzahl Sphärensektoren (max.)</label>
+                    <input type="number" name="cfg_sphere_sector_max" value="<?= $val('sphere_sector_max') ?>" min="0" max="<?= \DieEwigen\Core\ServerLimits::MAX_SPHERE_SECTORS ?>">
+                    <span class="form-hint">Standard 50 – leer gewordene werden neu vergeben</span>
+                </div>
+                <div class="form-group">
+                    <label>Systeme pro Sphärensektor</label>
+                    <input type="number" name="cfg_sphere_players_per_sector" value="<?= $val('sphere_players_per_sector') ?>" min="1" max="<?= \DieEwigen\Core\ServerLimits::MAX_PLAYERS_PER_SECTOR ?>">
+                    <span class="form-hint">Standard 5, max. <?= \DieEwigen\Core\ServerLimits::MAX_PLAYERS_PER_SECTOR ?></span>
+                </div>
+                <div class="form-group">
+                    <label>Abklingzeit (Stunden)</label>
+                    <input type="number" name="cfg_sphere_cooldown_hours" value="<?= $val('sphere_cooldown_hours') ?>" min="0" max="720">
+                    <span class="form-hint">zwischen zwei Sprüngen eines Spielers (0 = keine)</span>
                 </div>
             </div>
         </div>
@@ -634,6 +674,63 @@ $fmt        = fn(?string $dt) => $dt ? date('d.m.Y H:i', strtotime($dt)) : '—'
                 <div class="form-group">
                     <label>Skalierung: max. Faktor</label>
                     <input type="number" name="cfg_mission_scale_max" value="<?= $val('mission_scale_max') ?>" min="1" max="100" step="0.5">
+                </div>
+            </div>
+        </div>
+
+        <!-- Botschutz (Core\BotGuard) -->
+        <div class="card" style="margin-bottom:1.25rem;">
+            <div class="card-title" style="display:flex; justify-content:space-between; align-items:center; gap:.5rem;">
+                <span>🛡 Botschutz</span>
+                <a href="<?= url('/admin/server/' . (int)$server['id'] . '/bots') ?>" class="btn btn-ghost btn-sm">Auffällige Spieler →</a>
+            </div>
+            <p class="form-hint" style="margin:-.25rem 0 .75rem;">
+                Ein Captcha (5 Ziffern) erscheint nur bei Verdacht. Eine offene Prüfung gilt auf allen Geräten, bis sie gelöst ist.
+                Der Chat zählt nicht mit.
+            </p>
+            <div class="config-grid">
+                <div class="form-group">
+                    <label>Botschutz</label>
+                    <select name="cfg_bot_protection">
+                        <option value="1" <?= $val('bot_protection') != '0' ? 'selected' : '' ?>>An</option>
+                        <option value="0" <?= $val('bot_protection') == '0' ? 'selected' : '' ?>>Aus</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Aufrufe pro Minute</label>
+                    <input type="number" name="cfg_bot_rate_per_min" value="<?= $val('bot_rate_per_min') ?>" min="0" max="1000">
+                    <span class="form-hint">mehr Seitenaufrufe in 60 s → Prüfung (0 = aus)</span>
+                </div>
+                <div class="form-group">
+                    <label>Takt-Erkennung</label>
+                    <select name="cfg_bot_rhythm_check">
+                        <option value="1" <?= $val('bot_rhythm_check') != '0' ? 'selected' : '' ?>>An</option>
+                        <option value="0" <?= $val('bot_rhythm_check') == '0' ? 'selected' : '' ?>>Aus</option>
+                    </select>
+                    <span class="form-hint">25 Aufrufe in fast gleichem Abstand (Uhrwerk) → Prüfung</span>
+                </div>
+                <div class="form-group">
+                    <label>Aktive Stunden je Tag</label>
+                    <input type="number" name="cfg_bot_max_active_hours" value="<?= $val('bot_max_active_hours') ?>" min="0" max="24">
+                    <span class="form-hint">ab hier gilt ein Tag als auffällig (0 = aus)</span>
+                </div>
+                <div class="form-group">
+                    <label>Auffällige Tage (von 7)</label>
+                    <input type="number" name="cfg_bot_suspicious_days" value="<?= $val('bot_suspicious_days') ?>" min="1" max="7">
+                    <span class="form-hint">so viele → Prüfung, höchstens alle 12 h</span>
+                </div>
+                <div class="form-group">
+                    <label>Regelmäßige Prüfung (Minuten)</label>
+                    <input type="number" name="cfg_bot_check_interval_min" value="<?= $val('bot_check_interval_min') ?>" min="0" max="1440">
+                    <span class="form-hint">zusätzlich alle X Minuten aktiver Nutzung (0 = aus; Original: 60)</span>
+                </div>
+                <div class="form-group">
+                    <label>Fehlversuche bis Sperre</label>
+                    <input type="number" name="cfg_bot_max_failures" value="<?= $val('bot_max_failures') ?>" min="1" max="50">
+                </div>
+                <div class="form-group">
+                    <label>Sperre (Minuten)</label>
+                    <input type="number" name="cfg_bot_lock_minutes" value="<?= $val('bot_lock_minutes') ?>" min="1" max="1440">
                 </div>
             </div>
         </div>

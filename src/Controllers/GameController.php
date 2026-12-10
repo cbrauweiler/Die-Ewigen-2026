@@ -93,6 +93,12 @@ class GameController
             );
         } catch (\Throwable) {}
 
+        // Botschutz: bei Verdacht oder offener Prüfung → Captcha-Seite (Core\BotGuard)
+        if ($this->botGuard) {
+            \DieEwigen\Core\BotGuard::guard(\DieEwigen\Core\Database::server($slug), $slug, $this->serverCfg,
+                (int)$player['id'], $this->botVerifyPage);
+        }
+
         // Onlinezeiten für die Statistik (Stufe je Stunde, höchstens ein Schreibzugriff pro Stunde)
         \DieEwigen\Core\PlayerStats::track(\DieEwigen\Core\Database::server($slug), $slug, (int)$player['id'], $this->activityLevel);
 
@@ -101,6 +107,48 @@ class GameController
 
     /** Stufe für die Onlinezeiten: 2 = Seite aufgerufen, 1 = nur Chat, 0 = zählt nicht (Chat-Abfrage im Hintergrund). */
     protected int $activityLevel = 2;
+
+    /** Botschutz prüfen (ChatController: aus – Hintergrundabfragen sind kein Seitenaufruf). */
+    protected bool $botGuard = true;
+    /** true auf der Captcha-Seite selbst. */
+    protected bool $botVerifyPage = false;
+
+    // =========================================================================
+    // Botschutz: Captcha-Seite (Regeln in Core\BotGuard)
+    // =========================================================================
+    public function verify(array $params): void
+    {
+        $this->botVerifyPage = true;
+        if (!$this->init($params['slug'])) return;
+        $db  = \DieEwigen\Core\Database::server($this->slug);
+        \DieEwigen\Core\BotGuard::ensureTable($db);
+        $pid = (int)$this->player['id'];
+        $error = $_SESSION['game_error'] ?? null;
+        unset($_SESSION['game_error']);
+
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
+            \DieEwigen\Core\Csrf::verifyOrFail();
+            $res = \DieEwigen\Core\BotGuard::verify($db, $this->slug, $this->serverCfg, $pid, (string)($_POST['answer'] ?? ''));
+            if ($res['ok']) {
+                $_SESSION['game_success'] = 'Danke – du kannst weiterspielen.';
+                header('Location: ' . \DieEwigen\Core\BotGuard::returnUrl($this->slug)); exit;
+            }
+            $_SESSION['game_error'] = $res['error'];
+            header('Location: ' . url('/game/' . $this->slug . '/verify')); exit;
+        }
+
+        $pending = \DieEwigen\Core\BotGuard::pending($db, $pid);
+        if (!$pending) { header('Location: ' . \DieEwigen\Core\BotGuard::returnUrl($this->slug)); exit; }
+        $locked  = !empty($pending['locked_until']) && strtotime((string)$pending['locked_until']) > time();
+        $this->render('verify', [
+            'page'      => 'verify',
+            'pageTitle' => 'Kurze Prüfung',
+            'captcha'   => $locked ? null : \DieEwigen\Core\BotGuard::newCaptcha($this->slug),
+            'pending'   => $pending,
+            'locked'    => $locked,
+            'error'     => $error,
+        ]);
+    }
 
     // =========================================================================
     // Statistik (Original statistics.php: Punkte-/Kollektorenverlauf, Aktivität, Kollektorenraub)
@@ -660,10 +708,25 @@ class GameController
         if (!$this->init($params['slug'])) return;
         $page    = 'options';
         $allRaces = require ROOT . '/config/races.php';
+        $sphere  = \DieEwigen\Core\Sphere::status(\DieEwigen\Core\Database::server($this->slug), $this->serverCfg, $this->player);
         $error   = $_SESSION['game_error'] ?? null;
         $success = $_SESSION['game_success'] ?? null;
         unset($_SESSION['game_error'], $_SESSION['game_success']);
         $this->render('options', get_defined_vars());
+    }
+
+    /** Unendlichkeitssphäre aktivieren: Sektor gründen oder per Code beitreten (Core\Sphere). */
+    public function spherePost(array $params): void
+    {
+        if (!$this->init($params['slug'])) return;
+        \DieEwigen\Core\Csrf::verifyOrFail();
+        $db  = \DieEwigen\Core\Database::server($this->slug);
+        $res = ($_POST['mode'] ?? '') === 'join'
+            ? \DieEwigen\Core\Sphere::join($db, $this->slug, $this->serverCfg, $this->player, (string)($_POST['code'] ?? ''))
+            : \DieEwigen\Core\Sphere::found($db, $this->slug, $this->serverCfg, $this->player);
+        if ($res['ok']) $_SESSION['game_success'] = $res['message'];
+        else            $_SESSION['game_error']   = $res['error'];
+        header('Location: ' . url('/game/' . $this->slug . '/options')); exit;
     }
 
     public function optionsPost(array $params): void

@@ -120,14 +120,14 @@ $d = fn(string $key, mixed $fallback = '') =>
             <div class="config-grid">
                 <div class="form-group">
                     <label for="cfg_sector_count">Anzahl Spielsektoren</label>
-                    <input type="number" id="cfg_sector_count" name="cfg_sector_count"
+                    <input type="number" id="cfg_sector_count" name="cfg_sector_count" max="<?= \DieEwigen\Core\ServerLimits::MAX_SECTORS ?>"
                            value="<?= $d('sector_count') ?>" min="1"
                            oninput="updateTotal()">
                     <span class="form-hint">Sektor 1 (Startsektor) ist zusätzlich und wird nicht mitgezählt.</span>
                 </div>
                 <div class="form-group">
                     <label for="cfg_systems_per_sector">Systeme pro Sektor (Max.)</label>
-                    <input type="number" id="cfg_systems_per_sector" name="cfg_systems_per_sector"
+                    <input type="number" id="cfg_systems_per_sector" name="cfg_systems_per_sector" max="<?= \DieEwigen\Core\ServerLimits::MAX_PLAYERS_PER_SECTOR ?>"
                            value="<?= $d('systems_per_sector') ?>" min="1"
                            oninput="updateTotal()">
                 </div>
