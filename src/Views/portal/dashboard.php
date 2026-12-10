@@ -1,5 +1,6 @@
 <?php
 $pageTitle = 'Portal';
+$battleBg = true;   // animierter Kampf-Hintergrund (partials/battle_bg.php)
 require ROOT . '/src/Views/partials/header.php';
 
 $prodServers = array_filter($servers, fn($s) => $s['type'] === 'production');

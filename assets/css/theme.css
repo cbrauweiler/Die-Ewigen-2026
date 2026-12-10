@@ -847,3 +847,59 @@ input[type="date"], input[type="datetime-local"] { color-scheme: dark; }
 .st-list a:not(.btn) { color: var(--accent); }
 .st-table th.num, .st-list th.num { text-align: right; }
 @media (max-width: 540px) { .st-charts { grid-template-columns: 1fr; } .st-value { font-size: 1.15rem; } }
+
+/* ── Portal-Hintergrund: Raumschlacht (partials/battle_bg.php) ───────────── */
+.bbg { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
+/* Bühne im Bildformat 3:2, deckt den Bildschirm ab; schmale Bildschirme behalten den Planeten (rechts) im Blick */
+.bbg-stage {
+    position: absolute;
+    width: max(100vw, 150vh); height: max(100vh, 66.667vw);
+    left: calc((100vw - max(100vw, 150vh)) * .62);
+    top:  calc((100vh - max(100vh, 66.667vw)) * .5);
+    animation: bbg-zoom 70s ease-in-out infinite alternate;
+}
+.bbg-layer, .bbg-fx { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.bbg-fleet { will-change: transform; animation: ease-in-out infinite alternate; }
+.bbg-ktharr  { animation-name: bbg-drift-a1; animation-duration: 19s; }
+.bbg-ztahara { animation-name: bbg-drift-a2; animation-duration: 23s; }
+.bbg-ewige   { animation-name: bbg-drift-d1; animation-duration: 21s; }
+.bbg-ishtar  { animation-name: bbg-drift-d2; animation-duration: 26s; }
+/* Lesbarkeit: abdunkeln, Mitte etwas heller */
+.bbg::after {
+    content: ''; position: absolute; inset: 0;
+    background:
+        radial-gradient(ellipse 70% 60% at 50% 45%, rgba(var(--deep-rgb, 5, 8, 16), .30) 0%, rgba(var(--deep-rgb, 5, 8, 16), .72) 100%),
+        linear-gradient(rgba(var(--deep-rgb, 5, 8, 16), .25), rgba(var(--deep-rgb, 5, 8, 16), .45));
+}
+.bbg-shot {
+    fill: none; stroke-width: 2.6; stroke-linecap: round;
+    stroke-dasharray: 70 3000; stroke-dashoffset: 70; opacity: 0;
+    animation: bbg-shot linear infinite;
+    filter: drop-shadow(0 0 3px rgba(255, 255, 255, .55));
+}
+.bbg-hit   { opacity: 0; transform-box: fill-box; transform-origin: center; animation: bbg-hit ease-out infinite; }
+.bbg-col   { opacity: .25; animation: bbg-col ease-in-out infinite alternate; }
+.bbg-trans { fill: none; stroke: #7ff3ff; stroke-width: 2; opacity: 0; transform-box: fill-box; transform-origin: center; animation: bbg-trans 3.4s ease-out infinite; }
+
+@keyframes bbg-zoom     { from { transform: scale(1); } to { transform: scale(1.04); } }
+@keyframes bbg-drift-a1 { from { transform: translate(0, 0); } to { transform: translate(.45%, .35%); } }
+@keyframes bbg-drift-a2 { from { transform: translate(0, 0); } to { transform: translate(.4%, .45%); } }
+@keyframes bbg-drift-d1 { from { transform: translate(0, 0); } to { transform: translate(-.25%, .2%); } }
+@keyframes bbg-drift-d2 { from { transform: translate(0, 0); } to { transform: translate(-.15%, -.15%); } }
+@keyframes bbg-shot {
+    0%          { stroke-dashoffset: 70;    opacity: 0; }
+    1%          { opacity: 1; }
+    12%         { stroke-dashoffset: -1000; opacity: 1; }
+    12.5%, 100% { stroke-dashoffset: -1000; opacity: 0; }
+}
+@keyframes bbg-hit {
+    0%, 11.5% { opacity: 0; transform: scale(.2); }
+    13%       { opacity: 1; transform: scale(.8); }
+    21%, 100% { opacity: 0; transform: scale(1.7); }
+}
+@keyframes bbg-col   { from { opacity: .12; } to { opacity: .9; } }
+@keyframes bbg-trans { 0% { opacity: .9; transform: scale(.6); } 100% { opacity: 0; transform: scale(1.7); } }
+
+@media (prefers-reduced-motion: reduce) {
+    .bbg *, .bbg-stage { animation: none !important; }
+}

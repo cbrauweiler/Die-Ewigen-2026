@@ -17,6 +17,7 @@ $pageTitle ??= 'Die Ewigen';
     <link rel="stylesheet" href="<?= url('/assets/css/theme.css') ?>?v=<?= \DieEwigen\Core\Updater::currentVersion() ?>">
 </head>
 <body>
+<?php if (!empty($battleBg)) require ROOT . '/src/Views/partials/battle_bg.php'; ?>
 
 <?php if ($auth->isLoggedIn()): ?>
 <nav class="nav">

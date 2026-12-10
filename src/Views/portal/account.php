@@ -1,5 +1,6 @@
 <?php
 $pageTitle = 'Mein Konto';
+$battleBg = true;   // animierter Kampf-Hintergrund (partials/battle_bg.php)
 require ROOT . '/src/Views/partials/header.php';
 use DieEwigen\Core\Csrf;
 

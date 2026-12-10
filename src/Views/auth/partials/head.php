@@ -12,6 +12,7 @@ $__v = \DieEwigen\Core\Updater::currentVersion();
     <link rel="stylesheet" href="<?= url('/assets/css/theme.css') ?>?v=<?= $__v ?>">
 </head>
 <body>
+<?php require ROOT . '/src/Views/partials/battle_bg.php'; ?>
 
 <div class="auth-wrapper">
     <div class="auth-box">
