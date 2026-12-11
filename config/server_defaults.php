@@ -37,7 +37,8 @@ return [
     'sphere_sector_start'       => 250,   // erste Sektornummer für Sphärensektoren
     'sphere_sector_max'         => 50,    // so viele Sphärensektoren gibt es höchstens
     'sphere_players_per_sector' => 5,     // Systeme je Sphärensektor (max. 10)
-    'sphere_cooldown_hours'     => 48,    // Abklingzeit zwischen zwei Sprüngen eines Spielers
+    'sphere_once_per_round'     => 1,     // jeder Spieler springt höchstens einmal pro Runde
+    'sphere_cooldown_hours'     => 48,    // Abklingzeit zwischen zwei Sprüngen (nur ohne „einmal pro Runde“)
 
     // -------------------------------------------------------------------------
     // Startressourcen

@@ -1,6 +1,7 @@
 /**
  * Live-Chat (partials/app_shell.php, Endpunkte in ChatController).
- * Ein Verlauf aus Sektor, Allianz, Server und Global; geschrieben wird in einen Kanal.
+ * Ein Verlauf aus Sektor, Allianz, Meta (Allianz + Bündnispartner), Server und Global;
+ * geschrieben wird in einen Kanal.
  * Offen: Abfrage alle 3 s, geschlossen alle 30 s (nur für den Ungelesen-Zähler),
  * Tab im Hintergrund: 60 s. Einstellungen je Server im localStorage.
  * Texte werden ausschließlich per textContent ausgegeben.
@@ -19,8 +20,8 @@
         set(k, v) { try { localStorage.setItem(key(k), JSON.stringify(v)); } catch (e) { /* privat-Modus */ } },
     };
 
-    const LABEL = { sector: 'Sektor', alliance: 'Allianz', server: 'Server', global: 'Global' };
-    const SHORT = { sector: 'Sek', alliance: 'All', server: 'Srv', global: 'Glo' };
+    const LABEL = { sector: 'Sektor', alliance: 'Allianz', meta: 'Meta', server: 'Server', global: 'Global' };
+    const SHORT = { sector: 'Sek', alliance: 'All', meta: 'Meta', server: 'Srv', global: 'Glo' };
     const log = $('.chat-log');
     const input = $('.chat-form input');
     const hint = $('.chat-hint');
@@ -28,7 +29,8 @@
     const badges = Array.from(document.querySelectorAll('[data-act="toggle-chat"] .app-badge'));
 
     let lastS = 0, lastG = 0, loaded = false, me = { alliance: true, sector: true, mod: false, ignored: [] };
-    let filters = store.get('filters', { sector: true, alliance: true, server: true, global: true });
+    // Neue Kanäle (z. B. Meta) sind bei gespeicherten Filtern alter Versionen sichtbar
+    let filters = Object.assign({ sector: true, alliance: true, meta: true, server: true, global: true }, store.get('filters', {}));
     let writeTo = store.get('to', 'sector');
     // Erster Besuch: vorhandener Verlauf zählt nicht als ungelesen
     const firstVisit = store.get('seen', null) === null;
@@ -80,11 +82,13 @@
         applyFilters();
     }));
     function applyTo() {
-        if ((writeTo === 'alliance' && !me.alliance) || (writeTo === 'sector' && !me.sector)) writeTo = 'server';
+        const off = (ch) => ((ch === 'alliance' || ch === 'meta') && !me.alliance) || (ch === 'sector' && !me.sector);
+        if (off(writeTo)) writeTo = 'server';
         $$('.chat-to .chat-chip').forEach((b) => {
             const ch = b.dataset.to;
             b.setAttribute('aria-checked', ch === writeTo ? 'true' : 'false');
-            b.disabled = (ch === 'alliance' && !me.alliance) || (ch === 'sector' && !me.sector);
+            b.disabled = off(ch);
+            if (ch === 'meta') b.title = me.partners ? 'Eigene Allianz + ' + me.partners + ' Bündnispartner' : 'Eigene Allianz + Bündnispartner (noch keine Bündnisse)';
         });
         $('.chat-form').className = 'chat-form to-' + writeTo;
         input.placeholder = 'Nachricht an ' + LABEL[writeTo] + ' …';
@@ -174,6 +178,14 @@
         if (alert) {
             line.classList.add('chat-alert');
             line.appendChild(alert);
+            // Sektorstatus aus dem Allianzchat für die Bündnispartner im Meta-Chat freigeben
+            if (m.ch === 'alliance' && m.k === 's') {
+                const share = el('button', 'chat-share', '↗ In Meta teilen');
+                share.type = 'button';
+                share.title = 'Meldung in den Meta-Chat (Allianz + Bündnispartner) stellen';
+                share.addEventListener('click', () => doShare(m.id, share));
+                alert.appendChild(share);
+            }
         } else {
             const text = mentionText(m.text);
             if (text.mentionsMe && !m.me) line.classList.add('mentions-me');
@@ -296,6 +308,13 @@
         me.ignored = d.ignored || [];
         renderIgnored();
         reload();
+    }
+    async function doShare(id, btn) {
+        btn.disabled = true;
+        const d = await post(panel.dataset.share, { id: id }).catch((e) => ({ ok: false, error: e.message }));
+        if (!d.ok) { btn.disabled = false; return showHint(d.error || 'Nicht geteilt.'); }
+        btn.textContent = '✓ in Meta geteilt';
+        schedule(0);
     }
     async function doDelete(k, id) {
         if (!confirm('Nachricht für alle löschen?')) return;

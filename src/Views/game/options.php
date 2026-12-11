@@ -261,7 +261,8 @@ $abItem = fn(string $k) => '<div class="ab-item" data-key="' . htmlspecialchars(
         Die Sphäre teleportiert dein System mit allem, was du gebaut hast, in einen eigenen Sektor.
         Gründe einen neuen Sektor oder tritt mit dem Code aus der Sektorpolitik einem Sphärensektor
         deiner Mitspieler bei (höchstens <?= (int)$sp['per'] ?> Systeme je Sektor).
-        <?php if ($sp['cooldown'] > 0): ?>Danach lädt sich die Sphäre <?= (int)$sp['cooldown'] ?> Stunden auf.<?php endif; ?>
+        <?php if ($sp['once']): ?><strong>Die Sphäre lässt sich nur einmal pro Runde nutzen.</strong>
+        <?php elseif ($sp['cooldown'] > 0): ?>Danach lädt sich die Sphäre <?= (int)$sp['cooldown'] ?> Stunden auf.<?php endif; ?>
     </p>
     <p class="sph-text">
         Dein Sektor: <strong><?= (int)($spSec['number'] ?? 0) ?></strong>

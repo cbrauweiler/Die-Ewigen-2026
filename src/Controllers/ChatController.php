@@ -12,6 +12,7 @@ use DieEwigen\Core\Database;
  *   POST /game/{slug}/chat/send                Nachricht schreiben (channel, message)
  *   POST /game/{slug}/chat/delete              Moderation (kind, id)
  *   POST /game/{slug}/chat/ignore              Verfasser ignorieren (kind, id) bzw. aufheben (acc, undo=1)
+ *   POST /game/{slug}/chat/share               Sektorstatus aus dem Allianzchat in Meta teilen (id)
  */
 class ChatController extends GameController
 {
@@ -37,6 +38,7 @@ class ChatController extends GameController
             $ctx = Chat::context($db, (int)$this->player['id']);
             $out['me'] = [
                 'alliance' => $ctx['alliance'] > 0,
+                'partners' => count($ctx['partners']),
                 'sector'   => $ctx['sector'] > 0,
                 'mod'      => $canMod,
                 'name'     => (string)($this->player['player_name'] ?? ''),
@@ -107,6 +109,15 @@ class ChatController extends GameController
                         'alliance', $text, (int)$target['alliance_id']);
         if ($r['ok']) $r['tag'] = $target['tag'];
         $this->json($r);
+    }
+
+    public function share(array $params): void
+    {
+        if (!$this->start($params, true)) return;
+        $this->json(Chat::shareAlert(
+            Database::server($this->slug), Database::portal(), $this->server, $this->player,
+            (int)$this->auth->accountId(), (int)($_POST['id'] ?? 0)
+        ));
     }
 
     public function delete(array $params): void

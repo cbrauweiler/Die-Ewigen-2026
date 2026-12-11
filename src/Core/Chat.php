@@ -6,19 +6,22 @@ namespace DieEwigen\Core;
 /**
  * Live-Chat wie im Original (de_2.0 chat.php / de_ajaxrpc.php managechat).
  *
- * Ein gemeinsamer Verlauf aus vier Kanälen, geschrieben wird in einen davon:
+ * Ein gemeinsamer Verlauf aus fünf Kanälen, geschrieben wird in einen davon:
  *   sector   – eigener Sektor                          (Server-DB chat_messages)
- *   alliance – eigene Allianz + Bündnispartner (lesen) (Server-DB chat_messages)
+ *   alliance – nur die eigene Allianz                  (Server-DB chat_messages)
+ *   meta     – eigene Allianz + Bündnispartner         (Server-DB chat_messages, channel_id = Allianz des Schreibers)
  *   server   – alle Spieler dieses Servers             (Server-DB chat_messages)
  *   global   – serverübergreifend                      (Portal-DB chat_global)
  *
  * Kommunikationssperre (players.hyperfunk_banned_until) gilt auch für den Chat.
- * Ignorieren (Portal chat_ignore, je Account) blendet Sektor/Server/Global aus, Allianz nie.
+ * Ignorieren (Portal chat_ignore, je Account) blendet Sektor/Server/Global aus, Allianz/Meta nie.
  * Texte werden roh gespeichert und im Browser per textContent ausgegeben.
  */
 final class Chat
 {
-    public const CHANNELS   = ['sector' => 'Sektor', 'alliance' => 'Allianz', 'server' => 'Server', 'global' => 'Global'];
+    public const CHANNELS   = ['sector' => 'Sektor', 'alliance' => 'Allianz', 'meta' => 'Meta', 'server' => 'Server', 'global' => 'Global'];
+    /** Präfix der Sektorstatus-Meldungen (ChatController::sectorAlert) – nur sie lassen sich in Meta teilen. */
+    public const ALERT_PREFIX = '🚨 Sektorstatus';
     public const MAX_LENGTH = 500;
     public const MIN_GAP    = 2;     // Sekunden zwischen zwei Nachrichten desselben Accounts
     public const INITIAL    = 60;    // Nachrichten beim ersten Laden je Quelle
@@ -73,11 +76,12 @@ final class Chat
 
     // ─── Zugehörigkeit ───────────────────────────────────────────────────────
 
-    /** Sektor, Allianz, Bündnispartner (id → tag) des Spielers. */
+    /** Sektor, Allianz (+ Tag), Bündnispartner (id → tag) des Spielers. */
     public static function context(Database $db, int $pid): array
     {
         $sector = (int)($db->fetchValue("SELECT sector_id FROM systems WHERE player_id = ? LIMIT 1", [$pid]) ?? 0);
         $ally   = (int)($db->fetchValue("SELECT alliance_id FROM alliance_members WHERE player_id = ? LIMIT 1", [$pid]) ?? 0);
+        $tag    = $ally ? (string)($db->fetchValue("SELECT tag FROM alliances WHERE id = ?", [$ally]) ?? '') : '';
         $partners = [];
         if ($ally) {
             try {
@@ -92,7 +96,7 @@ final class Chat
             } catch (\Throwable) {
             }
         }
-        return ['sector' => $sector, 'alliance' => $ally, 'partners' => $partners];
+        return ['sector' => $sector, 'alliance' => $ally, 'tag' => $tag, 'partners' => $partners];
     }
 
     /** Account-IDs, die dieser Account ignoriert. */
@@ -122,14 +126,16 @@ final class Chat
         $ctx  = self::context($db, $pid);
         $ign  = self::ignored($portal, $accountId);
 
-        // Server-DB: Server + eigener Sektor + eigene Allianz und Bündnispartner
+        // Server-DB: Server + eigener Sektor + eigene Allianz + Meta (eigene Allianz und Bündnispartner)
         $cond   = ["channel = 'server'"];
         $params = [];
         if ($ctx['sector']) { $cond[] = "(channel = 'sector' AND channel_id = ?)"; $params[] = $ctx['sector']; }
-        $allyIds = $ctx['alliance'] ? array_merge([$ctx['alliance']], array_keys($ctx['partners'])) : [];
-        if ($allyIds) {
-            $cond[] = "(channel = 'alliance' AND channel_id IN (" . implode(',', array_fill(0, count($allyIds), '?')) . "))";
-            array_push($params, ...$allyIds);
+        if ($ctx['alliance']) {
+            $cond[] = "(channel = 'alliance' AND channel_id = ?)";
+            $params[] = $ctx['alliance'];
+            $metaIds = array_merge([$ctx['alliance']], array_keys($ctx['partners']));
+            $cond[] = "(channel = 'meta' AND channel_id IN (" . implode(',', array_fill(0, count($metaIds), '?')) . "))";
+            array_push($params, ...$metaIds);
         }
         $where = 'deleted_at IS NULL AND (' . implode(' OR ', $cond) . ')';
         $rows = $afterServer > 0
@@ -144,10 +150,12 @@ final class Chat
         foreach ($rows as $r) {
             $lastServer = max($lastServer, (int)$r['id']);
             $acc = (int)$r['account_id'];
-            if ($r['channel'] !== 'alliance' && $acc !== $accountId && in_array($acc, $ign, true)) continue;
+            if (!in_array($r['channel'], ['alliance', 'meta'], true) && $acc !== $accountId && in_array($acc, $ign, true)) continue;
+            // Meta: Tag der Allianz des Schreibers (auch die eigene, damit man sieht, wer spricht)
             $tag = '';
-            if ($r['channel'] === 'alliance' && (int)$r['channel_id'] !== $ctx['alliance']) {
-                $tag = $ctx['partners'][(int)$r['channel_id']] ?? '';
+            if ($r['channel'] === 'meta') {
+                $cid = (int)$r['channel_id'];
+                $tag = $cid === $ctx['alliance'] ? $ctx['tag'] : ($ctx['partners'][$cid] ?? '');
             }
             $out[] = self::row('s', $r, $r['channel'], $tag, $accountId);
         }
@@ -226,10 +234,10 @@ final class Chat
             ]);
         } else {
             $ctx = self::context($db, $pid);
-            $cid = match ($channel) { 'sector' => $ctx['sector'], 'alliance' => $ctx['alliance'], default => 0 };
+            $cid = match ($channel) { 'sector' => $ctx['sector'], 'alliance', 'meta' => $ctx['alliance'], default => 0 };
             // Sektorstatus-Meldung an die Allianz des Ziels (Aufrufer hat den Kanal geprüft)
             if ($channelId !== null && $channel === 'alliance') $cid = $channelId;
-            if ($channel === 'alliance' && !$cid) return ['ok' => false, 'error' => 'Du bist in keiner Allianz.'];
+            if (($channel === 'alliance' || $channel === 'meta') && !$cid) return ['ok' => false, 'error' => 'Du bist in keiner Allianz.'];
             if ($channel === 'sector' && !$cid)   return ['ok' => false, 'error' => 'Du hast noch keinen Sektor.'];
             $db->insert('chat_messages', [
                 'channel' => $channel, 'channel_id' => $cid, 'player_id' => $pid, 'account_id' => $accountId,
@@ -238,6 +246,32 @@ final class Chat
         }
         if (mt_rand(1, 200) === 1) self::cleanup($db, $portal);
         return ['ok' => true];
+    }
+
+    /**
+     * Sektorstatus-Meldung aus dem eigenen Allianzchat in den Meta-Kanal teilen
+     * (Bündnispartner sehen sie dann auch). Nur Meldungen der eigenen Allianz, jede nur einmal.
+     * @return array{ok:bool, error?:string}
+     */
+    public static function shareAlert(Database $db, Database $portal, array $server, array $player, int $accountId, int $id): array
+    {
+        self::ensureTables($db, $portal);
+        $ctx = self::context($db, (int)$player['id']);
+        if (!$ctx['alliance']) return ['ok' => false, 'error' => 'Du bist in keiner Allianz.'];
+        $row = $db->fetchOne(
+            "SELECT message, player_name FROM chat_messages WHERE id = ? AND channel = 'alliance' AND channel_id = ? AND deleted_at IS NULL",
+            [$id, $ctx['alliance']]
+        );
+        if (!$row || !str_starts_with((string)$row['message'], self::ALERT_PREFIX)) {
+            return ['ok' => false, 'error' => 'Nur Sektorstatus-Meldungen deiner Allianz lassen sich teilen.'];
+        }
+        if ($db->fetchValue(
+            "SELECT 1 FROM chat_messages WHERE channel = 'meta' AND channel_id = ? AND message = ? AND created_at > ? LIMIT 1",
+            [$ctx['alliance'], (string)$row['message'], date('Y-m-d H:i:s', time() - 6 * 3600)]
+        )) {
+            return ['ok' => false, 'error' => 'Diese Meldung steht schon im Meta-Chat.'];
+        }
+        return self::send($db, $portal, $server, $player, $accountId, 'meta', (string)$row['message']);
     }
 
     public static function cleanup(Database $db, Database $portal): void

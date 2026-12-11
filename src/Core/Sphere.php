@@ -14,7 +14,8 @@ namespace DieEwigen\Core;
  *   die normalen Sektoren 2 … sector_count + 1 (regularRange()).
  * - Voraussetzungen: Funktion an (sphere_enabled), Gebäude gebaut, nicht pausiert,
  *   alle eigenen Flotten daheim, keine fremde Flotte auf dem Weg zum Spieler oder bei
- *   ihm stationiert, Abklingzeit sphere_cooldown_hours seit dem letzten Sprung.
+ *   ihm stationiert; sphere_once_per_round (Default) = ein Sprung pro Runde, sonst
+ *   Abklingzeit sphere_cooldown_hours seit dem letzten Sprung (Rundenreset leert sphere_moved_at).
  * - Beim Sprung: freie Systemnummer, Sektorzähler, Kommandantenämter und Stimmen im
  *   alten Sektor werden freigegeben; Nachricht an den Spieler und an den neuen Sektor.
  *   Wer gründet, wird Sektorkommandant (bis die Mitglieder anders wählen).
@@ -38,6 +39,7 @@ final class Sphere
             'start'    => $start,
             'max'      => max(0, (int)$g('sphere_sector_max')),
             'per'      => max(1, min(ServerLimits::MAX_PLAYERS_PER_SECTOR, (int)$g('sphere_players_per_sector'))),
+            'once'     => (int)$g('sphere_once_per_round') === 1,
             'cooldown' => max(0, (int)$g('sphere_cooldown_hours')),
         ];
     }
@@ -97,7 +99,10 @@ final class Sphere
         $blockers = [];
         $readyAt  = null;
         $moved = $db->fetchValue("SELECT sphere_moved_at FROM players WHERE id = ?", [$pid]);
-        if ($moved && $s['cooldown'] > 0) {
+        if ($moved && $s['once']) {
+            $blockers[] = 'Die Sphäre hast du in dieser Runde schon genutzt (am '
+                        . date('d.m.Y \u\m H:i', strtotime((string)$moved)) . ' Uhr) – sie ist erst in der nächsten Runde wieder bereit.';
+        } elseif ($moved && $s['cooldown'] > 0) {
             $until = strtotime((string)$moved) + $s['cooldown'] * 3600;
             if ($until > time()) {
                 $readyAt = date('Y-m-d H:i:s', $until);

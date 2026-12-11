@@ -26,6 +26,7 @@ unset($_SESSION['game_toast']);
        data-send="<?= htmlspecialchars($chatUrl('send')) ?>"
        data-delete="<?= htmlspecialchars($chatUrl('delete')) ?>"
        data-ignore="<?= htmlspecialchars($chatUrl('ignore')) ?>"
+       data-share="<?= htmlspecialchars($chatUrl('share')) ?>"
        data-csrf="<?= htmlspecialchars(\DieEwigen\Core\Csrf::token()) ?>">
     <header class="chat-head">
         <strong class="chat-title">Chat</strong>

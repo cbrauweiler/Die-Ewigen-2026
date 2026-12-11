@@ -230,9 +230,17 @@ $fmt        = fn(?string $dt) => $dt ? date('d.m.Y H:i', strtotime($dt)) : '—'
                     <span class="form-hint">Standard 5, max. <?= \DieEwigen\Core\ServerLimits::MAX_PLAYERS_PER_SECTOR ?></span>
                 </div>
                 <div class="form-group">
+                    <label>Nutzung</label>
+                    <select name="cfg_sphere_once_per_round">
+                        <option value="1" <?= (int)$val('sphere_once_per_round') === 1 ? 'selected' : '' ?>>Einmal pro Runde</option>
+                        <option value="0" <?= (int)$val('sphere_once_per_round') === 0 ? 'selected' : '' ?>>Mehrfach (mit Abklingzeit)</option>
+                    </select>
+                    <span class="form-hint">Standard: einmal pro Runde je Spieler</span>
+                </div>
+                <div class="form-group">
                     <label>Abklingzeit (Stunden)</label>
                     <input type="number" name="cfg_sphere_cooldown_hours" value="<?= $val('sphere_cooldown_hours') ?>" min="0" max="720">
-                    <span class="form-hint">zwischen zwei Sprüngen eines Spielers (0 = keine)</span>
+                    <span class="form-hint">nur bei „Mehrfach“: zwischen zwei Sprüngen (0 = keine)</span>
                 </div>
             </div>
         </div>

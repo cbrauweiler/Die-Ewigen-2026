@@ -258,6 +258,7 @@ $router->post('/game/{slug}/chat/send',      [ChatController::class, 'send']);
 $router->post('/game/{slug}/chat/sector-alert', [ChatController::class, 'sectorAlert']);
 $router->post('/game/{slug}/chat/delete',    [ChatController::class, 'delete']);
 $router->post('/game/{slug}/chat/ignore',    [ChatController::class, 'ignore']);
+$router->post('/game/{slug}/chat/share',     [ChatController::class, 'share']);
 
 // Geheimdienst
 $router->get ('/game/{slug}/intel',                        [IntelController::class, 'index']);
