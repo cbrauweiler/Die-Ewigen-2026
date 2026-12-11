@@ -12,18 +12,10 @@ $badgeEnd = $isSuper ? 'button' : 'span';
     <div class="admin-header">
         <div>
             <h1 class="page-title">Server</h1>
-            <p class="page-subtitle" style="margin-bottom:0;">Serververwaltung und Systemkonfiguration</p>
+            <p class="page-subtitle" style="margin-bottom:0;">Serververwaltung: Status, Einstellungen, Rundensteuerung, Protokolle</p>
         </div>
         <?php if ($isSuper): ?>
         <div style="display:flex; gap:0.75rem; flex-wrap:wrap;">
-            <a href="<?= url('/admin/admins') ?>" class="btn btn-outline btn-sm">Admins verwalten</a>
-            <a href="<?= url('/admin/announcements') ?>" class="btn btn-outline btn-sm">Kristallpalast</a>
-            <a href="<?= url('/admin/mail') ?>" class="btn btn-outline btn-sm">E-Mail &amp; Newsletter</a>
-            <a href="<?= url('/admin/legal') ?>" class="btn btn-outline btn-sm">Rechtliches</a>
-            <?php $sysUpdate = \DieEwigen\Core\Updater::cachedAvailableVersion(); ?>
-            <a href="<?= url('/admin/system') ?>" class="btn btn-outline btn-sm">
-                System &amp; Updates<?php if ($sysUpdate): ?> <span class="badge badge-maint"><?= htmlspecialchars($sysUpdate) ?> verfügbar</span><?php endif; ?>
-            </a>
             <a href="<?= url('/admin/server/create') ?>" class="btn btn-primary">+ Neuer Server</a>
         </div>
         <?php endif; ?>
