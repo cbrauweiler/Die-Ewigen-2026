@@ -201,12 +201,12 @@ Backups zur Referenz: `install/Backup-PortalDB_*.sql`, `install/Backup-ServerDB_
 - `server_admin` – Zugriff auf zugewiesene Server: Dashboard `/admin` (nur eigene Server, Status/Registrierung/Ticks nur als Anzeige), Einstellungen, Rundensteuerung + Battleround, Log, Bots, Spieler, Support. Nur Super-Admin: Server anlegen/löschen/zurücksetzen, Status-/Registrierungs-/Tick-Schalter, Admins, Kristallpalast, Mail, Rechtliches, System
 - `supporter` – Zugriff nur auf Support-Sektion (Hyperfunk prüfen, Sanktionen)
 
-### Navigation (nur für eingeloggte Admins/Supporter)
-- **Portal** – immer sichtbar
-- **Server-Admin** (`/admin`) – super_admin + server_admin
-- **Technologien** (`/admin/techtree`) – super_admin
-- **Spieler** (`/admin/players`) – super_admin + server_admin
+### Navigation (Admin-Pill in `partials/header.php`, Stand 11.12.2026)
+- **Server** (`/admin`) – super_admin + server_admin; aktiv für alles unter /admin, das keinem anderen Punkt gehört
+- **Einstellungen** ▾ – nur super_admin: Technologien (`/admin/techtree`), Missionen (`/admin/missions`), Errungenschaften (`/admin/progress`, früher „Fortschritt“)
+- **Tools** ▾ – Feedback, Umfragen, Spieler, Sektoren (super_admin + server_admin), Kampfsimulator (nur super_admin)
 - **Support** (`/admin/support`) – super_admin + server_admin + supporter
+- Gruppen sind `<details class="nav-group">` mit `.nav-dropdown-left`; Gruppen ohne erlaubten Eintrag entfallen. Ein gemeinsames Skript schließt Benutzer- und Gruppenmenüs per Außenklick/Esc (immer nur eins offen). Die Pill scrollt nicht mehr (`overflow: visible`, sonst werden die Untermenüs abgeschnitten); Untermenü ohne `backdrop-filter` und deckend (verschachteltes Glas rendert durchsichtig). Neue Admin-Seiten in `$groups` eintragen.
 
 ### Views & Controller
 - `src/Controllers/AdminController.php` – dashboard, serverCreate/Edit/Delete/Toggle, playerLanding, serverPlayers/PlayerEdit/PlayerSave, admins, announcements, combatSimulator

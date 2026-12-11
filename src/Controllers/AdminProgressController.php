@@ -7,7 +7,7 @@ use DieEwigen\Core\Csrf;
 use DieEwigen\Core\Database;
 use DieEwigen\Core\ProgressRewards;
 
-/** Admin → Fortschritt: Fortschrittsbelohnungen (Portal-DB `progress_goals`) pflegen. Nur Super-Admin. */
+/** Admin → Einstellungen → Errungenschaften: Fortschrittsbelohnungen (Portal-DB `progress_goals`) pflegen. Nur Super-Admin. */
 class AdminProgressController
 {
     private Auth     $auth;

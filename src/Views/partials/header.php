@@ -24,45 +24,58 @@ $pageTitle ??= 'Die Ewigen';
     <div class="nav-inner">
         <a href="<?= url('/portal') ?>" class="nav-logo">DIE EWIGEN</a>
         <?php
-            $uri = $_SERVER['REQUEST_URI'];
-            $navItems = [];
-            if ($auth->isAdminLevel()) {
-                $isSectorAdmin = str_contains($uri, '/admin/sectors')
-                              || preg_match('#/admin/server/\d+/sectors#', $uri)
-                              || preg_match('#/admin/server/\d+/sector/\d+#', $uri);
-                $adminActive = str_contains($uri, '/admin')
-                            && !str_contains($uri, '/admin/techtree')
-                            && !str_contains($uri, '/admin/players')
-                            && !str_contains($uri, '/admin/support')
-                            && !str_contains($uri, '/admin/combat-simulator')
-                            && !str_contains($uri, '/admin/missions')
-                            && !str_contains($uri, '/admin/progress')
-                            && !str_contains($uri, '/admin/feedback')
-                            && !str_contains($uri, '/admin/polls')
-                            && !$isSectorAdmin;
-                $navItems[] = ['/admin', 'Server-Admin', $adminActive];
+            // Admin-Menü: Einträge und Gruppen (Untermenü) je nach Rolle. Gruppen ohne
+            // erlaubten Eintrag entfallen; aktiv = aktueller Pfad beginnt mit dem Link.
+            $uri  = $_SERVER['REQUEST_URI'];
+            $path = (string)(parse_url($uri, PHP_URL_PATH) ?? '');
+            $on   = fn(string $href) => str_starts_with($path, url($href));
+            $isSectorAdmin = $on('/admin/sectors')
+                          || preg_match('#/admin/server/\d+/sectors?(/|$)#', $path);
+            $isAdmin = $auth->isAdminLevel();
+            $isSuper = $auth->isSuperAdmin();
+
+            $groups = [
+                'Einstellungen' => array_filter([
+                    $isSuper ? ['/admin/techtree', 'Technologien'] : null,
+                    $isSuper ? ['/admin/missions', 'Missionen'] : null,
+                    $isSuper ? ['/admin/progress', 'Errungenschaften'] : null,
+                ]),
+                'Tools' => array_filter([
+                    $isAdmin ? ['/admin/feedback', 'Feedback'] : null,
+                    $isAdmin ? ['/admin/polls', 'Umfragen'] : null,
+                    $isAdmin ? ['/admin/players', 'Spieler'] : null,
+                    $isAdmin ? ['/admin/sectors', 'Sektoren', (bool)$isSectorAdmin] : null,
+                    $isSuper ? ['/admin/combat-simulator', 'Kampfsimulator'] : null,
+                ]),
+            ];
+            // „Server“ = alles unter /admin, was zu keinem anderen Menüpunkt gehört
+            $claimed = $on('/admin/support') || $isSectorAdmin;
+            foreach ($groups as $items) foreach ($items as $it) $claimed = $claimed || $on($it[0]);
+
+            $navItems = [];   // ['link', href, label, active] | ['group', label, items, active]
+            if ($isAdmin) $navItems[] = ['link', '/admin', 'Server', $on('/admin') && !$claimed];
+            foreach ($groups as $label => $items) {
+                if (!$items) continue;
+                $items = array_map(fn($it) => [$it[0], $it[1], $it[2] ?? $on($it[0])], array_values($items));
+                $navItems[] = ['group', $label, $items, in_array(true, array_column($items, 2), true)];
             }
-            if ($auth->isSuperAdmin()) {
-                $navItems[] = ['/admin/techtree', 'Technologien', str_contains($uri, '/admin/techtree')];
-                $navItems[] = ['/admin/missions', 'Missionen', str_contains($uri, '/admin/missions')];
-                $navItems[] = ['/admin/progress', 'Fortschritt', str_contains($uri, '/admin/progress')];
-                $navItems[] = ['/admin/combat-simulator', 'Kampfsimulator', str_contains($uri, '/admin/combat-simulator')];
-            }
-            if ($auth->isAdminLevel()) {
-                $navItems[] = ['/admin/players', 'Spieler', str_contains($uri, '/admin/players')];
-                $navItems[] = ['/admin/sectors', 'Sektoren', (bool)$isSectorAdmin];
-            }
-            if ($auth->isAdminLevel() || $auth->isAnySupporter()) {
-                $navItems[] = ['/admin/support', 'Support', str_contains($uri, '/admin/support')];
-            }
-            if ($auth->isAdminLevel()) {
-                $navItems[] = ['/admin/feedback', 'Feedback', str_contains($uri, '/admin/feedback') || str_contains($uri, '/admin/polls')];
-            }
+            if ($isAdmin || $auth->isAnySupporter()) $navItems[] = ['link', '/admin/support', 'Support', $on('/admin/support')];
         ?>
         <?php if ($navItems): ?>
         <div class="nav-pill">
-            <?php foreach ($navItems as [$href, $label, $active]): ?>
-            <a href="<?= url($href) ?>" class="nav-link <?= $active ? 'active' : '' ?>"><?= $label ?></a>
+            <?php foreach ($navItems as $ni): ?>
+                <?php if ($ni[0] === 'link'): ?>
+                <a href="<?= url($ni[1]) ?>" class="nav-link <?= $ni[3] ? 'active' : '' ?>"<?= $ni[3] ? ' aria-current="page"' : '' ?>><?= $ni[2] ?></a>
+                <?php else: ?>
+                <details class="nav-group">
+                    <summary class="nav-link <?= $ni[3] ? 'active' : '' ?>"><?= $ni[1] ?><span class="nav-caret" aria-hidden="true">▾</span></summary>
+                    <div class="nav-dropdown nav-dropdown-left">
+                        <?php foreach ($ni[2] as [$href, $label, $active]): ?>
+                        <a href="<?= url($href) ?>" class="<?= $active ? 'active' : '' ?>"<?= $active ? ' aria-current="page"' : '' ?>><?= $label ?></a>
+                        <?php endforeach; ?>
+                    </div>
+                </details>
+                <?php endif; ?>
             <?php endforeach; ?>
         </div>
         <?php endif; ?>
@@ -77,13 +90,17 @@ $pageTitle ??= 'Die Ewigen';
     </div>
 </nav>
 <script>
-document.addEventListener('click', function (e) {
-    document.querySelectorAll('details.nav-user-menu[open]').forEach(function (d) {
-        if (!d.contains(e.target)) d.removeAttribute('open');
+// Menü-Dropdowns (Benutzer + Admin-Gruppen): Außenklick/Esc schließt, immer nur eins offen
+(function () {
+    var sel = 'details.nav-user-menu, details.nav-group';
+    function closeAll(except) {
+        document.querySelectorAll(sel).forEach(function (d) { if (d !== except) d.removeAttribute('open'); });
+    }
+    document.addEventListener('click', function (e) {
+        var mine = e.target.closest(sel);
+        closeAll(mine);
     });
-});
-document.addEventListener('keydown', function (e) {
-    if (e.key === 'Escape') document.querySelectorAll('details.nav-user-menu[open]').forEach(function (d) { d.removeAttribute('open'); });
-});
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeAll(null); });
+})();
 </script>
 <?php endif; ?>

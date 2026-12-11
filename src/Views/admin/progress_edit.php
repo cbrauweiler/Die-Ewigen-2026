@@ -34,7 +34,7 @@ $row = function (array $s) use ($resLabels, $h): string {
         <div>
             <h1 class="page-title">🏆 <?= $isNew ? 'Neues Ziel' : $h($goal['name']) ?></h1>
         </div>
-        <a href="<?= url('/admin/progress') ?>" class="btn btn-ghost btn-sm">← Fortschrittsbelohnungen</a>
+        <a href="<?= url('/admin/progress') ?>" class="btn btn-ghost btn-sm">← Errungenschaften</a>
     </div>
 
     <?php if ($error): ?><div class="alert alert-error"><?= $h($error) ?></div><?php endif; ?>

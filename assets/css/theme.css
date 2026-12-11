@@ -1040,7 +1040,23 @@ input[type="date"], input[type="datetime-local"] { color-scheme: dark; }
 .poll-admin .poll-res-v { width: auto; }
 @media (max-width: 540px) { .poll-res { grid-template-columns: 1fr 3.5rem; } .poll-res .poll-bar { grid-column: 1 / -1; grid-row: 2; } }
 
-/* Admin-Menü: bei vielen Punkten (Super-Admin) auf mittleren Breiten enger setzen */
-@media (min-width: 900px) and (max-width: 1440px) {
-    .nav-pill .nav-link { padding: 0.3rem 0.6rem; letter-spacing: 0.02em; }
+/* Admin-Menü mit Untermenüs (partials/header.php): Gruppen als <details class="nav-group">.
+   Die Pill scrollt nicht mehr (sonst würden die Dropdowns abgeschnitten). */
+.nav-pill { overflow: visible; }
+.nav-group { position: relative; }
+.nav-group > summary { list-style: none; cursor: pointer; user-select: none; display: inline-flex; align-items: center; }
+.nav-group > summary::-webkit-details-marker { display: none; }
+.nav-group[open] > summary { color: var(--text-primary); background: rgba(var(--accent-rgb), 0.08); }
+.nav-group[open] .nav-caret { transform: rotate(180deg); }
+.nav-group .nav-caret { margin-left: 0.3rem; font-size: 0.65rem; }
+.nav-dropdown-left { left: 0; right: auto; min-width: 12rem; z-index: 120; }
+/* Innerhalb der Glas-Pill wirkt backdrop-filter nicht erneut – Untermenü daher fast deckend */
+.nav-group .nav-dropdown { background: rgb(var(--glass-rgb)); -webkit-backdrop-filter: none; backdrop-filter: none; }
+@media (max-width: 480px) {
+    .nav-pill { gap: 0; padding: 0.2rem; }
+    .nav-pill .nav-link { padding: 0.3rem 0.55rem; font-size: 0.78rem; letter-spacing: 0.02em; }
+}
+@media (max-width: 768px) {
+    .nav-pill { flex-wrap: wrap; justify-content: center; border-radius: 18px; }
+    .nav-group:last-of-type .nav-dropdown-left { left: auto; right: 0; }
 }

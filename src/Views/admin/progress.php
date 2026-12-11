@@ -1,5 +1,5 @@
 <?php
-$pageTitle = 'Fortschrittsbelohnungen';
+$pageTitle = 'Errungenschaften';
 require ROOT . '/src/Views/partials/header.php';
 
 use DieEwigen\Core\Csrf;
@@ -12,7 +12,7 @@ $nf = fn($n) => number_format((int)$n, 0, ',', '.');
 <div class="container">
     <div class="admin-header">
         <div>
-            <h1 class="page-title">Fortschrittsbelohnungen</h1>
+            <h1 class="page-title">Errungenschaften</h1>
             <p class="page-subtitle" style="margin-bottom:0;">Ziele mit Stufen für alle Server – Anzeige und Gutschrift auf der Übersicht</p>
         </div>
         <div style="display:flex; gap:0.75rem;">
