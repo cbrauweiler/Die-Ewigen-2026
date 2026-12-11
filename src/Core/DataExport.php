@@ -71,6 +71,8 @@ final class DataExport
                 'globaler_chat'      => self::q($portal, "SELECT server_tag, player_name, message, created_at, deleted_at FROM chat_global WHERE account_id = ? ORDER BY id", [$accountId]),
                 'ignoriert'          => self::q($portal, "SELECT ignored_name, created_at FROM chat_ignore WHERE account_id = ?", [$accountId]),
                 'e_mails'            => self::q($portal, "SELECT subject, created_at, sent_at FROM mail_queue WHERE account_id = ? ORDER BY id", [$accountId]),
+                'feedback'           => self::q($portal, "SELECT type, subject, message, page, user_agent, status, reply, replied_at, created_at FROM feedback WHERE account_id = ? ORDER BY id", [$accountId]),
+                'umfrage_stimmen'    => self::q($portal, "SELECT p.question, JSON_UNQUOTE(JSON_EXTRACT(p.options, CONCAT('$[', v.option_idx, ']'))) AS antwort, v.created_at FROM poll_votes v JOIN polls p ON p.id = v.poll_id WHERE v.account_id = ? ORDER BY v.created_at", [$accountId]),
             ],
             'server' => [],
         ];

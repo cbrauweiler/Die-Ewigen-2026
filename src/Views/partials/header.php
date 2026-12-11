@@ -37,6 +37,8 @@ $pageTitle ??= 'Die Ewigen';
                             && !str_contains($uri, '/admin/combat-simulator')
                             && !str_contains($uri, '/admin/missions')
                             && !str_contains($uri, '/admin/progress')
+                            && !str_contains($uri, '/admin/feedback')
+                            && !str_contains($uri, '/admin/polls')
                             && !$isSectorAdmin;
                 $navItems[] = ['/admin', 'Server-Admin', $adminActive];
             }
@@ -53,6 +55,9 @@ $pageTitle ??= 'Die Ewigen';
             if ($auth->isAdminLevel() || $auth->isAnySupporter()) {
                 $navItems[] = ['/admin/support', 'Support', str_contains($uri, '/admin/support')];
             }
+            if ($auth->isAdminLevel()) {
+                $navItems[] = ['/admin/feedback', 'Feedback', str_contains($uri, '/admin/feedback') || str_contains($uri, '/admin/polls')];
+            }
         ?>
         <?php if ($navItems): ?>
         <div class="nav-pill">
@@ -65,6 +70,7 @@ $pageTitle ??= 'Die Ewigen';
             <summary class="nav-user">Willkommen, <strong><?= htmlspecialchars($auth->username()) ?></strong><span class="nav-caret" aria-hidden="true">▾</span></summary>
             <div class="nav-dropdown">
                 <a href="<?= url('/portal/account') ?>" class="<?= str_contains($uri, '/portal/account') ? 'active' : '' ?>">Mein Konto</a>
+                <a href="<?= url('/feedback') ?>" class="<?= str_starts_with(parse_url($uri, PHP_URL_PATH) ?? '', url('/feedback')) ? 'active' : '' ?>">Feedback</a>
                 <a href="<?= url('/auth/logout') ?>">Abmelden</a>
             </div>
         </details>

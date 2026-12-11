@@ -178,6 +178,20 @@ class GameController
         ]);
     }
 
+    /** Öffentliche Serverstatistik (anonyme Summen, Regeln in Core\ServerStats). */
+    public function serverStatistics(array $params): void
+    {
+        if (!$this->init($params['slug'])) return;
+        $db = \DieEwigen\Core\Database::server($this->slug);
+        $this->render('server_stats', [
+            'page'      => 'statistics',
+            'pageTitle' => 'Serverstatistik',
+            'stats'     => \DieEwigen\Core\ServerStats::get($db, $this->slug),
+            'shipNames' => \DieEwigen\Core\ServerStats::shipNames(),
+            'raceDefs'  => require ROOT . '/config/races.php',
+        ]);
+    }
+
     /** Eingehende und ausgehende Angriffsflotten zurückrufen, sobald der Spieler
      *  in einen pausierten Modus (Urlaub/Löschmodus) wechselt. Identisches
      *  Pattern wie beim Support-Sanktionen-Vacation. */

@@ -137,6 +137,13 @@ $announcePages = (int)ceil($announceTotal / $announceLimit);
     <?php endif; ?>
 </div>
 
+<?php
+// Umfragen (global + dieser Server), Core\Polls
+$polls = \DieEwigen\Core\Polls::forAccount($portalDb, (int)($player['account_id'] ?? 0), (int)($server['id'] ?? 0));
+$pollReturn = '/game/' . $slug . '/overview';
+require ROOT . '/src/Views/partials/polls_card.php';
+?>
+
 <script>
 function toggleAnn(id) {
     const el   = document.getElementById(id);

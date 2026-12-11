@@ -27,6 +27,13 @@ unset($_SESSION['portal_success'], $_SESSION['portal_error']);
         </p>
     </div>
 
+    <?php
+    // Umfragen (global + Server, auf denen der Account spielt), Core\Polls
+    $polls = \DieEwigen\Core\Polls::forAccount(\DieEwigen\Core\Database::portal(), (int)$auth->accountId());
+    $pollReturn = '/portal';
+    require ROOT . '/src/Views/partials/polls_card.php';
+    ?>
+
     <!-- Produktiv-Server -->
     <?php if (!empty($prodServers)): ?>
     <div class="section-title">Aktive Galaxien</div>
