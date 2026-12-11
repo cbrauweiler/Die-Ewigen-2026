@@ -1060,3 +1060,5 @@ input[type="date"], input[type="datetime-local"] { color-scheme: dark; }
     .nav-pill { flex-wrap: wrap; justify-content: center; border-radius: 18px; }
     .nav-group:last-of-type .nav-dropdown-left { left: auto; right: 0; }
 }
+.nav-dropdown-head { font-size: 0.62rem; text-transform: uppercase; letter-spacing: 0.12em; color: var(--text-muted); padding: 0.55rem 0.75rem 0.2rem; }
+.nav-dropdown-head:not(:first-child) { margin-top: 0.3rem; border-top: 1px solid rgba(var(--accent-rgb), 0.15); padding-top: 0.6rem; }

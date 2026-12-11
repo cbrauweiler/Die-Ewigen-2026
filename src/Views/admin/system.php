@@ -21,7 +21,7 @@ $pendingCount = array_sum(array_map('count', $pending));
 
     <div class="admin-header">
         <div>
-            <a href="<?= url('/admin') ?>" class="btn btn-ghost btn-sm" style="margin-bottom:1rem;">← Server-Admin</a>
+            <a href="<?= url('/admin') ?>" class="btn btn-ghost btn-sm" style="margin-bottom:1rem;">← Server</a>
             <h1 class="page-title">System &amp; Updates</h1>
             <p class="page-subtitle" style="margin-bottom:0;">Installierte Version, Update-Quelle und Datenbank-Migrationen</p>
         </div>

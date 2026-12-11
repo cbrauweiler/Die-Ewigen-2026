@@ -14,7 +14,7 @@ $e = static fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
 
     <div class="admin-header">
         <div>
-            <a href="<?= url('/admin') ?>" class="btn btn-ghost btn-sm" style="margin-bottom:1rem;">← Server-Admin</a>
+            <a href="<?= url('/admin') ?>" class="btn btn-ghost btn-sm" style="margin-bottom:1rem;">← Server</a>
             <h1 class="page-title">Impressum &amp; Datenschutz</h1>
             <p class="page-subtitle" style="margin-bottom:0;">Öffentliche Seiten <code>/impressum</code> und <code>/datenschutz</code>, verlinkt im Footer, auf der Anmeldung und im Spielmenü</p>
         </div>

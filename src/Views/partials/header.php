@@ -35,11 +35,20 @@ $pageTitle ??= 'Die Ewigen';
             $isSuper = $auth->isSuperAdmin();
 
             $groups = [
-                'Einstellungen' => array_filter([
-                    $isSuper ? ['/admin/techtree', 'Technologien'] : null,
-                    $isSuper ? ['/admin/missions', 'Missionen'] : null,
-                    $isSuper ? ['/admin/progress', 'Errungenschaften'] : null,
-                ]),
+                // Einträge [href, label]; ['-', 'Titel'] = Zwischenüberschrift
+                'Einstellungen' => $isSuper ? [
+                    ['-', 'Spiel'],
+                    ['/admin/techtree', 'Technologien'],
+                    ['/admin/missions', 'Missionen'],
+                    ['/admin/progress', 'Errungenschaften'],
+                    ['-', 'Portal'],
+                    ['/admin/admins', 'Admins verwalten'],
+                    ['/admin/announcements', 'Kristallpalast'],
+                    ['/admin/mail', 'E-Mail & Newsletter'],
+                    ['/admin/legal', 'Rechtliches'],
+                    ['/admin/system', 'System & Updates', null,
+                        \DieEwigen\Core\Updater::cachedAvailableVersion()],
+                ] : [],
                 'Tools' => array_filter([
                     $isAdmin ? ['/admin/feedback', 'Feedback'] : null,
                     $isAdmin ? ['/admin/polls', 'Umfragen'] : null,
@@ -50,13 +59,13 @@ $pageTitle ??= 'Die Ewigen';
             ];
             // „Server“ = alles unter /admin, was zu keinem anderen Menüpunkt gehört
             $claimed = $on('/admin/support') || $isSectorAdmin;
-            foreach ($groups as $items) foreach ($items as $it) $claimed = $claimed || $on($it[0]);
+            foreach ($groups as $items) foreach ($items as $it) $claimed = $claimed || ($it[0] !== '-' && $on($it[0]));
 
             $navItems = [];   // ['link', href, label, active] | ['group', label, items, active]
             if ($isAdmin) $navItems[] = ['link', '/admin', 'Server', $on('/admin') && !$claimed];
             foreach ($groups as $label => $items) {
                 if (!$items) continue;
-                $items = array_map(fn($it) => [$it[0], $it[1], $it[2] ?? $on($it[0])], array_values($items));
+                $items = array_map(fn($it) => [$it[0], $it[1], $it[0] !== '-' && ($it[2] ?? $on($it[0])), $it[3] ?? null], array_values($items));
                 $navItems[] = ['group', $label, $items, in_array(true, array_column($items, 2), true)];
             }
             if ($isAdmin || $auth->isAnySupporter()) $navItems[] = ['link', '/admin/support', 'Support', $on('/admin/support')];
@@ -70,8 +79,12 @@ $pageTitle ??= 'Die Ewigen';
                 <details class="nav-group">
                     <summary class="nav-link <?= $ni[3] ? 'active' : '' ?>"><?= $ni[1] ?><span class="nav-caret" aria-hidden="true">▾</span></summary>
                     <div class="nav-dropdown nav-dropdown-left">
-                        <?php foreach ($ni[2] as [$href, $label, $active]): ?>
-                        <a href="<?= url($href) ?>" class="<?= $active ? 'active' : '' ?>"<?= $active ? ' aria-current="page"' : '' ?>><?= $label ?></a>
+                        <?php foreach ($ni[2] as [$href, $label, $active, $badge]): ?>
+                            <?php if ($href === '-'): ?>
+                            <span class="nav-dropdown-head"><?= htmlspecialchars($label) ?></span>
+                            <?php else: ?>
+                            <a href="<?= url($href) ?>" class="<?= $active ? 'active' : '' ?>"<?= $active ? ' aria-current="page"' : '' ?>><?= htmlspecialchars($label) ?><?php if ($badge): ?> <span class="badge badge-maint"><?= htmlspecialchars((string)$badge) ?></span><?php endif; ?></a>
+                            <?php endif; ?>
                         <?php endforeach; ?>
                     </div>
                 </details>

@@ -6,7 +6,7 @@ require ROOT . '/src/Views/partials/header.php';
 <div class="container">
 
     <div style="margin-bottom:2rem;">
-        <a href="<?= url('/admin') ?>" class="btn btn-ghost btn-sm" style="margin-bottom:1rem;">← Server-Admin</a>
+        <a href="<?= url('/admin') ?>" class="btn btn-ghost btn-sm" style="margin-bottom:1rem;">← Server</a>
         <h1 class="page-title">Admins verwalten</h1>
         <p class="page-subtitle" style="margin-bottom:0;">Rollen vergeben und entziehen.</p>
     </div>

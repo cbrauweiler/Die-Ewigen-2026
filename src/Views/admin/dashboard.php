@@ -1,5 +1,5 @@
 <?php
-$pageTitle = 'Server-Admin';
+$pageTitle = 'Server';
 require ROOT . '/src/Views/partials/header.php';
 $isSuper = $isSuper ?? $auth->isSuperAdmin();
 // Toggle-Badges: Super-Admins schalten per Klick, Server-Admins sehen nur den Stand.
@@ -11,7 +11,7 @@ $badgeEnd = $isSuper ? 'button' : 'span';
 
     <div class="admin-header">
         <div>
-            <h1 class="page-title">Server-Admin</h1>
+            <h1 class="page-title">Server</h1>
             <p class="page-subtitle" style="margin-bottom:0;">Serververwaltung und Systemkonfiguration</p>
         </div>
         <?php if ($isSuper): ?>
