@@ -481,7 +481,13 @@ function resolveCombat(\DieEwigen\Core\Database $db, array $fleets, int $targetI
         }
     }
 
-    // ── 9. Kollektoren klauen bei Sieg – proportional nach AP aufteilen ──────
+    // ── 9. Kollektoren klauen bei Sieg – wie im Original nach Flottenpunkten ──
+    // Anteil = Punktewert der Flotte VOR dem Kampf (Stück × score der eigenen Rasse) ÷
+    // Summe aller Angreifer, abgerundet, begrenzt durch die eigenen überlebenden
+    // Transmitter (de_2.0 kt_systemkampf: $atter_pkt / $atter_pktges). Früher zählte der
+    // Angriffswert nach der EMP-Phase – wer stark gelähmt wurde, bekam trotz mehr FP weniger.
+    // Abweichung vom Original: Rundungsreste und Anteile, für die Transmitter fehlen,
+    // verfallen nicht, sondern gehen nach FP absteigend an Angreifer mit freien Transmittern.
     $stolenByIdx = array_fill(0, count($attackers), 0);
     if ($atkWins) {
         $stealPct   = (float)($cfg['collector_steal_pct'] ?? 15);
@@ -490,34 +496,39 @@ function resolveCombat(\DieEwigen\Core\Database $db, array $fleets, int $targetI
         ) ?? 0);
         $maxSteal = (int)floor($targetCols * $stealPct / 100);
 
-        // Transmitter über alle Angreifer summieren
-        $totalTransmitters = 0;
-        foreach ($result['per_attacker'] as $perAtt) {
-            $totalTransmitters += (int)($perAtt['survivors']['transmitterschiff'] ?? 0);
+        $transLeft = [];   // Index → überlebende Transmitter
+        $fpByIdx   = [];   // Index → Flottenpunkte vor dem Kampf
+        foreach ($result['per_attacker'] as $i => $perAtt) {
+            $transLeft[$i] = (int)($perAtt['survivors']['transmitterschiff'] ?? 0);
+            $race = (string)($playerByIdx[$i]['race'] ?? 'eternal');
+            $fp = 0.0;
+            foreach (($attackers[$i]['fleet'] ?? []) as $k => $q) {
+                $fp += (int)$q * (float)($techtree[$k]['race_stats'][$race]['score'] ?? $techtree[$k]['score'] ?? 0);
+            }
+            $fpByIdx[$i] = $fp;
         }
-        $totalStolen = min($maxSteal, $totalTransmitters);
+        $totalStolen = min($maxSteal, array_sum($transLeft));
 
         if ($totalStolen > 0) {
-            // AP-Summe über alle Angreifer
-            $totalAw   = array_sum(array_map(fn($p) => (float)($p['aw'] ?? 0), $result['per_attacker']));
+            $totalFp   = array_sum($fpByIdx);
             $remaining = $totalStolen;
 
-            // Floor-Anteil nach AP-Quote, begrenzt durch eigene Transmitter
             foreach ($result['per_attacker'] as $i => $perAtt) {
-                $myTrans = (int)($perAtt['survivors']['transmitterschiff'] ?? 0);
-                if ($myTrans <= 0) continue;
-                $share = $totalAw > 0
-                    ? (int)floor($totalStolen * ((float)($perAtt['aw'] ?? 0)) / $totalAw)
+                if ($transLeft[$i] <= 0) continue;
+                $share = $totalFp > 0
+                    ? (int)floor($totalStolen * $fpByIdx[$i] / $totalFp)
                     : (int)floor($totalStolen / count($attackers));
-                $stolenByIdx[$i] = min($share, $myTrans, $remaining);
+                $stolenByIdx[$i] = min($share, $transLeft[$i], $remaining);
                 $remaining -= $stolenByIdx[$i];
             }
 
-            // Rundungsrest an ersten Angreifer mit noch freier Transmitter-Kapazität
+            // Rest nach Flottenpunkten absteigend an Angreifer mit freien Transmittern
             if ($remaining > 0) {
-                foreach ($result['per_attacker'] as $i => $perAtt) {
+                $order = array_keys($fpByIdx);
+                usort($order, fn($a, $b) => $fpByIdx[$b] <=> $fpByIdx[$a] ?: $a <=> $b);
+                foreach ($order as $i) {
                     if ($remaining <= 0) break;
-                    $cap = (int)($perAtt['survivors']['transmitterschiff'] ?? 0) - $stolenByIdx[$i];
+                    $cap = $transLeft[$i] - $stolenByIdx[$i];
                     if ($cap > 0) {
                         $add = min($remaining, $cap);
                         $stolenByIdx[$i] += $add;

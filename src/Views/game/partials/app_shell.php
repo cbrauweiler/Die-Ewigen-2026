@@ -11,7 +11,14 @@ if (!isset($slug, $player)) return;
 $chatOn  = (int)($serverCfg['chat_enabled'] ?? 1) === 1;
 $ver     = \DieEwigen\Core\Updater::currentVersion();
 $chatUrl = fn(string $a) => url('/game/' . $slug . '/chat/' . $a);
+// Seitenübergreifende Kurzmeldung (z. B. nach gelöster Botschutz-Prüfung): erscheint auf
+// der nächsten Spielseite, egal ob diese eigene Meldungen ausliest, und blendet sich aus.
+$toast = $_SESSION['game_toast'] ?? null;
+unset($_SESSION['game_toast']);
 ?>
+<?php if ($toast): ?>
+<div class="game-toast" role="status"><?= htmlspecialchars((string)$toast) ?></div>
+<?php endif; ?>
 <?php if ($chatOn): ?>
 <aside id="chat" class="chat-panel" aria-label="Chat" hidden
        data-slug="<?= htmlspecialchars($slug) ?>"

@@ -126,6 +126,15 @@ final class NpcCommander
                 }
             }
             if (!$ships || !$this->hasCombatShips($ships, $npc['race'])) continue;
+            // Jäger nur so viele, wie die Träger der Angriffsflotte aufnehmen – ungetragene
+            // Jäger fliegen mit Speed 9 und machen aus dem Angriff einen ETA-10-Anflug.
+            // Der Rest bleibt in der Heimatflotte (Slot 0) und verteidigt.
+            $leftover = $this->uncarried($ships, $npc['race']);
+            foreach ($leftover as $k => $q) {
+                $ships[$k] -= $q;
+                if ($ships[$k] <= 0) unset($ships[$k]);
+            }
+            if (!$ships || !$this->hasCombatShips($ships, $npc['race'])) continue;
             $myPower = $this->power($ships, $npc['race']);
             if ($myPower <= 0) continue;
 
@@ -173,9 +182,18 @@ final class NpcCommander
             if (!$best) continue;
 
             // Volle Stärke: alles Genutzte in Flotte 1 legen, die anderen Slots leeren
+            // Übrige Jäger → Heimatflotte (Slot 0; fehlt sie, wird sie angelegt)
+            if ($leftover && !isset($slotRows[0])) {
+                $this->db->insert('fleets', ['player_id' => $pid, 'slot_number' => 0, 'ships_json' => '{}', 'status' => 'home', 'mission' => null]);
+                $useSlots[] = 0;
+            }
+            // Ablage für die Jäger: Slot 0, sonst ein anderer genutzter Slot daheim
+            $leftSlot = in_array(0, $useSlots, true) ? 0 : (array_values(array_diff($useSlots, [1]))[0] ?? -1);
+            if ($leftover && $leftSlot < 0) continue;
             foreach ($useSlots as $sn) {
+                $json = $sn === 1 ? $ships : ($sn === $leftSlot ? $leftover : []);
                 $this->db->execute("UPDATE fleets SET ships_json = ? WHERE player_id = ? AND slot_number = ? AND status = 'home'",
-                    [$sn === 1 ? json_encode($ships) : '{}', $pid, $sn]);
+                    [$json ? json_encode($json) : '{}', $pid, $sn]);
             }
 
             $res = $this->dispatcher->send($npc, 1, 'attack', (int)$best['sector_num'], (int)$best['system_num']);
@@ -590,6 +608,28 @@ final class NpcCommander
                 AND detected = 1 AND arrives_in_ticks <= 4 LIMIT 1",
             [$pid]
         );
+    }
+
+    /**
+     * Schiffe, die keinen Trägerplatz finden (capacity_needed > 0, über der Summe der
+     * capacity aller übrigen Schiffe). Rückgabe: [key => Anzahl, die zurückbleibt].
+     */
+    private function uncarried(array $ships, string $race): array
+    {
+        $stats = $this->dispatcher->shipStats(array_keys($ships), $race);
+        $cap = 0;
+        foreach ($ships as $k => $q) {
+            if ((int)($stats[$k]['capacity_needed'] ?? 0) === 0) $cap += (int)$q * (int)($stats[$k]['capacity'] ?? 0);
+        }
+        $left = [];
+        foreach ($ships as $k => $q) {
+            $need = (int)($stats[$k]['capacity_needed'] ?? 0);
+            if ($need <= 0) continue;
+            $fit = min((int)$q, intdiv(max(0, $cap), $need));
+            $cap -= $fit * $need;
+            if ($q - $fit > 0) $left[$k] = (int)$q - $fit;
+        }
+        return $left;
     }
 
     private function hasCombatShips(array $ships, string $race): bool

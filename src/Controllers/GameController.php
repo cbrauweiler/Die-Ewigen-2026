@@ -130,7 +130,7 @@ class GameController
             \DieEwigen\Core\Csrf::verifyOrFail();
             $res = \DieEwigen\Core\BotGuard::verify($db, $this->slug, $this->serverCfg, $pid, (string)($_POST['answer'] ?? ''));
             if ($res['ok']) {
-                $_SESSION['game_success'] = 'Danke – du kannst weiterspielen.';
+                $_SESSION['game_toast'] = 'Danke – du kannst weiterspielen.';
                 header('Location: ' . \DieEwigen\Core\BotGuard::returnUrl($this->slug)); exit;
             }
             $_SESSION['game_error'] = $res['error'];

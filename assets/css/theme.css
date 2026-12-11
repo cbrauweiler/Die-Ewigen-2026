@@ -930,3 +930,18 @@ input[type="date"], input[type="datetime-local"] { color-scheme: dark; }
 .bot-day { display: inline-block; white-space: nowrap; color: var(--gold); margin-right: .35rem; }
 
 .bot-table a { color: var(--accent); }
+
+/* Seitenübergreifende Kurzmeldung (partials/app_shell.php, $_SESSION['game_toast']) */
+.game-toast {
+    position: fixed; left: 50%; top: 1rem; z-index: 3000; transform: translateX(-50%);
+    max-width: min(90vw, 32rem); padding: .65rem 1.1rem; border-radius: 10px;
+    background: rgba(var(--glass-rgb), .92); border: 1px solid rgba(80, 200, 120, .6);
+    color: var(--text); box-shadow: 0 6px 24px rgba(0,0,0,.45); backdrop-filter: blur(8px);
+    pointer-events: none; animation: gameToast 5s ease forwards;
+}
+@keyframes gameToast {
+    0% { opacity: 0; transform: translate(-50%, -.5rem); }
+    6%, 80% { opacity: 1; transform: translate(-50%, 0); }
+    100% { opacity: 0; transform: translate(-50%, -.5rem); visibility: hidden; }
+}
+@media (prefers-reduced-motion: reduce) { .game-toast { animation: gameToastStill 6s step-end forwards; } @keyframes gameToastStill { 100% { visibility: hidden; } } }
