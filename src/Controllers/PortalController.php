@@ -37,7 +37,7 @@ class PortalController
         foreach ($servers as $srv) {
             $memberships[$srv['id']] = $this->serverModel->hasMember($srv['id'], $accountId);
 
-            if ($srv['type'] !== 'production' || $srv['status'] === 'closed') {
+            if ($srv['status'] === 'closed') {
                 continue;
             }
             try {
