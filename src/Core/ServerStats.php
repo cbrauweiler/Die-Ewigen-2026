@@ -10,8 +10,9 @@ namespace DieEwigen\Core;
  *   overview  – Spieler, NPCs, aktiv in 24 h, Allianzen, belegte Sektoren, Punkte, Kollektoren
  *   races     – Rassenverteilung (Spieler und NPCs getrennt)
  *   classes   – Schiffsklassen gesamt (Bestand aus `ships`)
- *   moves     – Flottenbewegungen nach Auftrag (wie Allianzflotten, nur anonym);
- *               getarnte Schiffe angreifender Flotten zählen nicht mit (Techtree::visibleShips)
+ *
+ * Bewusst KEINE Flottenbewegungen: aus „wer ist gerade unterwegs“ ließe sich ohne
+ * Geheimdienst ablesen, ob ein eigener Angriff verteidigt wird.
  *   cols      – Kollektoren: Bestand, durch Kämpfe erbeutet (von Spielern / von NPCs), Raubzüge
  *   battles   – Kämpfe der Runde, letzte 24 h, Siegquote der Angreifer
  *   series    – Summe Punkte/Kollektoren aller Spieler je Messpunkt (player_stats, 7 Tage)
@@ -22,12 +23,11 @@ namespace DieEwigen\Core;
 final class ServerStats
 {
     public const CACHE_SEC = 300;
-    public const MOVES = [
-        'attack'   => 'Angriff',
-        'defend'   => 'Verteidigung',
-        'return'   => 'Rückflug',
-        'mission'  => 'Mission',
-        'home'     => 'Stationiert',
+    /** Klassennamen (Plural) – unabhängig von der Rasse, verrät nichts über einzelne Spieler. */
+    public const CLASS_NAMES = [
+        'jaeger' => 'Jäger', 'jagdboot' => 'Jagdboote', 'zerstoerer' => 'Zerstörer', 'kreuzer' => 'Kreuzer',
+        'schlachtschiff' => 'Schlachter', 'bomber' => 'Bomber', 'transmitterschiff' => 'Transmitter',
+        'traeger' => 'Träger', 'frachter' => 'Frachter', 'titan' => 'Titanen',
     ];
 
     public static function get(Database $db, string $slug): array
@@ -78,26 +78,6 @@ final class ServerStats
         $classes = [];
         foreach ($db->fetchAll("SELECT ship_type, SUM(quantity) AS n FROM ships GROUP BY ship_type HAVING n > 0") as $r) {
             $classes[(string)$r['ship_type']] = (int)$r['n'];
-        }
-
-        // ── Flottenbewegungen (anonym, Schiffe je Auftrag und Klasse) ────────
-        $moves = array_fill_keys(array_keys(self::MOVES), ['fleets' => 0, 'ships' => []]);
-        foreach ($db->fetchAll(
-            "SELECT f.status, f.mission, f.ships_json, p.race FROM fleets f JOIN players p ON p.id = f.player_id"
-        ) as $f) {
-            $kind = match (true) {
-                $f['status'] === 'mission'                                  => 'mission',
-                $f['status'] === 'returning'                                => 'return',
-                $f['status'] === 'defending'                                => 'defend',
-                $f['status'] === 'outbound' && $f['mission'] === 'attack'   => 'attack',
-                $f['status'] === 'outbound'                                 => 'defend',
-                default                                                     => 'home',
-            };
-            $ships = \DieEwigen\Models\Techtree::visibleShips((string)$f['race'], $f['ships_json'], $kind === 'attack');
-            $ships = array_filter($ships, fn($q) => $q > 0);
-            if (!$ships) continue;
-            $moves[$kind]['fleets']++;
-            foreach ($ships as $k => $q) $moves[$kind]['ships'][$k] = ($moves[$kind]['ships'][$k] ?? 0) + $q;
         }
 
         // ── Kämpfe + Kollektorenraub (Runde) ─────────────────────────────────
@@ -155,14 +135,13 @@ final class ServerStats
             'overview' => $overview,
             'races'    => $races,
             'classes'  => $classes,
-            'moves'    => $moves,
             'battles'  => $battles,
             'cols'     => $cols,
             'series'   => $series,
         ];
     }
 
-    /** Schiffsklassen in Techtree-Reihenfolge mit neutralem Namen: [key => name]. */
+    /** Schiffsklassen in Techtree-Reihenfolge mit Klassennamen (CLASS_NAMES, sonst general_name): [key => name]. */
     public static function shipNames(): array
     {
         $out = [];
@@ -170,7 +149,7 @@ final class ServerStats
             foreach (Database::portal()->fetchAll(
                 "SELECT `key`, general_name FROM techtree_items WHERE category = 'ships' ORDER BY sort_order, id"
             ) as $r) {
-                $out[(string)$r['key']] = (string)$r['general_name'];
+                $out[(string)$r['key']] = self::CLASS_NAMES[(string)$r['key']] ?? (string)$r['general_name'];
             }
         } catch (\Throwable) {
         }

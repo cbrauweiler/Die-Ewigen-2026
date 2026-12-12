@@ -18,11 +18,12 @@ $battles = $stats['battles'];
 // Schiffsklassen in Techtree-Reihenfolge, unbekannte Klassen dahinter
 $order = array_keys($shipNames);
 foreach (array_keys($stats['classes']) as $k) if (!in_array($k, $order, true)) $order[] = $k;
-foreach ($stats['moves'] as $m) foreach (array_keys($m['ships']) as $k) if (!in_array($k, $order, true)) $order[] = $k;
-$shipName = fn($k) => $shipNames[$k] ?? ucfirst((string)$k);
+$shipName = fn($k) => $shipNames[$k] ?? \DieEwigen\Core\ServerStats::CLASS_NAMES[$k] ?? ucfirst((string)$k);
 $classTotal = array_sum($stats['classes']);
 $classMax   = $stats['classes'] ? max($stats['classes']) : 0;
 
+// Rassenfarben wie die Spiel-Themes (--accent in theme.css), nicht config/races.php
+$raceColor = ['eternal' => '#5aa8ff', 'ishtar' => '#a9b9cc', 'ktharr' => '#e2584a', 'ztahara' => '#4cc274'];
 $raceTotal = 0;
 foreach ($stats['races'] as $r) $raceTotal += $r['humans'] + $r['npcs'];
 ?>
@@ -55,10 +56,11 @@ foreach ($stats['races'] as $r) $raceTotal += $r['humans'] + $r['npcs'];
         <div class="st-head"><span class="st-title">Rassenverteilung</span><span class="text-muted st-sub"><?= $num($raceTotal) ?> Systeme</span></div>
         <?php foreach ($raceDefs as $rk => $rd):
             $r = $stats['races'][$rk] ?? ['humans' => 0, 'npcs' => 0];
-            $all = $r['humans'] + $r['npcs']; ?>
+            $all = $r['humans'] + $r['npcs'];
+            $rc  = $raceColor[$rk] ?? ($rd['color'] ?? '#888'); ?>
         <div class="ss-bar-row">
-            <span class="ss-bar-l"><i class="ss-dot" style="--c:<?= $h($rd['color'] ?? '#888') ?>"></i><?= $h($rd['name'] ?? $rk) ?></span>
-            <span class="ss-bar"><i style="--c:<?= $h($rd['color'] ?? '#888') ?>; width:<?= $pct($all, $raceTotal) ?>%"></i></span>
+            <span class="ss-bar-l"><i class="ss-dot" style="--c:<?= $h($rc) ?>"></i><?= $h($rd['name'] ?? $rk) ?></span>
+            <span class="ss-bar"><i style="--c:<?= $h($rc) ?>; width:<?= $pct($all, $raceTotal) ?>%"></i></span>
             <span class="ss-bar-v"><?= $pct($all, $raceTotal) ?> %</span>
             <small class="ss-bar-sub"><?= $num($r['humans']) ?> Spieler · <?= $num($r['npcs']) ?> NPCs</small>
         </div>
@@ -95,43 +97,6 @@ foreach ($stats['races'] as $r) $raceTotal += $r['humans'] + $r['npcs'];
         <small class="ss-bar-sub"><?= $pct($n, $classTotal) ?> %</small>
     </div>
     <?php endforeach; ?>
-</div>
-
-<!-- ═══ Flottenbewegungen ═════════════════════════════════════════════════ -->
-<div class="card st-card" style="padding-bottom:.5rem;">
-    <div class="st-head"><span class="st-title">Flottenbewegungen</span><span class="text-muted st-sub">Schiffe je Auftrag, alle Spieler</span></div>
-    <div class="table-wrap">
-        <table class="ss-moves">
-            <thead>
-                <tr>
-                    <th>Klasse</th>
-                    <?php foreach (\DieEwigen\Core\ServerStats::MOVES as $mk => $ml): ?><th class="num"><?= $h($ml) ?></th><?php endforeach; ?>
-                </tr>
-            </thead>
-            <tbody>
-            <?php foreach ($order as $k):
-                $any = false;
-                foreach ($stats['moves'] as $m) if (!empty($m['ships'][$k])) { $any = true; break; }
-                if (!$any) continue; ?>
-                <tr>
-                    <td><?= $h($shipName($k)) ?></td>
-                    <?php foreach (array_keys(\DieEwigen\Core\ServerStats::MOVES) as $mk): $v = (int)($stats['moves'][$mk]['ships'][$k] ?? 0); ?>
-                        <td class="num<?= $v === 0 ? ' text-muted' : '' ?>"><?= $v ? $num($v) : '–' ?></td>
-                    <?php endforeach; ?>
-                </tr>
-            <?php endforeach; ?>
-            </tbody>
-            <tfoot>
-                <tr>
-                    <th>Flotten</th>
-                    <?php foreach (array_keys(\DieEwigen\Core\ServerStats::MOVES) as $mk): ?>
-                        <th class="num"><?= $num($stats['moves'][$mk]['fleets']) ?></th>
-                    <?php endforeach; ?>
-                </tr>
-            </tfoot>
-        </table>
-    </div>
-    <p class="st-note">Getarnte Schiffe angreifender Flotten sind nicht mitgezählt.</p>
 </div>
 
 <?php require ROOT . '/src/Views/game/partials/st_chart_js.php'; ?>
