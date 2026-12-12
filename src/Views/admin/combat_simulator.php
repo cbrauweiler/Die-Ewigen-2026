@@ -5,6 +5,12 @@ require ROOT . '/src/Views/partials/header.php';
 $portalDb = \DieEwigen\Core\Database::portal();
 $servers  = $portalDb->fetchAll("SELECT slug, name FROM servers ORDER BY name");
 $slug     = $_POST['slug'] ?? $_GET['slug'] ?? ($servers[0]['slug'] ?? '');
+// Werte: Vorlage des Servers (0) oder eine bestimmte Vorlage (Admin → Schiffe & Verteidigung)
+$tplList  = \DieEwigen\Core\UnitTemplates::all($portalDb);
+$tplSel   = (int)($_POST['tpl'] ?? $_GET['tpl'] ?? 0);
+$simSrvId = (int)$portalDb->fetchValue("SELECT id FROM servers WHERE slug = ?", [$slug]);
+$simTpl   = $tplSel ? \DieEwigen\Core\UnitTemplates::get($portalDb, $tplSel)
+                    : \DieEwigen\Core\UnitTemplates::get($portalDb, $simSrvId ? \DieEwigen\Core\UnitTemplates::idForServer($portalDb, $simSrvId) : 0);
 
 $RACES = [
     'eternal' => ['label' => 'Ewiger',    'color' => '#4a9eff'],
@@ -20,6 +26,7 @@ if ($slug) {
     $items = $portalDb->fetchAll(
         "SELECT * FROM techtree_items WHERE category IN ('ships','defenses') AND active=1 ORDER BY sort_order ASC"
     );
+    if ($simTpl) $items = \DieEwigen\Core\UnitTemplates::apply($items, $simTpl);
     foreach ($items as $it) {
         $stats     = json_decode($it['stats']      ?? '{}', true) ?: [];
         $raceStats = json_decode($it['race_stats'] ?? '{}', true) ?: [];
@@ -59,6 +66,7 @@ if ($_SERVER['REQUEST_METHOD']==='POST' && $slug) {
     $cfg = $defaults;
     foreach ($cfgRows as $r) $cfg[$r['config_key']] = $r['config_value'];
     if (isset(\DieEwigen\Core\CombatEngine::FIRE_MODES[$_POST['fire_mode'] ?? ''])) $cfg['combat_fire_mode'] = $_POST['fire_mode'];
+    $cfg = \DieEwigen\Core\UnitTemplates::combatConfig($cfg, null, $simTpl ?? ['data' => []]);
     $targetCollectors = max(0, (int)($_POST['target_collectors'] ?? 0));
     $simBuildings = [];
     if (!empty($_POST['ps']))    $simBuildings[] = ['building_type' => 'planetarer_schild', 'level' => 1];
@@ -202,6 +210,12 @@ if ($_SERVER['REQUEST_METHOD']==='POST' && $slug) {
             <option value="<?=$s['slug']?>" <?=$s['slug']===$slug?'selected':''?>><?=htmlspecialchars($s['name'])?></option>
             <?php endforeach; ?>
         </select>
+        <select name="tpl" onchange="this.form.submit()" style="min-width:180px;" title="Schiffs- und Verteidigungswerte">
+            <option value="0">Werte: Vorlage des Servers<?= $simTpl && !$tplSel ? ' (' . htmlspecialchars($simTpl['name']) . ')' : '' ?></option>
+            <?php foreach ($tplList as $t): ?>
+            <option value="<?= (int)$t['id'] ?>" <?= $tplSel === (int)$t['id'] ? 'selected' : '' ?>>Werte: <?= htmlspecialchars($t['name']) ?></option>
+            <?php endforeach; ?>
+        </select>
     </form>
 </div>
 
@@ -211,6 +225,7 @@ if ($_SERVER['REQUEST_METHOD']==='POST' && $slug) {
 
 <form method="POST" action="<?=url('/admin/combat-simulator')?>" id="sf" onsubmit="prepSub()">
 <input type="hidden" name="slug" value="<?=htmlspecialchars($slug)?>">
+<input type="hidden" name="tpl" value="<?= $tplSel ?>">
 <input type="hidden" name="attackers_json" id="aj">
 <input type="hidden" name="defenders_json" id="dj">
 <input type="hidden" name="towers_json"    id="tj">

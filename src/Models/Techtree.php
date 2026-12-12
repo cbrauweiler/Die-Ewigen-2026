@@ -45,6 +45,8 @@ class Techtree
         $rows = $db->fetchAll(
             "SELECT * FROM techtree_items WHERE active = 1 ORDER BY category, sort_order, id"
         );
+        // Schiffs-/Turmwerte aus der Vorlage des aktuellen Servers (Admin → Schiffe & Verteidigung)
+        $rows = \DieEwigen\Core\UnitTemplates::overlay($rows);
 
         // Felder die per race_stats[race] überschreibbar sind.
         // Stats die nicht in dieser Liste stehen (z.B. targets, emp_targets) bleiben
@@ -142,12 +144,13 @@ class Techtree
         $ships = is_array($ships) ? $ships : (json_decode((string)($ships ?? '{}'), true) ?: []);
         $ships = array_map('intval', $ships);
         if (!$isAttack || $race === '') return $ships;
+        $ck = $race . '@' . (int)\DieEwigen\Core\UnitTemplates::currentServer();
         try {
-            self::$cloakCache[$race] ??= (new self($race))->cloakedShips();
+            self::$cloakCache[$ck] ??= (new self($race))->cloakedShips();
         } catch (\Throwable) {
-            self::$cloakCache[$race] = [];
+            self::$cloakCache[$ck] = [];
         }
-        foreach (self::$cloakCache[$race] as $k) unset($ships[$k]);
+        foreach (self::$cloakCache[$ck] as $k) unset($ships[$k]);
         return $ships;
     }
 

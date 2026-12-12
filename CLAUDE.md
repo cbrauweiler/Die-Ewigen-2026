@@ -76,6 +76,7 @@
 - **Wirkungsgrad**: nur Jagdboote (über `wg_uanz` = 500 brauchen sie `support_carries` von Kreuzer/Träger, max. 90 %, + Schlachtschiff; min. 50 %) sowie Kreuzer → Schlachtschiffe (`support_needs` Jäger, min. 20 %). Träger brauchen keine Jäger. Werte je Rasse im Techtree, Fallback `SUPPORT_DEFAULT` (Original-umatrix/smatrix).
 - **Türme** haben Rassenwerte des Ziels, schießen und lähmen (Plasmaturm) mit. Planetarer Schild (`planetarer_schild`): −`planetary_shield_pct` % Turmverluste (10). Planetare Schilderweiterung: −`planetary_shield_ext_pct` % EMP-Wirkung des Angreifers (5). `defense_bonus` (Default 0) = optionaler HP-Bonus für Verteidiger, nicht im Original.
 - **Feuerverteilung** (Server-Option `combat_fire_mode`, Admin → Server → Kampf, auch im Kampfsimulator umschaltbar): `chain` (Default) = Original-Kette – ein nur teilweise getroffenes Ziel beendet das Feuer der Klasse, alles weiter hinten in der Liste bleibt verschont. `spread` = `CombatEngine::fireSpread`: Rohkraft je Ziel ∝ Pool × eff über alle vorhandenen Ziele, Überschuss vernichteter Ziele wird neu verteilt; gilt für EMP- und Feuerphase. `tests/combat_original_test.php` prüft nur `chain`.
+- **Verluste minimieren** (Rasseneigenschaft je Vorlage, Config `race_loss_reduction` [rasse => %] über `UnitTemplates::combatConfig`): Stückverluste der Schiffe × (1 − %), gerettete HP zählen auch bei der Siegerermittlung nicht als verloren; Türme ausgenommen. Vorlage „Ausgewogen“: Ishtar 25 %.
 - Kommandantenbonus wie Original `getfleetlevel`: 0,4 % ohne Erfahrung (Erfahrung noch nicht implementiert).
 - Rückgabe: `per_attacker[i]` / `per_defender[g]` mit echten `losses`/`survivors`/`blocked` je Gruppe; `kt.php` zieht genau diese ab (Zielgruppe per `splitBlocked` auf die Flotten verteilt). `loss_rate` = % verlorene HP.
 - Frachter (`frachter`) und Titan (`titan`) existieren mit Original-Werten, sind aber deaktiviert (Techtree → aktivieren).
@@ -170,7 +171,7 @@
 | `support_carries` | Jagdboote über der Freigrenze, die dieses Großkampfschiff im Kampf voll kampffähig hält |
 | `support_needs` | Jäger, die Kreuzer/Schlachtschiff für vollen Wirkungsgrad brauchen |
 
-Im Techtree-Editor unter „Wirkungsgrad“ (Jagdboot-Support / Jäger-Bedarf). Die alten Server-Settings `wg_kreuzer`/`wg_sm_*` gibt es nicht mehr.
+In der Werte-Vorlage (Schiffe & Verteidigung) unter „Wirkungsgrad“ (Jagdboot-Support / Jäger-Bedarf). Die alten Server-Settings `wg_kreuzer`/`wg_sm_*` gibt es nicht mehr.
 
 ---
 
@@ -204,7 +205,7 @@ Backups zur Referenz: `install/Backup-PortalDB_*.sql`, `install/Backup-ServerDB_
 
 ### Navigation (Admin-Pill in `partials/header.php`, Stand 11.12.2026)
 - **Server** (`/admin`) – super_admin + server_admin; aktiv für alles unter /admin, das keinem anderen Punkt gehört
-- **Einstellungen** ▾ – nur super_admin, Zwischenüberschriften (`['-', 'Titel']`): *Spiel* = Technologien (`/admin/techtree`), Missionen (`/admin/missions`), Errungenschaften (`/admin/progress`, früher „Fortschritt“); *Portal* = Admins verwalten, Kristallpalast, E-Mail & Newsletter, Rechtliches, System & Updates (mit Update-Badge aus `Updater::cachedAvailableVersion`). (Die Knöpfe auf der Server-Seite sind entfallen, dort nur noch „+ Neuer Server“.)
+- **Einstellungen** ▾ – nur super_admin, Zwischenüberschriften (`['-', 'Titel']`): *Spiel* = Schiffe & Verteidigung (`/admin/units`), Technologien (`/admin/techtree`, ohne Schiffe/Türme), Missionen (`/admin/missions`), Errungenschaften (`/admin/progress`, früher „Fortschritt“); *Portal* = Admins verwalten, Kristallpalast, E-Mail & Newsletter, Rechtliches, System & Updates (mit Update-Badge aus `Updater::cachedAvailableVersion`). (Die Knöpfe auf der Server-Seite sind entfallen, dort nur noch „+ Neuer Server“.)
 - **Tools** ▾ – Feedback, Umfragen, Spieler, Sektoren (super_admin + server_admin), Kampfsimulator (nur super_admin)
 - **Support** (`/admin/support`) – super_admin + server_admin + supporter
 - Gruppen sind `<details class="nav-group">` mit `.nav-dropdown-left`; Gruppen ohne erlaubten Eintrag entfallen. Ein gemeinsames Skript schließt Benutzer- und Gruppenmenüs per Außenklick/Esc (immer nur eins offen). Die Pill scrollt nicht mehr (`overflow: visible`, sonst werden die Untermenüs abgeschnitten); Untermenü ohne `backdrop-filter` und deckend (verschachteltes Glas rendert durchsichtig). Neue Admin-Seiten in `$groups` eintragen.
@@ -393,7 +394,7 @@ Backups zur Referenz: `install/Backup-PortalDB_*.sql`, `install/Backup-ServerDB_
 - Rundenreset leert `player_stats` + `player_activity`; PlayerPurge und DataExport kennen beide; Datenschutz-Vorlage erwähnt die Onlinezeiten. Migration `2026-12-19_player_stats.sql` (server).
 
 ## Tarnvorrichtung (Original: Z-Zerstörer, Stand: 06.12.2026)
-- Techtree-Editor → Kampfwerte → je Rasse Checkbox „Tarnvorrichtung“ (nur Schiffe) = `race_stats.<rasse>.cloak`. Standard: nur Zerstörer der Ztahara (Seed + Migration `2026-12-16_ship_cloak.sql`).
+- Vorlage (Admin → Schiffe & Verteidigung) → Einheit → Kampfwerte → je Rasse Checkbox „Tarnvorrichtung“ (nur Schiffe) = `race_stats.<rasse>.cloak`. Standard: nur Zerstörer der Ztahara (Seed + Migration `2026-12-16_ship_cloak.sql`).
 - Wirkung wie im Original: getarnte Schiffe einer **angreifenden** Flotte sieht das Ziel nicht – Sektorstatus (Schiffe, FP, Verlauf je Kampftick, auch in „Sektorflotten“), Entdeckungsmeldung, 📣-Allianzmeldung, Kopfzeile „Feindliche Flotten“, Geheimdienst-Systemstatus. Bei Verteidigung und im Kampf zählen sie normal.
 - EINZIGE Stelle: `Techtree::visibleShips($race, $ships, $isAttack)` (pro Request gecacht) bzw. `cloakedShips()`. Neue Anzeigen feindlicher Angriffsflotten bitte darüber.
 
@@ -497,3 +498,10 @@ Backups zur Referenz: `install/Backup-PortalDB_*.sql`, `install/Backup-ServerDB_
 - **Umfragen** (`Core\Polls`): `/admin/polls` (Super-Admin global oder je Server, Server-Admin nur eigene Server) – Frage, 2–10 Antworten, Mehrfachauswahl, Ende optional, Ergebnis sichtbar `vote`/`always`/`end`, beenden/löschen. Anzeige `partials/polls_card.php` im Portal (global + eigene Server) und auf der Spielübersicht (global + dieser Server); laufende + 7 Tage nach Ende. Abstimmen `POST /poll/{id}/vote` (eine Stimme je Account, nicht änderbar, Rücksprung nur auf lokale Pfade).
 - Migration `2026-12-21_feedback_polls.sql` (portal: `feedback`, `polls`, `poll_votes`, FKs auf `accounts` mit CASCADE); DataExport + Datenschutz-Vorlage ergänzt. Admin-Menü: „Feedback“ (enthält Umfragen-Link).
 
+## Schiffe & Verteidigung: Werte-Vorlagen je Server (Stand: 12.12.2026)
+- **`src/Core/UnitTemplates.php`** ist die EINZIGE Stelle für Schiffs-/Turmwerte eines Servers. `techtree_items` hält für Schiffe/Türme nur noch Grunddaten (Key, Namen, Beschreibung, Voraussetzungen, Sortierung, aktiv); Werte (`build_ticks`, `race_ticks`, `base_cost`, `race_costs`, `stats` inkl. Ziellisten, `race_stats`) stehen je Vorlage in der Portal-Tabelle `unit_templates.data` (`{"units": {key: {...}}, "races": {rasse: {loss_reduction}}}`).
+- Server wählt per `server_config.unit_template` (= id, leer/ungültig = „Standard“); Admin → Einstellungen → **Schiffe & Verteidigung** (`AdminUnitsController`, `/admin/units`, Super-Admin, CSRF) oder Server → Kampf.
+- **Vordefiniert** (`builtin`, schreibgeschützt, legt `ensure()` beim ersten Aufruf an): `standard` = Snapshot der techtree_items-Werte bei Einführung, `balance` = Standard + Ishtar `loss_reduction` 25 % + Z'tah-ara-Schiffs-HP × 0,92 (Balance-Simulation: Siegquoten 51/47/53/49 % statt 53/27/56/65 %). Eigene Vorlagen nur als Kopie, bearbeitbar, löschbar wenn unbenutzt.
+- **Anwenden**: jede Abfrage von Schiffs-/Turmwerten aus techtree_items geht durch `UnitTemplates::overlay($rows)` (Models\Techtree, kt.php, wt.php `recalcAllPoints`, npc.php, FleetDispatcher, Missions::cargoPerShip, NpcCommander), Kampfaufrufe durch `combatConfig($cfg)`. Server-Kontext: `useServer()` in GameController::init, kt/wt/npc je Server, cron.php vor der NPC-KI. Statische Caches (Tarnung, Fracht) sind je Server geschlüsselt. **Neue Leser von Schiffs-/Turmwerten bitte über overlay().** Reine Namensabfragen brauchen es nicht.
+- Kampfsimulator: Auswahl „Werte: Vorlage des Servers“ oder eine bestimmte Vorlage. Technologien zeigt Schiffe/Türme nicht mehr (alte Links leiten um, Speichern wird abgelehnt).
+- Migration `2026-12-22_unit_templates.sql` (portal). Ein Vorlagenwechsel in laufender Runde ändert auch den Punktewert vorhandener Schiffe (Punkte aus Kosten).

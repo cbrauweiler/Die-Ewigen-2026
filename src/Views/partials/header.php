@@ -41,6 +41,7 @@ $pageTitle ??= 'Die Ewigen';
                 // Einträge [href, label]; ['-', 'Titel'] = Zwischenüberschrift
                 'Einstellungen' => $isSuper ? [
                     ['-', 'Spiel'],
+                    ['/admin/units', 'Schiffe & Verteidigung'],
                     ['/admin/techtree', 'Technologien'],
                     ['/admin/missions', 'Missionen'],
                     ['/admin/progress', 'Errungenschaften'],

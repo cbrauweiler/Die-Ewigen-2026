@@ -340,13 +340,14 @@ final class Missions
     /** Frachtraum je Schiff für eine Rasse (Techtree-Stat `cargo`, race_stats überschreiben). */
     public static function cargoPerShip(string $race, ?Database $portal = null): array
     {
-        if (isset(self::$cargoCache[$race])) return self::$cargoCache[$race];
+        $ck = $race . '@' . (int)UnitTemplates::currentServer();
+        if (isset(self::$cargoCache[$ck])) return self::$cargoCache[$ck];
         $out = [];
         try {
             $portal ??= Database::portal();
-            foreach ($portal->fetchAll(
+            foreach (UnitTemplates::overlay($portal->fetchAll(
                 "SELECT `key`, stats, race_stats FROM techtree_items WHERE category = 'ships' AND active = 1"
-            ) as $r) {
+            )) as $r) {
                 $st = json_decode($r['stats'] ?? '{}', true) ?: [];
                 $rs = json_decode($r['race_stats'] ?? '{}', true) ?: [];
                 $c  = $rs[$race]['cargo'] ?? $st['cargo'] ?? 0;
@@ -354,7 +355,7 @@ final class Missions
             }
         } catch (\Throwable) {
         }
-        return self::$cargoCache[$race] = $out;
+        return self::$cargoCache[$ck] = $out;
     }
 
     /** Frachtraum einer Schiffsliste [shipKey → Anzahl]. */

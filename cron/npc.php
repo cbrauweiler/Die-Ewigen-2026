@@ -30,6 +30,7 @@ $servers  = $portalDb->fetchAll("SELECT * FROM servers WHERE status IN ('active'
 
 foreach ($servers as $server) {
     if ($onlySlug !== null && $server['slug'] !== $onlySlug) continue;
+    \DieEwigen\Core\UnitTemplates::useServer((int)$server['id']);   // Schiffs-/Turmwerte der Server-Vorlage
     $cfg = loadServerCfg($portalDb, $server['id']);
     if (empty($cfg['npc_enabled']) || $cfg['npc_enabled'] != '1') continue;
 
@@ -375,10 +376,10 @@ function npcBuildDefense(
         'jaegergarnison'  => (int)($cfg['npc_def_target_garnison']   ?? 5),
     ];
 
-    $defItems = $portalDb->fetchAll(
+    $defItems = \DieEwigen\Core\UnitTemplates::overlay($portalDb->fetchAll(
         "SELECT `key`, base_cost, race_costs, build_ticks, race_ticks, requires
          FROM techtree_items WHERE category='defenses' AND active=1 ORDER BY sort_order ASC"
-    );
+    ));
     $defByKey = array_column($defItems, null, 'key');
 
     $currentDef = [];
@@ -508,10 +509,10 @@ function runNpcTick(Database $db, array $server, array $cfg, Database $portalDb)
     $ttItems = $portalDb->fetchAll(
         "SELECT * FROM techtree_items WHERE category IN ('buildings','research') AND active=1 ORDER BY sort_order ASC"
     );
-    $shipItems = array_column($portalDb->fetchAll(
+    $shipItems = array_column(\DieEwigen\Core\UnitTemplates::overlay($portalDb->fetchAll(
         "SELECT `key`, base_cost, race_costs, build_ticks, race_ticks, requires, stats, race_stats
          FROM techtree_items WHERE category='ships' AND active=1 ORDER BY sort_order ASC"
-    ), null, 'key');
+    )), null, 'key');
 
     $npcs   = $db->fetchAll("SELECT * FROM players WHERE is_npc = 1");
     // Obergrenze Transmitter: ein Raubzug stiehlt höchstens collector_steal_pct % der

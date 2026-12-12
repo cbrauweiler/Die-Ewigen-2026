@@ -39,6 +39,7 @@ $onlySlug = $argv[1] ?? null;
 
 foreach ($servers as $server) {
     if ($onlySlug !== null && $server['slug'] !== $onlySlug) continue;
+    \DieEwigen\Core\UnitTemplates::useServer((int)$server['id']);   // Schiffs-/Turmwerte der Server-Vorlage
     $ktInterval = max(1, (int)($server['kt_interval'] ?? 3));
 
     // Mit Slug entscheidet cron.php (TickLog::claim), ob der KT fällig ist – auch verspätet
@@ -223,6 +224,7 @@ function resolveCombat(\DieEwigen\Core\Database $db, array $fleets, int $targetI
          WHERE ti.category IN ('ships','defenses') AND ti.active=1
          ORDER BY ti.sort_order"
     );
+    $items = \DieEwigen\Core\UnitTemplates::overlay($items, (int)$serverId);
     $techtree = [];
     foreach ($items as $it) {
         $stats     = json_decode($it['stats']      ?? '{}', true) ?: [];
@@ -384,7 +386,7 @@ function resolveCombat(\DieEwigen\Core\Database $db, array $fleets, int $targetI
         'groups'        => $defGroups,
     ];
 
-    $result      = \DieEwigen\Core\CombatEngine::resolve($attackers, $defender, $cfg, $techtree);
+    $result      = \DieEwigen\Core\CombatEngine::resolve($attackers, $defender, \DieEwigen\Core\UnitTemplates::combatConfig($cfg, (int)$serverId), $techtree);
     $atkWins     = $result['outcome'] === 'attacker_wins';
     $defLosses   = $result['defender']['losses']       ?? [];
     $towerLosses = $result['defender']['tower_losses'] ?? [];
@@ -889,6 +891,7 @@ function calcReturnTime(array $survivors, int $attSectorNum, int $defSectorNum, 
             "SELECT `key`, stats, race_stats FROM techtree_items WHERE category='ships' AND `key` IN ($ph)",
             $shipKeys
         );
+        $rows = \DieEwigen\Core\UnitTemplates::overlay($rows);
         foreach ($rows as $r) {
             $st = json_decode($r['stats'] ?? '{}', true) ?: [];
             // Rassenspezifische Werte (Speed, Trägerkapazität) wie beim Hinflug (FleetDispatcher)

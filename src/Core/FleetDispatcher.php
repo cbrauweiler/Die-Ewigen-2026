@@ -260,10 +260,10 @@ final class FleetDispatcher
         if (!$missing) return $out;
         $keys = $missing;
         $ph   = implode(',', array_fill(0, count($keys), '?'));
-        $rows = $this->portal->fetchAll(
+        $rows = UnitTemplates::overlay($this->portal->fetchAll(
             "SELECT `key`, stats, race_stats FROM techtree_items WHERE category=? AND `key` IN ($ph)",
             [$category, ...array_values($keys)]
-        );
+        ));
         $out = [];
         foreach ($rows as $r) {
             $s  = json_decode($r['stats']      ?? '{}', true) ?: [];

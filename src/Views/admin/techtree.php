@@ -5,8 +5,6 @@ require ROOT . '/src/Views/partials/header.php';
 $categories = [
     'buildings'        => 'Gebäude',
     'research'         => 'Forschungen',
-    'ships'            => 'Schiffe',
-    'defenses'         => 'Verteidigung',
     'intel'            => 'Geheimdienst',
     'sector_buildings' => 'Sektorgebäude',
     'sector_artifacts' => 'Sektorartefakte',
@@ -21,7 +19,7 @@ $subCatOptions = $db->fetchAll(
     <div class="admin-header">
         <div>
             <h1 class="page-title">Techtree-Editor</h1>
-            <p class="page-subtitle" style="margin-bottom:0;">Gebäude, Forschungen, Schiffe und Verteidigungsanlagen verwalten</p>
+            <p class="page-subtitle" style="margin-bottom:0;">Gebäude, Forschungen, Geheimdienst und Sektor-Einträge verwalten – Schiffe und Verteidigung unter <a href="<?= url('/admin/units') ?>" style="color:var(--accent);">Schiffe &amp; Verteidigung</a></p>
         </div>
         <div style="display:flex; gap:0.75rem;">
             <a href="<?= url('/admin/techtree/categories?type='.$filter) ?>" class="btn btn-outline btn-sm">Kategorien</a>

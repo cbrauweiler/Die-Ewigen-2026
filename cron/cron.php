@@ -99,6 +99,7 @@ foreach ($servers as $server) {
     if ($npcEnabled) {
         try {
             $srvDb = Database::server($server['slug']);
+            \DieEwigen\Core\UnitTemplates::useServer($sid);
             NpcProfile::touchOnline($srvDb, $cfg);
             foreach ((new NpcCommander($srvDb, $server['slug'], $cfg, $portalDb))->run() as $line) {
                 echo "[NPC-KI] {$server['slug']}: {$line}\n";

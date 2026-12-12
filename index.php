@@ -103,6 +103,7 @@ use DieEwigen\Controllers\TradeController;
 use DieEwigen\Controllers\AdminTechtreeController;
 use DieEwigen\Controllers\AdminTechtreeCatController;
 use DieEwigen\Controllers\AdminMissionController;
+use DieEwigen\Controllers\AdminUnitsController;
 use DieEwigen\Controllers\AdminProgressController;
 use DieEwigen\Controllers\AdminSupportController;
 use DieEwigen\Controllers\AllianceController;
@@ -349,6 +350,18 @@ $router->get ('/admin/progress/new',           [AdminProgressController::class, 
 $router->get ('/admin/progress/{id}',          [AdminProgressController::class, 'edit']);
 $router->post('/admin/progress/{id}/toggle',   [AdminProgressController::class, 'toggle']);
 $router->post('/admin/progress/{id}/delete',   [AdminProgressController::class, 'delete']);
+// Schiffe & Verteidigung: Werte-Vorlagen je Server (Core\UnitTemplates) + Grunddaten
+$router->get ('/admin/units',                              [AdminUnitsController::class, 'index']);
+$router->post('/admin/units/assign',                       [AdminUnitsController::class, 'assign']);
+$router->post('/admin/units/template/copy',                [AdminUnitsController::class, 'copy']);
+$router->get ('/admin/units/template/{id}',                [AdminUnitsController::class, 'show']);
+$router->post('/admin/units/template/{id}/meta',           [AdminUnitsController::class, 'meta']);
+$router->post('/admin/units/template/{id}/delete',         [AdminUnitsController::class, 'delete']);
+$router->get ('/admin/units/template/{id}/unit/{key}',     [AdminUnitsController::class, 'unitEdit']);
+$router->post('/admin/units/template/{id}/unit/{key}',     [AdminUnitsController::class, 'unitSave']);
+$router->get ('/admin/units/unit/{id}',                    [AdminUnitsController::class, 'baseEdit']);
+$router->post('/admin/units/unit/{id}',                    [AdminUnitsController::class, 'baseSave']);
+$router->post('/admin/units/unit/{id}/toggle',             [AdminUnitsController::class, 'toggle']);
 $router->get ('/admin/techtree',              [AdminTechtreeController::class, 'index']);
 $router->get ('/admin/techtree/new',          [AdminTechtreeController::class, 'edit']);
 $router->post('/admin/techtree/save',         [AdminTechtreeController::class, 'save']);

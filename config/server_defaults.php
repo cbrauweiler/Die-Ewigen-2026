@@ -112,6 +112,7 @@ return [
     'trade_bonus_gilde_eternium'   => 75,
 
     // Kampf
+    'unit_template'        => '',      // Schiffs-/Turmwerte: unit_templates.id (leer = Vorlage „Standard“), Admin → Schiffe & Verteidigung
     'combat_fire_mode'     => 'chain', // Feuerverteilung: chain = Original (Zielreihenfolge), spread = anteilig auf alle Ziele
     'defense_bonus'        => 0,    // % HP-Bonus für Verteidiger (gibt es im Original nicht)
     'planetary_shield_pct'     => 10,   // Planetarer Schild: −% Turmverluste (Original 10)

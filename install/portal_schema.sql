@@ -456,3 +456,17 @@ CREATE TABLE IF NOT EXISTS `poll_votes` (
     CONSTRAINT `fk_poll_votes_poll` FOREIGN KEY (`poll_id`) REFERENCES `polls` (`id`) ON DELETE CASCADE,
     CONSTRAINT `fk_poll_votes_account` FOREIGN KEY (`account_id`) REFERENCES `accounts` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Vorlagen für Schiffs-/Turmwerte (Core\UnitTemplates; vordefinierte Vorlagen legt ensure() an)
+CREATE TABLE IF NOT EXISTS `unit_templates` (
+    `id`          INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `builtin`     VARCHAR(32) NULL DEFAULT NULL,
+    `name`        VARCHAR(100) NOT NULL,
+    `description` TEXT NULL,
+    `data`        LONGTEXT NOT NULL,
+    `created_by`  INT UNSIGNED NULL DEFAULT NULL,
+    `created_at`  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `updated_at`  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uq_builtin` (`builtin`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

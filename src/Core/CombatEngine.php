@@ -92,6 +92,10 @@ class CombatEngine
         $defBonus  = max(0.0, (float)($config['defense_bonus'] ?? 0)) / 100;
         [$psPct, $psextPct] = self::planetaryShield($defender['buildings'] ?? [], $config);
         $spread    = ($config['combat_fire_mode'] ?? 'chain') === 'spread';
+        // Rasseneigenschaft „Verluste minimieren“ (Vorlage, z. B. Ishtar): Anteil der
+        // zerstörten Schiffe, der gerettet wird – senkt Stückverluste UND zählt bei der
+        // Siegerermittlung (gerettete HP gelten als nicht verloren). Nie für Türme.
+        $lossRed   = array_map(fn($v) => max(0.0, min(0.9, (float)$v / 100)), (array)($config['race_loss_reduction'] ?? []));
 
         // ── 1. Einheiten je Seite sammeln ────────────────────────────────────
         // Eintrag: [group, key, qty, hp, aw, emp] – aw/emp inkl. Wirkungsgrad und Bonus
@@ -104,7 +108,7 @@ class CombatEngine
             $eff   = self::calcEfficiency($fleet, $tt, $race, $uanz);
             foreach ($fleet as $k => $q) {
                 $s = $tt[$k]['stats'] ?? [];
-                $attUnits[] = ['g' => $gi, 'k' => $k, 'q' => $q, 'w' => $eff[$k] ?? 1.0,
+                $attUnits[] = ['g' => $gi, 'k' => $k, 'q' => $q, 'w' => $eff[$k] ?? 1.0, 'lr' => $lossRed[$race] ?? 0.0,
                     'hp'  => $q * (float)($s['hp'] ?? 0),
                     'aw'  => $q * ($eff[$k] ?? 1.0) * (float)($s['attack'] ?? 0) * $bonus,
                     'emp' => $q * ($eff[$k] ?? 1.0) * (float)($s['emp'] ?? 0) * $bonus];
@@ -119,7 +123,7 @@ class CombatEngine
             $eff   = self::calcEfficiency($fleet, $tt, $race, $uanz);
             foreach ($fleet as $k => $q) {
                 $s = $tt[$k]['stats'] ?? [];
-                $defUnits[] = ['g' => $gi, 'k' => $k, 'q' => $q, 'w' => $eff[$k] ?? 1.0,
+                $defUnits[] = ['g' => $gi, 'k' => $k, 'q' => $q, 'w' => $eff[$k] ?? 1.0, 'lr' => $lossRed[$race] ?? 0.0,
                     'hp'  => $q * (float)($s['hp'] ?? 0) * (1 + $defBonus),
                     'aw'  => $q * ($eff[$k] ?? 1.0) * (float)($s['attack'] ?? 0) * $bonus,
                     'emp' => $q * ($eff[$k] ?? 1.0) * (float)($s['emp'] ?? 0) * $bonus];
@@ -174,7 +178,7 @@ class CombatEngine
                             'losses' => [], 'survivors' => [], 'blocked' => [], 'aw' => 0.0, 'total_hp' => 0.0, 'efficiency' => []];
         }
         foreach ($attUnits as $u) {
-            $lost = self::floorQ($u['q'] * $share($aHp, $aHpRest, $u['k']));
+            $lost = self::floorQ($u['q'] * $share($aHp, $aHpRest, $u['k']) * (1 - $u['lr']));
             $blk  = self::floorQ($u['q'] * $share($aAw, $aAwRest, $u['k']));
             $p = &$perAtt[$u['g']];
             $p['losses'][$u['k']]     = $lost;
@@ -192,7 +196,7 @@ class CombatEngine
                             'losses' => [], 'survivors' => [], 'blocked' => [], 'aw' => 0.0, 'total_hp' => 0.0, 'efficiency' => []];
         }
         foreach ($defUnits as $u) {
-            $lost = self::floorQ($u['q'] * $share($dHp, $dHpRest, $u['k']));
+            $lost = self::floorQ($u['q'] * $share($dHp, $dHpRest, $u['k']) * (1 - $u['lr']));
             $blk  = self::floorQ($u['q'] * $share($dAw, $dAwRest, $u['k']));
             $p = &$perDef[$u['g']];
             $p['losses'][$u['k']]     = $lost;
@@ -225,8 +229,14 @@ class CombatEngine
         $attBlk   = $sum($perAtt, 'blocked'); $defBlk   = $sum($perDef, 'blocked');
 
         // ── 6. Sieger: Anteil verlorener HP (Original: zra >= zrd → Angreifer) ─
-        $aAll  = array_sum($aHp);  $aLost = max(1e-6, $aAll - array_sum($aHpRest));
-        $dAll  = array_sum($dHp);  $dLost = max(1e-6, $dAll - array_sum($dHpRest));
+        // Gerettete HP (Verluste minimieren) zählen nicht als verloren
+        $saved = function (array $units, array $hp, array $rest) use ($share): float {
+            $s = 0.0;
+            foreach ($units as $u) if ($u['lr'] > 0) $s += $u['hp'] * $share($hp, $rest, $u['k']) * $u['lr'];
+            return $s;
+        };
+        $aAll  = array_sum($aHp);  $aLost = max(1e-6, $aAll - array_sum($aHpRest) - $saved($attUnits, $aHp, $aHpRest));
+        $dAll  = array_sum($dHp);  $dLost = max(1e-6, $dAll - array_sum($dHpRest) - $saved($defUnits, $dHp, $dHpRest));
         $outcome = ($aAll / $aLost) >= ($dAll / $dLost) ? 'attacker_wins' : 'defender_wins';
 
         $shipHpLoss = function (array $hp, array $rest, array $keys): float {

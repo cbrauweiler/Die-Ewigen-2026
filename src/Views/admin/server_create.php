@@ -388,6 +388,16 @@ $d = fn(string $key, mixed $fallback = '') =>
             <div class="card-title">Kampf</div>
             <div class="config-grid">
                 <div class="form-group">
+                    <label>Schiffs- &amp; Verteidigungswerte</label>
+                    <?php $__utCur = (int)$d('unit_template', 0); ?>
+                    <select name="cfg_unit_template">
+                        <?php foreach (\DieEwigen\Core\UnitTemplates::all(\DieEwigen\Core\Database::portal()) as $__ut): ?>
+                        <option value="<?= (int)$__ut['id'] ?>" <?= ($__utCur === (int)$__ut['id'] || (!$__utCur && $__ut['builtin'] === 'standard')) ? 'selected' : '' ?>><?= htmlspecialchars($__ut['name']) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                    <span class="form-hint">Vorlage für Kosten, Bauzeiten und Kampfwerte – verwalten unter <a href="<?= url('/admin/units') ?>">Einstellungen → Schiffe &amp; Verteidigung</a>.</span>
+                </div>
+                <div class="form-group">
                     <label>Feuerverteilung</label>
                     <select name="cfg_combat_fire_mode">
                         <?php foreach (\DieEwigen\Core\CombatEngine::FIRE_MODES as $fmK => $fmL): ?>

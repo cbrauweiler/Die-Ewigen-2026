@@ -45,6 +45,7 @@ class GameController
         }
 
         $this->serverCfg  = $this->serverModel->config($this->server['id']);
+        \DieEwigen\Core\UnitTemplates::useServer((int)$this->server['id']);   // Schiffs-/Turmwerte dieses Servers
         $allRaces         = require ROOT . '/config/races.php';
         $this->playerModel = new Player($slug);
 

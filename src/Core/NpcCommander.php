@@ -434,7 +434,7 @@ final class NpcCommander
                 [['fleet' => $ships, 'player' => ['id' => 0, 'race' => $race], 'commander_att' => 0, '_race' => $race]],
                 ['fleet' => $fleetAll, 'towers' => $scale($towers), 'player' => ['id' => $targetId, 'race' => $tgt['race']],
                  'commander_def' => 0, 'buildings' => $buildings, 'groups' => $groups],
-                $this->cfg, $this->combatTechtree()
+                UnitTemplates::combatConfig($this->cfg), $this->combatTechtree()
             );
             return ['outcome' => (string)$r['outcome'], 'loss' => (float)($r['attacker']['loss_rate'] ?? 100)];
         } catch (\Throwable) {
@@ -447,9 +447,9 @@ final class NpcCommander
     {
         if ($this->combatTT !== null) return $this->combatTT;
         $tt = [];
-        foreach (($this->portal ?? Database::portal())->fetchAll(
+        foreach (UnitTemplates::overlay(($this->portal ?? Database::portal())->fetchAll(
             "SELECT `key`, category, stats, race_stats FROM techtree_items WHERE category IN ('ships','defenses') AND active = 1"
-        ) as $it) {
+        )) as $it) {
             $tt[$it['key']] = [
                 'key' => $it['key'], 'category' => $it['category'],
                 'stats'      => json_decode($it['stats'] ?? '{}', true) ?: [],

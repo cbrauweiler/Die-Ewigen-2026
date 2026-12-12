@@ -42,6 +42,7 @@ $onlySlug = $argv[1] ?? null;
 
 foreach ($servers as $server) {
     if ($onlySlug !== null && $server['slug'] !== $onlySlug) continue;
+    \DieEwigen\Core\UnitTemplates::useServer((int)$server['id']);   // Schiffs-/Turmwerte der Server-Vorlage
     $wtMinutes = max(1, (int)($server['wt_interval'] ?? 60));
     $db = Database::named($server['db_name']);
 
@@ -974,7 +975,7 @@ function recalcAllPoints(\DieEwigen\Core\Database $db, array $cfg, \DieEwigen\Co
 
     // Alle Techtree-Items laden, Score wird pro Rasse aus base_cost + race_costs berechnet:
     // (M·1 + D·2 + I·3 + E·4) / 10 — siehe \DieEwigen\Models\Techtree::calcScore()
-    $ttItems = $portalDb->fetchAll("SELECT category, `key`, base_cost, race_costs FROM techtree_items");
+    $ttItems = \DieEwigen\Core\UnitTemplates::overlay($portalDb->fetchAll("SELECT category, `key`, base_cost, race_costs FROM techtree_items"));
     $scores  = []; // [category][key][race] = int
     foreach ($ttItems as $it) {
         $base = json_decode($it['base_cost']  ?? '{}', true) ?: [];
