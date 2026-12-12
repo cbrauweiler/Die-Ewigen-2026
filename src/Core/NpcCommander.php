@@ -277,18 +277,22 @@ final class NpcCommander
             $targets[$t['id']] = $t;
         }
 
-        // Eigene Flotten daheim + Verteidiger vor Ort oder im Anflug zum Ziel
+        // Alle eigenen Flotten des Ziels – auch unterwegs (Angriff, Verteidigung, Rückflug,
+        // Mission): der NPC weiß nicht, wo sie gerade sind, und nutzt eine abwesende Flotte
+        // nicht aus. Dazu fremde Verteidiger vor Ort oder im Anflug zum Ziel.
         $homePower = [];
         foreach ($this->db->fetchAll(
             "SELECT f.player_id, f.target_player_id, f.status, f.mission, f.ships_json, p.race
-               FROM fleets f JOIN players p ON p.id = f.player_id
-              WHERE f.status IN ('home','defending') OR (f.status = 'outbound' AND f.mission = 'defend')"
+               FROM fleets f JOIN players p ON p.id = f.player_id"
         ) as $f) {
-            $own = $f['status'] === 'home';
-            $at  = $own ? (int)$f['player_id'] : (int)$f['target_player_id'];
+            $owner = (int)$f['player_id'];
             $units = json_decode($f['ships_json'] ?? '{}', true) ?: [];
-            if (isset($targets[$at])) $targets[$at]['units'][] = ['ships', $f['race'], $units];
-            if ($own) $homePower[(int)$f['player_id']] = ($homePower[(int)$f['player_id']] ?? 0.0) + $this->power($units, $f['race']);
+            if (!$units) continue;
+            if (isset($targets[$owner])) $targets[$owner]['units'][] = ['ships', $f['race'], $units];
+            $helping = $f['status'] === 'defending' || ($f['status'] === 'outbound' && $f['mission'] === 'defend');
+            $at = (int)$f['target_player_id'];
+            if ($helping && $at !== $owner && isset($targets[$at])) $targets[$at]['units'][] = ['ships', $f['race'], $units];
+            if ($f['status'] === 'home') $homePower[$owner] = ($homePower[$owner] ?? 0.0) + $this->power($units, $f['race']);
         }
         // Mögliche Verstärkung: Heimatflotten der Sektormitglieder, die gerade aktiv sind
         // (letzte 30 min – nur die können rechtzeitig reagieren; Sektor 1 hilft nicht)
@@ -407,11 +411,14 @@ final class NpcCommander
             $own = []; $groups = [];
             foreach ($this->db->fetchAll(
                 "SELECT f.player_id, f.status, f.ships_json, f.arrives_in_ticks, p.race FROM fleets f JOIN players p ON p.id = f.player_id
-                  WHERE (f.player_id = ? AND f.status IN ('home','defending'))
+                  WHERE f.player_id = ?
                      OR (f.target_player_id = ? AND f.mission = 'defend' AND f.status IN ('outbound','defending'))",
                 [$targetId, $targetId]
             ) as $f) {
-                if ($arrival !== null && $f['status'] === 'outbound' && (int)$f['arrives_in_ticks'] > $arrival) continue;
+                // Eigene Flotten des Ziels zählen immer (auch unterwegs, siehe loadTargets);
+                // fremde Verteidiger nur, wenn sie spätestens mit dem Angreifer ankommen.
+                if ((int)$f['player_id'] !== $targetId && $arrival !== null
+                    && $f['status'] === 'outbound' && (int)$f['arrives_in_ticks'] > $arrival) continue;
                 $u = json_decode($f['ships_json'] ?? '{}', true) ?: [];
                 if ((int)$f['player_id'] === $targetId) {
                     foreach ($u as $k => $q) $own[$k] = ($own[$k] ?? 0) + (int)$q;

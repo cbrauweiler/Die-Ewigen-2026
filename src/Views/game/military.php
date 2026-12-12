@@ -553,25 +553,46 @@ function recallAllToHome() {
 
 document.addEventListener('DOMContentLoaded', updateAllFleetInfos);
 
-// Zielkoordinaten je Flotte merken (sessionStorage), damit sie beim Speichern der
-// Flottenaufstellung bzw. nach dem Neuladen erhalten bleiben. Ein Ziel aus dem Link
-// (?target=) hat Vorrang.
+// Zielkoordinaten je Flotte überleben nur das Neuladen der Militärseite (F5) und das
+// Aktionen auf der Seite (Aufstellung speichern, Losschicken …) – nicht das Verlassen. Beim Verlassen/Neuladen
+// wird der Stand in sessionStorage abgelegt; beim nächsten Aufruf nur übernommen, wenn es
+// ein Neuladen war oder eine Aktion der Militärseite abgeschickt wurde; danach immer gelöscht.
+// Ein Ziel aus dem Link (?target=) hat Vorrang.
 (function () {
     const KEY = 'de-mil-target-<?= htmlspecialchars($slug, ENT_QUOTES) ?>';
     const fromLink = <?= ($targetSector !== '' && $targetSystem !== '') ? 'true' : 'false' ?>;
     let saved = {};
     try { saved = JSON.parse(sessionStorage.getItem(KEY) || '{}') || {}; } catch (e) {}
-    const store = () => { try { sessionStorage.setItem(KEY, JSON.stringify(saved)); } catch (e) {} };
+    try { sessionStorage.removeItem(KEY); } catch (e) {}
+    const nav = (performance.getEntriesByType && performance.getEntriesByType('navigation')[0]) || null;
+    const isReload = nav ? nav.type === 'reload' : (performance.navigation && performance.navigation.type === 1);
+    const restore = !fromLink && (isReload || saved.__assign === 1);
+
+    const forms = [];
     document.querySelectorAll('.fleet-send-form').forEach(form => {
         const slot = form.querySelector('input[name="slot"]')?.value;
         const fs = form.querySelector('input[name="target_sector"]');
         const fy = form.querySelector('input[name="target_system"]');
         if (!slot || !fs || !fy) return;
-        if (!fromLink && saved[slot]) { fs.value = saved[slot][0] || ''; fy.value = saved[slot][1] || ''; }
-        const keep = () => { saved[slot] = [fs.value, fy.value]; store(); };
-        fs.addEventListener('input', keep);
-        fy.addEventListener('input', keep);
-        if (fromLink) keep();
+        if (restore && saved[slot]) { fs.value = saved[slot][0] || ''; fy.value = saved[slot][1] || ''; }
+        forms.push([slot, fs, fy]);
+    });
+
+    // Aktionen der Militärseite (Aufstellung, Losschicken, Rückruf …) laden sie neu → Ziele mitnehmen.
+    // Eine losgeschickte Flotte hat danach kein Formular mehr, ihr Ziel entfällt von selbst;
+    // scheitert der Versand, bleibt es stehen.
+    let assigning = false;
+    document.querySelectorAll('form[action*="/military/"]')
+        .forEach(f => f.addEventListener('submit', () => { assigning = true; }));
+
+    window.addEventListener('pagehide', () => {
+        const data = assigning ? { __assign: 1 } : {};
+        let any = false;
+        forms.forEach(([slot, fs, fy]) => {
+            if (fs.value !== '' || fy.value !== '') { data[slot] = [fs.value, fy.value]; any = true; }
+        });
+        if (!any) return;
+        try { sessionStorage.setItem(KEY, JSON.stringify(data)); } catch (e) {}
     });
 })();
 
