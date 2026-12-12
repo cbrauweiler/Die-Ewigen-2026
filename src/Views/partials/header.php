@@ -26,7 +26,10 @@ $pageTitle ??= 'Die Ewigen';
         <?php
             // Admin-Menü: Einträge und Gruppen (Untermenü) je nach Rolle. Gruppen ohne
             // erlaubten Eintrag entfallen; aktiv = aktueller Pfad beginnt mit dem Link.
-            $uri  = $_SERVER['REQUEST_URI'];
+            // In einer Funktion berechnet: Views teilen sich den Gültigkeitsbereich mit
+            // diesem Partial – Hilfsvariablen wie $items würden sonst Daten der Seite überschreiben.
+            $uri = $_SERVER['REQUEST_URI'];
+            $__navItems = (function () use ($auth, $uri): array {
             $path = (string)(parse_url($uri, PHP_URL_PATH) ?? '');
             $on   = fn(string $href) => str_starts_with($path, url($href));
             $isSectorAdmin = $on('/admin/sectors')
@@ -69,21 +72,23 @@ $pageTitle ??= 'Die Ewigen';
                 $navItems[] = ['group', $label, $items, in_array(true, array_column($items, 2), true)];
             }
             if ($isAdmin || $auth->isAnySupporter()) $navItems[] = ['link', '/admin/support', 'Support', $on('/admin/support')];
+            return $navItems;
+            })();
         ?>
-        <?php if ($navItems): ?>
+        <?php if ($__navItems): ?>
         <div class="nav-pill">
-            <?php foreach ($navItems as $ni): ?>
-                <?php if ($ni[0] === 'link'): ?>
-                <a href="<?= url($ni[1]) ?>" class="nav-link <?= $ni[3] ? 'active' : '' ?>"<?= $ni[3] ? ' aria-current="page"' : '' ?>><?= $ni[2] ?></a>
+            <?php foreach ($__navItems as $__ni): ?>
+                <?php if ($__ni[0] === 'link'): ?>
+                <a href="<?= url($__ni[1]) ?>" class="nav-link <?= $__ni[3] ? 'active' : '' ?>"<?= $__ni[3] ? ' aria-current="page"' : '' ?>><?= $__ni[2] ?></a>
                 <?php else: ?>
                 <details class="nav-group">
-                    <summary class="nav-link <?= $ni[3] ? 'active' : '' ?>"><?= $ni[1] ?><span class="nav-caret" aria-hidden="true">▾</span></summary>
+                    <summary class="nav-link <?= $__ni[3] ? 'active' : '' ?>"><?= $__ni[1] ?><span class="nav-caret" aria-hidden="true">▾</span></summary>
                     <div class="nav-dropdown nav-dropdown-left">
-                        <?php foreach ($ni[2] as [$href, $label, $active, $badge]): ?>
-                            <?php if ($href === '-'): ?>
-                            <span class="nav-dropdown-head"><?= htmlspecialchars($label) ?></span>
+                        <?php foreach ($__ni[2] as [$__href, $__label, $__active, $__badge]): ?>
+                            <?php if ($__href === '-'): ?>
+                            <span class="nav-dropdown-head"><?= htmlspecialchars($__label) ?></span>
                             <?php else: ?>
-                            <a href="<?= url($href) ?>" class="<?= $active ? 'active' : '' ?>"<?= $active ? ' aria-current="page"' : '' ?>><?= htmlspecialchars($label) ?><?php if ($badge): ?> <span class="badge badge-maint"><?= htmlspecialchars((string)$badge) ?></span><?php endif; ?></a>
+                            <a href="<?= url($__href) ?>" class="<?= $__active ? 'active' : '' ?>"<?= $__active ? ' aria-current="page"' : '' ?>><?= htmlspecialchars($__label) ?><?php if ($__badge): ?> <span class="badge badge-maint"><?= htmlspecialchars((string)$__badge) ?></span><?php endif; ?></a>
                             <?php endif; ?>
                         <?php endforeach; ?>
                     </div>
