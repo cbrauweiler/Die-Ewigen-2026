@@ -259,7 +259,7 @@ foreach ($sectorPlayers as $sp) {
             elseif ($onVacation)  $displayName = '(' . $displayName . ')';
             ?>
             <div style="font-weight:<?= $isMe?'600':'400' ?>; color:<?= $isMe?'var(--accent)':'var(--text-primary)' ?>;">
-                <?php if ($isMe): ?><?= $displayName ?><?php else: ?><a href="<?= url('/game/'.$slug.'/hyperfunk/compose?target='.$coord) ?>" class="hf-name-link" title="Hyperfunk an <?= $coord ?>"><?= $displayName ?></a><?php endif; ?><?php if ($isOnline): ?><span style="color:var(--neon-green); font-weight:700; margin-left:0.15rem;" title="Online (aktiv in den letzten 5 Min)">*</span><?php endif; ?>
+                <?php if ($isMe): ?><?= $displayName ?><?php else: ?><a href="<?= url('/game/'.$slug.'/intel?dossier='.(int)$sp['id']) ?>" class="hf-name-link" title="Geheimdienstinformationen über <?= htmlspecialchars($username) ?>"><?= $displayName ?></a><?php endif; ?><?php if ($isOnline): ?><span style="color:var(--neon-green); font-weight:700; margin-left:0.15rem;" title="Online (aktiv in den letzten 5 Min)">*</span><?php endif; ?>
                 <?php if ($isMe): ?>
                     <span style="font-size:0.65rem; color:var(--accent); margin-left:0.3rem;">◀</span>
                 <?php endif; ?>
@@ -323,6 +323,7 @@ foreach ($sectorPlayers as $sp) {
                 <form method="POST" action="<?= url('/game/'.$slug.'/intel/probe') ?>" class="action-form"><?php [$sSec, $sSys] = array_map('intval', explode(':', $coord . ':')); ?><input type="hidden" name="target_sector" value="<?= $sSec ?>"><input type="hidden" name="target_system" value="<?= $sSys ?>"><button type="submit" class="action-btn action-s" title="Sonde sofort losschicken (<?= htmlspecialchars($coord) ?>)">S</button></form>
                 <a href="<?= url('/game/'.$slug.'/intel?action=agent&target='.$coord) ?>" class="action-btn action-a" title="Agent (<?= $coord ?>)">A</a>
                 <a href="<?= url('/game/'.$slug.'/military?target='.$coord) ?>" class="action-btn action-m" title="Militär (<?= $coord ?>)">M</a>
+                <a href="<?= url('/game/'.$slug.'/hyperfunk/compose?target='.$coord) ?>" class="action-btn action-h" title="Hyperfunk (<?= $coord ?>)">H</a>
             </div>
             <?php else: ?><span class="text-muted">—</span><?php endif; ?>
         </td>

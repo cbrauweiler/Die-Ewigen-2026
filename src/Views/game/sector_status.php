@@ -69,18 +69,19 @@ $orderChip = static function (string $kind, int $stays = 0): string {
     };
 };
 
-// Koordinate + Spielername (Name = Hyperfunk-Link)
-$who = static function (string $coord, ?string $name, bool $link = true) use ($slug, $e): string {
+// Koordinate + Spielername (Name = Link zu den Geheimdienstinformationen, nicht beim eigenen)
+$myPid = (int)$player['id'];
+$who = static function (string $coord, ?string $name, ?int $pid = null) use ($slug, $e, $myPid): string {
     $html = '<span class="coord-badge">' . $e($coord) . '</span>';
     if ($name !== null && $name !== '') {
-        $html .= $link
-            ? ' <a href="' . url('/game/' . $slug . '/hyperfunk/compose?target=' . rawurlencode($coord)) . '" class="hf-name-link" title="Hyperfunk an ' . $e($coord) . '">' . $e($name) . '</a>'
+        $html .= $pid && $pid !== $myPid
+            ? ' <a href="' . url('/game/' . $slug . '/intel?dossier=' . $pid) . '" class="hf-name-link" title="Geheimdienstinformationen über ' . $e($name) . '">' . $e($name) . '</a>'
             : ' <span>' . $e($name) . '</span>';
     }
     return $html;
 };
 
-// Aktionen für ein System wie im Original: Sonde, Agenten, Flotte, Hyperfunk
+// Aktionen für ein System wie im Original: Sonde, Agenten, Militär, Hyperfunk
 $links = static function (string $coord) use ($slug, $e): string {
     [$sSec, $sSys] = array_map('intval', explode(':', $coord . ':'));
     return '<span class="sst-links">'
@@ -89,6 +90,7 @@ $links = static function (string $coord) use ($slug, $e): string {
         . '<button type="submit" class="action-btn action-s" title="Sonde zu ' . $e($coord) . '">S</button></form>'
         . '<a href="' . url('/game/' . $slug . '/intel?action=agent&target=' . rawurlencode($coord)) . '" class="action-btn action-a" title="Agenteneinsatz gegen ' . $e($coord) . '">A</a>'
         . '<a href="' . url('/game/' . $slug . '/military?target=' . rawurlencode($coord)) . '" class="action-btn action-m" title="Militär: Flotte nach ' . $e($coord) . '">M</a>'
+        . '<a href="' . url('/game/' . $slug . '/hyperfunk/compose?target=' . rawurlencode($coord)) . '" class="action-btn action-h" title="Hyperfunk an ' . $e($coord) . '">H</a>'
         . '</span>';
 };
 ?>
@@ -112,7 +114,7 @@ $links = static function (string $coord) use ($slug, $e): string {
     <section class="sst-system">
         <div class="sst-head">
             <a href="<?= url('/game/' . $slug . '/military?target=' . rawurlencode($sys['coord'])) ?>" class="sst-coord" title="Flotte nach <?= $e($sys['coord']) ?>"><?= $e($sys['coord']) ?></a>
-            <span class="sst-name"><?= $e($sys['name']) ?></span>
+            <span class="sst-name"><?php if ((int)$sys['target_id'] !== $myPid): ?><a href="<?= url('/game/' . $slug . '/intel?dossier=' . (int)$sys['target_id']) ?>" class="hf-name-link" title="Geheimdienstinformationen über <?= $e($sys['name']) ?>"><?= $e($sys['name']) ?></a><?php else: ?><?= $e($sys['name']) ?><?php endif; ?></span>
             <?php if (!empty($sys['alliance_tag']) && $ssChatOn): ?>
                 <button type="button" class="btn btn-outline btn-sm ss-alert-btn" data-target="<?= (int)$sys['target_id'] ?>"
                         title="Sektorstatus von <?= $e($sys['name']) ?> in den Allianzchat von [<?= $e($sys['alliance_tag']) ?>] posten">📣 Allianz [<?= $e($sys['alliance_tag']) ?>] informieren</button>
@@ -131,7 +133,7 @@ $links = static function (string $coord) use ($slug, $e): string {
             <?php foreach ($sys['fleets'] as $f):
                 $oc = $f['origin_sector'] . ':' . $f['origin_system']; ?>
                 <tr class="sst-row-<?= $f['kind'] === 'attack' ? 'att' : 'def' ?>">
-                    <td><?= $who($oc, $f['origin_name']) ?></td>
+                    <td><?= $who($oc, $f['origin_name'], (int)$f['player_id']) ?></td>
                     <td><?= $raceCell((int)$f['player_id'], $f['origin_race']) ?></td>
                     <td><?= $allyTag($f['alliance_tag'], $f['alliance_id']) ?></td>
                     <td><?= $orderChip($f['kind'], (int)$f['stays']) ?></td>
@@ -218,9 +220,9 @@ $links = static function (string $coord) use ($slug, $e): string {
                 <td>
                     <?php if ($f['kind'] === 'return'): ?><span class="text-muted">Heimat</span>
                     <?php elseif ($f['kind'] === 'mission' || $tc === null): ?><span class="text-muted">–</span>
-                    <?php else: ?><?= $who($tc, $f['target_name']) ?><?= $f['target_alliance_tag'] ? ' ' . $allyTag($f['target_alliance_tag'], $f['target_alliance_id']) : '' ?><?php endif; ?>
+                    <?php else: ?><?= $who($tc, $f['target_name'], (int)$f['target_player_id']) ?><?= $f['target_alliance_tag'] ? ' ' . $allyTag($f['target_alliance_tag'], $f['target_alliance_id']) : '' ?><?php endif; ?>
                 </td>
-                <td><?= $who($oc, $f['origin_name'], !$mine) ?></td>
+                <td><?= $who($oc, $f['origin_name'], (int)$f['player_id']) ?></td>
                 <td><?= $orderChip($f['kind'], (int)$f['stays']) ?></td>
                 <td class="num sst-time"><?= (int)$f['time'] ?> KT</td>
                 <td class="num"><?= $nf($f['ship_count']) ?></td>

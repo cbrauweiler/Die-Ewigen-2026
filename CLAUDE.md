@@ -252,7 +252,7 @@ Backups zur Referenz: `install/Backup-PortalDB_*.sql`, `install/Backup-ServerDB_
 - `src/Views/game/overview.php` – Kristallpalast-Ankündigungen, Siegbedingungen, Server/MeinSystem/Militär-Kacheln
 - `src/Views/game/options.php` – Einstellungen für nächste Runde (name + race), Mobile-Fix
 - `src/Views/game/ranking.php` – Koordinaten-Spalte, Sektorname statt Spieleranzahl, Σ/Ø-Werte
-- `src/Views/game/sector_status.php` – Aufbau wie Original (de_2.0 secstatus.php), Daten aus `src/Core/SectorStatus.php`: „Angreifer – Verteidiger“ je Zielsystem gruppiert (sortiert Zielsystem, Ankunft, Herkunft; Kopf mit S/A/M (Sonde/Agenten/Militär, kein H – Name ist der Hyperfunk-Link) fürs Ziel, Flottenzeilen mit S/A/M für die Herkunft, Zeitspalte heißt „ETA“, „Verlauf je Kampftick“ mit INC/DEF/FP), dann „Sektorflotten“ (Ziel | Herkunft, sortiert Herkunftssystem, Auftrag, Zeit). Abweichung: Herkunft/Ziel zeigen zusätzlich den Spielernamen.
+- `src/Views/game/sector_status.php` – Aufbau wie Original (de_2.0 secstatus.php), Daten aus `src/Core/SectorStatus.php`: „Angreifer – Verteidiger“ je Zielsystem gruppiert (sortiert Zielsystem, Ankunft, Herkunft; Kopf mit S/A/M/H (Sonde/Agenten/Militär/Hyperfunk) fürs Ziel, Flottenzeilen mit S/A/M/H für die Herkunft; Spielernamen verlinken auf die Geheimdienstinformationen (`intel?dossier=<id>`, nicht der eigene), Zeitspalte heißt „ETA“, „Verlauf je Kampftick“ mit INC/DEF/FP), dann „Sektorflotten“ (Ziel | Herkunft, sortiert Herkunftssystem, Auftrag, Zeit). Abweichung: Herkunft/Ziel zeigen zusätzlich den Spielernamen.
 - `src/Views/game/military.php` – Unterwegs-Slots nicht editierbar, Max-Clamp, Gesamt-Spalte hidden
 - `src/Views/game/messages.php` – immer aufgeklappt, battle_report:{id} → BattleReportRenderer, Farb-Logik
 
@@ -349,7 +349,7 @@ Backups zur Referenz: `install/Backup-PortalDB_*.sql`, `install/Backup-ServerDB_
 - **Produktion**: Gesamtzeile zeigt „Träger: benötigt / verfügbar“ (Bestand + Bauschleife + aktuelle Eingabe, `capacity`/`capacity_needed` race-merged aus dem Techtree).
 - **Übersicht Fortschritt**: zählt nur gebaute (level ≥ 1) Gebäude/Forschungen, die es im Techtree gibt.
 - **Agenten-Flottenaufstellung**: Klassen in Techtree-Reihenfolge, neutrale Klassennamen (verrät die Rasse nicht), Summe aller Flotten.
-- **Sektoransicht/-status**: kein „H“-Button mehr, Spielername ist der Hyperfunk-Link (`a.hf-name-link`). Sektoransicht blättert mit ←/→ und per Wischgeste (nicht in horizontal scrollbaren Tabellen).
+- **Sektoransicht/-status**: „H“-Button (Hyperfunk) neben S/A/M; der Spielername (`a.hf-name-link`) führt zu den Geheimdienstinformationen (`intel?dossier=<id>`) – Stand 12.12.2026. Sektoransicht blättert mit ←/→ und per Wischgeste (nicht in horizontal scrollbaren Tabellen).
 - **Kampfbericht**: keine Recyclotron-Zeile mehr (sah auch der Angreifer); nur die eigene Nachricht ans Ziel.
 - Spielversion steht am Ende der Menüleiste (`.gnl-version`).
 
