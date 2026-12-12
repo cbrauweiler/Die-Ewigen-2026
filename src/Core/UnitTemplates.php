@@ -35,9 +35,9 @@ final class UnitTemplates
     /** Vordefinierte Vorlagen */
     public const BUILTINS = [
         'standard' => ['Standard',
-            'Die bisherigen Werte des Techtrees (Stand bei Einführung der Vorlagen).'],
-        'balance'  => ['Ausgewogen (Empfehlung)',
-            "Standard mit zwei Änderungen aus der Balance-Simulation: Ishtar retten 25 % ihrer zerstörten Schiffe (Verluste minimieren), Z'tah-ara-Schiffe haben 8 % weniger HP. Ergebnis gleich teurer Flotten gegen die anderen Rassen: Siegquote Ewige 51 %, Ishtar 47 %, K'Tharr 53 %, Z'tah-ara 49 %, Tausch je ×0,98–1,02 (vorher 53 / 27 / 56 / 65 %)."],
+            'Entspricht dem Kampfscript, das aus DE 2.0 (GitHub) bekannt ist.'],
+        'balance'  => ['Optimiert (Empfehlung)',
+            "Von Claude per Balance-Simulation ausgetüftelt: Standard mit zwei Änderungen – Ishtar retten 25 % ihrer zerstörten Schiffe (Verluste minimieren), Z'tah-ara-Schiffe haben 8 % weniger HP. Ergebnis gleich teurer Flotten gegen die anderen Rassen: Siegquote Ewige 51 %, Ishtar 47 %, K'Tharr 53 %, Z'tah-ara 49 %, Tausch je ×0,98–1,02 (vorher 53 / 27 / 56 / 65 %)."],
     ];
 
     public const DDL = "CREATE TABLE IF NOT EXISTS `unit_templates` (
@@ -147,10 +147,18 @@ final class UnitTemplates
         self::$ensured = true;
         // Erst lesen, nur bei fehlender Tabelle DDL (CREATE … committet sonst laufende Transaktionen)
         try {
-            $have = array_column($db->fetchAll("SELECT builtin FROM unit_templates WHERE builtin IS NOT NULL"), 'builtin');
+            $rows = $db->fetchAll("SELECT builtin, name, description FROM unit_templates WHERE builtin IS NOT NULL");
         } catch (\Throwable) {
             $db->execute(self::DDL);
-            $have = [];
+            $rows = [];
+        }
+        $have = array_column($rows, 'builtin');
+        // Name/Beschreibung vordefinierter Vorlagen folgen dem Code
+        foreach ($rows as $r) {
+            [$name, $desc] = self::BUILTINS[$r['builtin']] ?? [null, null];
+            if ($name !== null && ($r['name'] !== $name || $r['description'] !== $desc)) {
+                $db->execute("UPDATE unit_templates SET name = ?, description = ? WHERE builtin = ?", [$name, $desc, $r['builtin']]);
+            }
         }
         if (count($have) === count(self::BUILTINS)) return;
         // Standard = Werte des bisherigen Techtrees; Ausgewogen = Standard + Empfehlung

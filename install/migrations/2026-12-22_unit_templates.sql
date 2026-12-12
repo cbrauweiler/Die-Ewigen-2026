@@ -1,7 +1,7 @@
 -- @target: portal
 -- Vorlagen für Schiffs- und Verteidigungswerte (Core\UnitTemplates, Admin → Schiffe & Verteidigung).
 -- Die vordefinierten Vorlagen „Standard“ (Werte des bisherigen Techtrees) und
--- „Ausgewogen (Empfehlung)“ legt UnitTemplates::ensure() beim ersten Aufruf aus techtree_items an.
+-- „Optimiert (Empfehlung)“ legt UnitTemplates::ensure() beim ersten Aufruf aus techtree_items an.
 -- Server wählen ihre Vorlage über server_config `unit_template` (leer = Standard).
 CREATE TABLE IF NOT EXISTS `unit_templates` (
     `id`          INT UNSIGNED NOT NULL AUTO_INCREMENT,
