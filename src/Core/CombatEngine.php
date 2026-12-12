@@ -27,6 +27,16 @@ namespace DieEwigen\Core;
  *   Originals: ein Ziel mit eff 0,6 braucht pro HP 1/0,6 Rest-Feuerkraft. Fehlende Ziele
  *   werden übersprungen, Überschuss fließt zum nächsten Ziel, der Rest verpufft.
  *
+ * Feuerverteilung (Server-Option `combat_fire_mode`):
+ *   chain  – Original: der Reihe nach, ein nur teilweise getroffenes Ziel beendet das Feuer
+ *            der Klasse. Was weiter hinten in der Liste steht, bleibt verschont, solange
+ *            die vorderen Ziele nicht ganz zerstört sind (Kanonenfutter schützt die Großen).
+ *   spread – anteilig: die Kraft wird auf ALLE vorhandenen Ziele der Liste verteilt,
+ *            gewichtet nach Pool × eff (große Ziele und gute Wirkung ziehen mehr Feuer).
+ *            Überschuss eines vernichteten Ziels geht an die übrigen. Kanonenfutter in
+ *            Masse fängt weiter das meiste ab, nur unverwundbar ist niemand mehr.
+ *   Gilt für EMP- und Feuerphase gleichermaßen.
+ *
  * Wirkungsgrad (Träger-Support, `support_carries` / `support_needs` je Rasse):
  *   - Jagdboote: bis `wg_uanz` (500) voll; darüber unterstützen Kreuzer/Träger
  *     (max. 90 %) und Schlachtschiffe je `support_carries` Jagdboote, mind. 50 %.
@@ -47,6 +57,8 @@ class CombatEngine
     ];
 
     private const UANZ_DEFAULT = 500;
+
+    public const FIRE_MODES = ['chain' => 'Original (Zielreihenfolge)', 'spread' => 'Anteilig verteilt'];
 
     /** Fallback, falls im Techtree keine Support-Werte gepflegt sind (Original-Matrizen). */
     private const SUPPORT_DEFAULT = [
@@ -79,6 +91,7 @@ class CombatEngine
         $uanz      = (int)($config['wg_uanz'] ?? self::UANZ_DEFAULT);
         $defBonus  = max(0.0, (float)($config['defense_bonus'] ?? 0)) / 100;
         [$psPct, $psextPct] = self::planetaryShield($defender['buildings'] ?? [], $config);
+        $spread    = ($config['combat_fire_mode'] ?? 'chain') === 'spread';
 
         // ── 1. Einheiten je Seite sammeln ────────────────────────────────────
         // Eintrag: [group, key, qty, hp, aw, emp] – aw/emp inkl. Wirkungsgrad und Bonus
@@ -137,18 +150,18 @@ class CombatEngine
         $aAwRest = $aAw; $dAwRest = $dAw;
         foreach ($order as $k) {
             if (($aEmp[$k] ?? 0) > 0) {
-                self::fire($aEmp[$k], self::targetList($techtree, $k, 'emp_targets'), $dAwRest, $psextPct / 100);
+                self::fire($aEmp[$k], self::targetList($techtree, $k, 'emp_targets'), $dAwRest, $psextPct / 100, $spread);
             }
             if (($dEmp[$k] ?? 0) > 0) {
-                self::fire($dEmp[$k], self::targetList($techtree, $k, 'emp_targets'), $aAwRest, 0.0);
+                self::fire($dEmp[$k], self::targetList($techtree, $k, 'emp_targets'), $aAwRest, 0.0, $spread);
             }
         }
 
         // ── 4. Feuerphase: zerstört HP ───────────────────────────────────────
         $aHpRest = $aHp; $dHpRest = $dHp;
         foreach ($order as $k) {
-            if (($aAwRest[$k] ?? 0) > 0) self::fire($aAwRest[$k], self::targetList($techtree, $k, 'targets'), $dHpRest, 0.0);
-            if (($dAwRest[$k] ?? 0) > 0) self::fire($dAwRest[$k], self::targetList($techtree, $k, 'targets'), $aHpRest, 0.0);
+            if (($aAwRest[$k] ?? 0) > 0) self::fire($aAwRest[$k], self::targetList($techtree, $k, 'targets'), $dHpRest, 0.0, $spread);
+            if (($dAwRest[$k] ?? 0) > 0) self::fire($dAwRest[$k], self::targetList($techtree, $k, 'targets'), $aHpRest, 0.0, $spread);
         }
 
         // ── 5. Ergebnisse je Gruppe ──────────────────────────────────────────
@@ -351,9 +364,11 @@ class CombatEngine
      *
      * Wie im Original: reicht die Kraft für das ganze Ziel, wird es geleert und die
      * Kraft läuft weiter; sonst wird das Ziel teilweise getroffen und die Klasse ist fertig.
+     * $spread = anteilige Verteilung (siehe Klassenkommentar, fireSpread).
      */
-    private static function fire(float $power, array $list, array &$pools, float $absorb): void
+    private static function fire(float $power, array $list, array &$pools, float $absorb, bool $spread = false): void
     {
+        if ($spread) { self::fireSpread($power, $list, $pools, $absorb); return; }
         foreach ($list as $t) {
             if ($power <= 0) return;
             $key = (string)($t['key'] ?? '');
@@ -369,6 +384,42 @@ class CombatEngine
                 $pools[$key] = $target - $hit * (1 - $absorb);
                 return;
             }
+        }
+    }
+
+    /**
+     * Anteilige Verteilung: Rohkraft je Ziel ∝ Pool × eff. Ziele, die ihr Anteil schon
+     * vernichtet, werden geleert und der übrige Anteil in der nächsten Runde neu verteilt
+     * (höchstens so viele Runden wie Ziele). Ein Ziel, das nur in der Liste steht, aber
+     * nicht vorhanden ist, bekommt nichts.
+     */
+    private static function fireSpread(float $power, array $list, array &$pools, float $absorb): void
+    {
+        $eff = [];
+        foreach ($list as $t) {
+            $key = (string)($t['key'] ?? ''); $e = (float)($t['eff'] ?? 1);
+            if ($key !== '' && $e > 0 && !isset($eff[$key])) $eff[$key] = $e * (1 - $absorb);
+        }
+        for ($round = 0; $round <= count($eff) && $power > 1e-9; $round++) {
+            $live = array_filter($eff, fn($e, $k) => ($pools[$k] ?? 0) > 0, ARRAY_FILTER_USE_BOTH);
+            if (!$live) return;
+            $wSum = 0.0;
+            foreach ($live as $k => $e) $wSum += $pools[$k] * $e;
+            if ($wSum <= 0) return;
+            $killed = false; $left = 0.0;
+            foreach ($live as $k => $e) {
+                $raw = $power * $pools[$k] * $e / $wSum;   // Rohkraft für dieses Ziel
+                $hit = $raw * $e;
+                if ($hit >= $pools[$k]) {
+                    $left += $raw - $pools[$k] / $e;        // ungenutzte Rohkraft zurück
+                    $pools[$k] = 0.0;
+                    $killed = true;
+                } else {
+                    $pools[$k] -= $hit;
+                }
+            }
+            if (!$killed) return;
+            $power = $left;
         }
     }
 

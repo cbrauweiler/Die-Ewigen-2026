@@ -388,6 +388,15 @@ $d = fn(string $key, mixed $fallback = '') =>
             <div class="card-title">Kampf</div>
             <div class="config-grid">
                 <div class="form-group">
+                    <label>Feuerverteilung</label>
+                    <select name="cfg_combat_fire_mode">
+                        <?php foreach (\DieEwigen\Core\CombatEngine::FIRE_MODES as $fmK => $fmL): ?>
+                        <option value="<?= $fmK ?>" <?= (string)$d('combat_fire_mode', 'chain') === $fmK ? 'selected' : '' ?>><?= htmlspecialchars($fmL) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                    <span class="form-hint">Original: jede Klasse feuert ihre Ziele der Reihe nach, Kanonenfutter schützt die Großkampfschiffe vollständig. Anteilig: Feuer verteilt sich nach Größe × Wirkung auf alle Ziele – Futter fängt das meiste ab, ganz verschont bleibt keiner.</span>
+                </div>
+                <div class="form-group">
                     <label>Verteidigungsbonus (%)</label>
                     <input type="number" name="cfg_defense_bonus" value="<?= $d('defense_bonus', 0) ?>" min="0" max="100">
                     <span class="form-hint">Zusätzliche HP für Verteidiger und Türme. Original: 0</span>

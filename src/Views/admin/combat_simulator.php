@@ -58,6 +58,7 @@ if ($_SERVER['REQUEST_METHOD']==='POST' && $slug) {
     );
     $cfg = $defaults;
     foreach ($cfgRows as $r) $cfg[$r['config_key']] = $r['config_value'];
+    if (isset(\DieEwigen\Core\CombatEngine::FIRE_MODES[$_POST['fire_mode'] ?? ''])) $cfg['combat_fire_mode'] = $_POST['fire_mode'];
     $targetCollectors = max(0, (int)($_POST['target_collectors'] ?? 0));
     $simBuildings = [];
     if (!empty($_POST['ps']))    $simBuildings[] = ['building_type' => 'planetarer_schild', 'level' => 1];
@@ -258,6 +259,15 @@ if ($_SERVER['REQUEST_METHOD']==='POST' && $slug) {
         </label>
         <label style="display:flex;gap:.4rem;align-items:center;font-size:.78rem;">
             <input type="checkbox" name="psext" value="1" <?= !empty($_POST['psext']) ? 'checked' : '' ?>> Planetare Schilderweiterung (−<?= (int)(($cfg ?? [])['planetary_shield_ext_pct'] ?? 5) ?> % gegnerische EMP-Wirkung)
+        </label>
+        <label style="display:flex;gap:.4rem;align-items:center;font-size:.78rem;margin-top:.4rem;">
+            Feuerverteilung
+            <select name="fire_mode" class="sim-in" style="width:auto;">
+                <?php $fmCur = $_POST['fire_mode'] ?? (($cfg ?? [])['combat_fire_mode'] ?? 'chain');
+                foreach (\DieEwigen\Core\CombatEngine::FIRE_MODES as $fmK => $fmL): ?>
+                <option value="<?= $fmK ?>" <?= $fmCur === $fmK ? 'selected' : '' ?>><?= htmlspecialchars($fmL) ?></option>
+                <?php endforeach; ?>
+            </select>
         </label>
     </div>
 </div>
