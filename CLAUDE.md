@@ -238,8 +238,8 @@ Backups zur Referenz: `install/Backup-PortalDB_*.sql`, `install/Backup-ServerDB_
 - Sanktionen in Portal-DB `sanctions`-Tabelle gespeichert (Audit-Trail)
 - Direkte Flags in Server-DB `players` gesetzt für schnelle Prüfung
 
-### Noch nicht implementiert (Cron)
-- Vacation-Spieler überspringen in KT/WT-Cron (ticks laufen nicht)
+### Pause in den Ticks
+- Pausierte Spieler (Urlaub, Zwangsurlaub, Inaktivität, Löschmodus) bekommen im WT keinen Ertrag und keine Geschenke und steigen nicht auf (`pauseFilter` in wt.php), der KT behandelt sie über `activeFilter`; angreifen kann man sie nicht (`FleetDispatcher::isPaused`).
 
 ---
 
@@ -286,7 +286,6 @@ Backups zur Referenz: `install/Backup-PortalDB_*.sql`, `install/Backup-ServerDB_
 ---
 
 ## Offene TODOs
-- Vacation-Spieler in KT/WT-Cron überspringen (ticks laufen nicht)
 - Allianz-Verwaltung (nur Grundstruktur vorhanden)
 - Politik (Sektorkommandant, Sektorgebäude)
 - Handel-Seite
@@ -529,3 +528,8 @@ Backups zur Referenz: `install/Backup-PortalDB_*.sql`, `install/Backup-ServerDB_
 - Rekorde: Kollektoren, erbeutete Kollektoren (`players.collectors_stolen`), Kriegsartefakte, gewonnene Angriffe/abgewehrte Angriffe und größte Schlacht aus `battle_reports` (in 500er-Blöcken, nur `$.attackers` + Verteidiger-`lost_points` per JSON_EXTRACT – der techtree_snapshot wird nicht geladen). NPCs zählen mit (🤖).
 - Seiten (`HallOfFameController`, nur angemeldet): `/ruhmeshalle` (Deine Runden, Serverfilter, Rundenkarten), `/ruhmeshalle/{id}` (Sieger, Dein Ergebnis, Zahlen, Rekorde, Rangliste, Allianzen, Sektoren; Super-Admin kann löschen). Link im Portal-Benutzermenü (bewusst nicht im Spielmenü). CSS `.hof-*` in theme.css.
 - Migration `2026-12-25_round_history.sql` (portal); DataExport (`ruhmeshalle`) und Datenschutz-Vorlage (Abschnitt 6) ergänzt.
+
+## App-Installation / PWA (Stand: 13.12.2026)
+- `manifest.webmanifest` im Wurzelverzeichnis (relative Pfade → funktioniert mit base_path; `start_url` = Portal, `display: standalone`), MIME per `.htaccess` (`AddType application/manifest+json`). Icons `assets/img/icons/icon-{32,180,192,512}.png` (Ausschnitt Sektorraumbasis aus `battle/bg.webp`).
+- `src/Views/partials/pwa_head.php` (Manifest, theme-color, Favicon, apple-touch-icon, Apple-Meta) wird in JEDEM `<head>` nach dem viewport-Tag eingebunden: partials/header.php, auth/partials/head.php, game/partials/layout_start.php, game/join.php, 404.php. **Neue eigenständige Seiten bitte auch.**
+- Kein Offline-Cache: `sw.js` behandelt nur Push (zeigt jetzt das App-Icon). iPhone/iPad: Push-Warnungen gehen nur als installierte Home-Bildschirm-App. Edge meldet keine Installationsfehler (CDP `Page.getInstallabilityErrors`).

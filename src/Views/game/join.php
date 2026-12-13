@@ -3,6 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<?php require ROOT . '/src/Views/partials/pwa_head.php'; ?>
     <title>Beitreten – <?= htmlspecialchars($server['name']) ?></title>
     <link rel="stylesheet" href="<?= url('/assets/css/main.css') ?>?v=<?= \DieEwigen\Core\Updater::currentVersion() ?>">
     <link rel="stylesheet" href="<?= url('/assets/css/game.css') ?>?v=<?= \DieEwigen\Core\Updater::currentVersion() ?>">

@@ -11,6 +11,8 @@ self.addEventListener('push', function (e) {
     e.waitUntil(self.registration.showNotification(d.title || 'Die Ewigen', {
         body: d.body || '',
         tag: d.tag || 'die-ewigen',
+        icon: self.registration.scope + 'assets/img/icons/icon-192.png',
+        badge: self.registration.scope + 'assets/img/icons/icon-192.png',
         renotify: true,
         requireInteraction: false,
         data: { url: d.url || self.registration.scope }

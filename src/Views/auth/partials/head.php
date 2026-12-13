@@ -7,6 +7,7 @@ $__v = \DieEwigen\Core\Updater::currentVersion();
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<?php require ROOT . '/src/Views/partials/pwa_head.php'; ?>
     <title><?= htmlspecialchars($pageTitle ?? 'Die Ewigen') ?> – Die Ewigen</title>
     <link rel="stylesheet" href="<?= url('/assets/css/main.css') ?>?v=<?= $__v ?>">
     <link rel="stylesheet" href="<?= url('/assets/css/theme.css') ?>?v=<?= $__v ?>">

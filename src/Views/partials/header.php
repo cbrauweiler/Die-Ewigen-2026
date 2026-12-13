@@ -11,6 +11,7 @@ $pageTitle ??= 'Die Ewigen';
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<?php require ROOT . '/src/Views/partials/pwa_head.php'; ?>
     <meta name="theme-color" content="#050810">
     <title><?= htmlspecialchars($pageTitle) ?> – Die Ewigen</title>
     <link rel="stylesheet" href="<?= url('/assets/css/main.css') ?>?v=<?= \DieEwigen\Core\Updater::currentVersion() ?>">

@@ -8,6 +8,11 @@
 
 Options -Indexes
 
+# App-Manifest (PWA) mit richtigem Typ ausliefern
+<IfModule mod_mime.c>
+    AddType application/manifest+json .webmanifest
+</IfModule>
+
 # ─── Routing & Sicherheit ─────────────────────────────────────────────────────
 <IfModule mod_rewrite.c>
     RewriteEngine On
