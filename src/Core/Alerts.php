@@ -162,7 +162,7 @@ final class Alerts
     }
 
     /** JSON-POST an einen Discord-kompatiblen Webhook. null = ok, sonst Fehlertext. */
-    private static function postWebhook(string $url, string $content): ?string
+    public static function postWebhook(string $url, string $content): ?string
     {
         $json = json_encode(['content' => mb_substr($content, 0, 1900), 'username' => 'Die Ewigen'], JSON_UNESCAPED_UNICODE);
         $ctx = stream_context_create(['http' => [

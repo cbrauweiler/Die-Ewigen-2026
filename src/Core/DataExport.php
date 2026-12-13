@@ -69,6 +69,8 @@ final class DataExport
                 'rollen'             => self::q($portal, "SELECT role, server_id, granted_at FROM admin_roles WHERE account_id = ?", [$accountId]),
                 'sanktionen'         => self::q($portal, "SELECT server_id, type, reason, starts_at, ends_at, lifted_at, created_at FROM sanctions WHERE account_id = ?", [$accountId]),
                 'passkeys'           => self::q($portal, "SELECT name, created_at, last_used_at FROM passkeys WHERE account_id = ?", [$accountId]),
+                'push_geraete'       => self::q($portal, "SELECT user_agent, created_at, last_used_at, last_error FROM push_subscriptions WHERE account_id = ?", [$accountId]),
+                'angriffswarnungen'  => self::q($portal, "SELECT title, body, created_at, sent_at, result FROM notify_queue WHERE account_id = ? ORDER BY id", [$accountId]),
                 'globaler_chat'      => self::q($portal, "SELECT server_tag, player_name, message, created_at, deleted_at FROM chat_global WHERE account_id = ? ORDER BY id", [$accountId]),
                 'ignoriert'          => self::q($portal, "SELECT ignored_name, created_at FROM chat_ignore WHERE account_id = ?", [$accountId]),
                 'e_mails'            => self::q($portal, "SELECT subject, created_at, sent_at FROM mail_queue WHERE account_id = ? ORDER BY id", [$accountId]),

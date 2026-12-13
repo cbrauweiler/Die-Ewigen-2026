@@ -116,6 +116,8 @@ final class FleetDispatcher
                     'body'      => "Eine feindliche Flotte von {$origin} wurde entdeckt!\nSchiffe: {$shipCount} | ETA: {$travelTime}",
                     'sent_at'   => date('Y-m-d H:i:s'),
                 ]);
+                // Warnung per Mail/Push/Discord (nur Warteschlange, Versand im Cron)
+                AttackNotify::queueAttack($db, $this->slug, $this->cfg, (int)$target['id'], $origin, $shipCount, $travelTime);
             }
         } else {
             $detected = 1; // Verteidiger immer sichtbar

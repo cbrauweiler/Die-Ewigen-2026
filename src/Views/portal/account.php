@@ -87,6 +87,83 @@ $pw = '<div class="form-group"><label>Aktuelles Passwort</label><input type="pas
         </form>
     </div>
 
+    <?php if ($attack !== null): ?>
+    <div class="card" id="attack">
+        <div class="card-title">⚔ Angriffswarnungen</div>
+        <p class="text-muted" style="font-size:.85rem; line-height:1.5; margin:0 0 1rem;">
+            Sobald deine Scanner einen Angriff auf dein System entdecken, sagen wir dir auch außerhalb des Spiels Bescheid –
+            mit Herkunft, Schiffszahl und ungefährer Einschlagszeit. Mehrere Flotten kurz hintereinander kommen als eine Meldung.
+        </p>
+        <form method="POST" action="<?= url('/portal/account/attack') ?>">
+            <?= Csrf::field() ?>
+            <label class="check-line"><input type="checkbox" name="attack_push" value="1" <?= !empty($attack['notify_attack_push']) ? 'checked' : '' ?>>
+                <span><strong>Browser-Push</strong> – auf jedem Gerät, das du unten einschaltest (auch bei geschlossenem Tab)</span></label>
+            <label class="check-line"><input type="checkbox" name="attack_mail" value="1" <?= !empty($attack['notify_attack_mail']) ? 'checked' : '' ?> <?= $mailOn ? '' : 'disabled' ?>>
+                <span><strong>E-Mail</strong> an deine bestätigte Adresse<?= $mailOn ? '' : ' (Mailversand hier nicht eingerichtet)' ?></span></label>
+            <div class="form-group" style="margin-top:.6rem;"><label>Discord-Webhook (optional)</label>
+                <input type="url" name="discord_webhook" maxlength="255" placeholder="https://discord.com/api/webhooks/…"
+                       value="<?= htmlspecialchars((string)($attack['notify_discord_webhook'] ?? '')) ?>" autocomplete="off">
+                <p class="form-hint">Discord → Servereinstellungen → Integrationen → Webhooks → „Webhook-URL kopieren“. Ideal für einen privaten Kanal oder euren Allianzserver.</p>
+            </div>
+            <label class="check-line"><input type="checkbox" name="attack_offline" value="1" <?= !empty($attack['notify_attack_offline']) ? 'checked' : '' ?>>
+                <span>Nur, wenn ich gerade nicht spiele (letzte Aktivität vor mehr als <?= \DieEwigen\Core\AttackNotify::ONLINE_MIN ?> Minuten)</span></label>
+            <div class="btn-row" style="margin-top:.6rem;">
+                <button type="submit" class="btn btn-primary">Speichern</button>
+                <button type="submit" class="btn btn-outline" formaction="<?= url('/portal/account/attack/test') ?>">Testwarnung senden</button>
+            </div>
+        </form>
+
+        <div class="push-devices" style="margin-top:1.25rem;">
+            <div class="card-title" style="font-size:.95rem;">Geräte für Browser-Push</div>
+            <?php if ($pushSubs): ?>
+                <ul class="passkey-list">
+                    <?php foreach ($pushSubs as $ps):
+                        $ua = (string)$ps['user_agent'];
+                        $dev = preg_match('~Android~', $ua) ? 'Android' : (preg_match('~iPhone|iPad~', $ua) ? 'iPhone/iPad'
+                             : (preg_match('~Windows~', $ua) ? 'Windows' : (preg_match('~Mac OS~', $ua) ? 'Mac' : (preg_match('~Linux~', $ua) ? 'Linux' : 'Gerät'))));
+                        $br  = preg_match('~Edg/~', $ua) ? 'Edge' : (preg_match('~Firefox/~', $ua) ? 'Firefox'
+                             : (preg_match('~Chrome/~', $ua) ? 'Chrome' : (preg_match('~Safari/~', $ua) ? 'Safari' : '')));
+                    ?>
+                    <li>
+                        <div>
+                            <strong><?= htmlspecialchars(trim($br . ' · ' . $dev, ' ·')) ?></strong>
+                            <span class="text-xs text-muted">seit <?= date('d.m.Y', strtotime($ps['created_at'])) ?>
+                                <?php if ($ps['last_used_at']): ?> · zuletzt <?= date('d.m.Y H:i', strtotime($ps['last_used_at'])) ?><?php endif; ?>
+                                <?php if ($ps['last_error']): ?> · <span class="text-red">Fehler: <?= htmlspecialchars($ps['last_error']) ?></span><?php endif; ?></span>
+                        </div>
+                        <form method="POST" action="<?= url('/portal/account/push/' . (int)$ps['id'] . '/delete') ?>">
+                            <?= Csrf::field() ?>
+                            <button type="submit" class="btn btn-sm btn-outline" title="Entfernen">✕</button>
+                        </form>
+                    </li>
+                    <?php endforeach; ?>
+                </ul>
+            <?php else: ?>
+                <p class="text-muted" style="font-size:.85rem;">Noch kein Gerät eingeschaltet.</p>
+            <?php endif; ?>
+            <?php if ($pushKey): ?>
+                <button type="button" class="btn btn-outline" id="push-toggle" hidden></button>
+                <p class="form-hint" id="push-status" style="margin-top:.5rem;"></p>
+                <script src="<?= url('/assets/js/push.js') ?>?v=<?= \DieEwigen\Core\Updater::currentVersion() ?>"></script>
+                <script>
+                    AttackPush.init({
+                        button: document.getElementById('push-toggle'),
+                        status: document.getElementById('push-status'),
+                        key: <?= json_encode($pushKey) ?>,
+                        swUrl: <?= json_encode(url('/sw.js')) ?>,
+                        scope: <?= json_encode(rtrim(url('/'), '/') . '/') ?>,
+                        subscribeUrl: <?= json_encode(url('/portal/account/push/subscribe')) ?>,
+                        unsubscribeUrl: <?= json_encode(url('/portal/account/push/unsubscribe')) ?>,
+                        csrf: <?= json_encode(Csrf::token()) ?>
+                    });
+                </script>
+            <?php else: ?>
+                <div class="alert alert-info" style="font-size:.85rem;">Browser-Push ist auf diesem Server nicht verfügbar (PHP-Erweiterung openssl fehlt).</div>
+            <?php endif; ?>
+        </div>
+    </div>
+    <?php endif; ?>
+
     <h2 class="account-section-title">🔐 Anmeldung absichern</h2>
     <div class="account-grid">
         <div class="card" id="mfa">

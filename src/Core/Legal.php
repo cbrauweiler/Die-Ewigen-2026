@@ -126,6 +126,8 @@ Alles, was du im Spiel tust oder schreibst (Spielstand, Hyperfunk-Nachrichten, C
 
 Wir schicken dir E-Mails, die für dein Konto nötig sind (Bestätigung, Passwort, Sicherheit). Newsletter und Erinnerungen an neue Runden schicken wir nur, wenn du sie in deinem Konto einschaltest (Art. 6 Abs. 1 lit. a DSGVO). Jede dieser Mails enthält einen Abmeldelink; du kannst die Einwilligung jederzeit in „Mein Konto“ widerrufen. Für den Versand nutzen wir [E-Mail-Anbieter / eigener Mailserver].
 
+Angriffswarnungen (E-Mail, Browser-Push, Discord) gibt es nur, wenn du sie in „Mein Konto“ einschaltest (Art. 6 Abs. 1 lit. a DSGVO). Für Browser-Push speichern wir je Gerät die vom Browser erzeugte Zustelladresse mit Schlüssel und die Browserkennung; die Meldung wird verschlüsselt über den Push-Dienst deines Browserherstellers (z. B. Google, Mozilla, Apple, Microsoft) zugestellt. Für Discord speichern wir die von dir eingetragene Webhook-Adresse; die Meldung geht dann an Discord. Versendete Warnungen bewahren wir 7 Tage auf. Abschalten oder Gerät entfernen kannst du jederzeit in „Mein Konto“.
+
 ## 8. Deine Rechte
 
 Du hast das Recht auf Auskunft, Berichtigung, Löschung, Einschränkung der Verarbeitung, Datenübertragbarkeit und Widerspruch (Art. 15–21 DSGVO). In „Mein Konto“ kannst du jederzeit einen vollständigen Datenauszug herunterladen und dein Konto selbst löschen. Außerdem kannst du dich bei einer Datenschutz-Aufsichtsbehörde beschweren.

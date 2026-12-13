@@ -4,6 +4,7 @@ namespace DieEwigen\Controllers;
 
 use DieEwigen\Core\AccountMail;
 use DieEwigen\Core\ActionLog;
+use DieEwigen\Core\AttackNotify;
 use DieEwigen\Core\Auth;
 use DieEwigen\Core\Csrf;
 use DieEwigen\Core\Database;
@@ -12,6 +13,7 @@ use DieEwigen\Core\Mailer;
 use DieEwigen\Core\PlayerPurge;
 use DieEwigen\Core\Totp;
 use DieEwigen\Core\WebAuthn;
+use DieEwigen\Core\WebPush;
 
 /**
  * Portal → Mein Konto: Benutzername, E-Mail, Passwort, Benachrichtigungen,
@@ -52,7 +54,120 @@ class AccountController
             "SELECT payload FROM account_tokens WHERE account_id = ? AND type = 'email_change' AND used_at IS NULL AND expires_at > ? ORDER BY id DESC LIMIT 1",
             [$account['id'], date('Y-m-d H:i:s')]
         );
+        // Angriffswarnungen (Migration 2026-12-24_attack_notify; fehlt sie, entfällt die Karte)
+        try {
+            $attack   = $db->fetchOne("SELECT notify_attack_mail, notify_attack_push, notify_attack_offline, notify_discord_webhook
+                                         FROM accounts WHERE id = ?", [$account['id']]);
+            $pushSubs = $db->fetchAll("SELECT id, user_agent, created_at, last_used_at, last_error FROM push_subscriptions
+                                        WHERE account_id = ? ORDER BY id", [$account['id']]);
+        } catch (\Throwable) {
+            $attack = null; $pushSubs = [];
+        }
+        $pushKey = null;
+        if ($attack && WebPush::available()) {
+            try { $pushKey = WebPush::publicKey(); } catch (\Throwable) {}
+        }
         require ROOT . '/src/Views/portal/account.php';
+    }
+
+    // -------------------------------------------------------------------------
+    // Angriffswarnungen (Mail / Browser-Push / Discord)
+    // -------------------------------------------------------------------------
+
+    public function attackSave(array $params): void
+    {
+        $this->auth->requireLogin();
+        Csrf::verifyOrFail();
+        $hook = trim((string)($_POST['discord_webhook'] ?? ''));
+        if ($hook !== '' && !AttackNotify::validDiscord($hook)) {
+            $this->back('Das ist keine Discord-Webhook-Adresse (https://discord.com/api/webhooks/…).', null, '#attack');
+        }
+        $vals = [
+            'notify_attack_mail'     => !empty($_POST['attack_mail']) ? 1 : 0,
+            'notify_attack_push'     => !empty($_POST['attack_push']) ? 1 : 0,
+            'notify_attack_offline'  => !empty($_POST['attack_offline']) ? 1 : 0,
+            'notify_discord_webhook' => $hook !== '' ? $hook : null,
+        ];
+        Database::portal()->update('accounts', $vals, 'id = ?', [$this->auth->accountId()]);
+        ActionLog::account('notify_attack', (int)$this->auth->accountId(),
+            ['discord_webhook' => $hook !== ''] + array_diff_key($vals, ['notify_discord_webhook' => 1]));
+        $this->back(null, 'Angriffswarnungen gespeichert.', '#attack');
+    }
+
+    /** JSON: Push-Abo dieses Browsers speichern (payload = PushSubscription.toJSON()). */
+    public function pushSubscribe(array $params): void
+    {
+        $this->pushGuard();
+        $sub  = json_decode((string)($_POST['payload'] ?? ''), true);
+        $ep   = (string)($sub['endpoint'] ?? '');
+        $p256 = (string)($sub['keys']['p256dh'] ?? '');
+        $auth = (string)($sub['keys']['auth'] ?? '');
+        if (!preg_match('~^https://~', $ep) || strlen($ep) > 700 || !filter_var($ep, FILTER_VALIDATE_URL)
+            || strlen(WebPush::b64uDecode($p256)) !== 65 || strlen(WebPush::b64uDecode($auth)) !== 16) {
+            $this->json(['ok' => false, 'error' => 'Ungültiges Push-Abo.']);
+        }
+        $db  = Database::portal();
+        $acc = (int)$this->auth->accountId();
+        $hash = hash('sha256', $ep);
+        $db->execute("DELETE FROM push_subscriptions WHERE endpoint_hash = ?", [$hash]); // ggf. von anderem Account
+        if ((int)$db->fetchValue("SELECT COUNT(*) FROM push_subscriptions WHERE account_id = ?", [$acc]) >= 10) {
+            $this->json(['ok' => false, 'error' => 'Maximal 10 Geräte – bitte erst ein altes entfernen.']);
+        }
+        $db->insert('push_subscriptions', [
+            'account_id' => $acc, 'endpoint' => $ep, 'endpoint_hash' => $hash, 'p256dh' => $p256, 'auth' => $auth,
+            'user_agent' => mb_substr((string)($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 255),
+            'created_at' => date('Y-m-d H:i:s'),
+        ]);
+        $db->update('accounts', ['notify_attack_push' => 1], 'id = ?', [$acc]);
+        ActionLog::account('push_subscribe', $acc, []);
+        $this->json(['ok' => true]);
+    }
+
+    /** JSON: Push-Abo dieses Browsers entfernen. */
+    public function pushUnsubscribe(array $params): void
+    {
+        $this->pushGuard();
+        $ep = (string)($_POST['endpoint'] ?? '');
+        Database::portal()->execute("DELETE FROM push_subscriptions WHERE account_id = ? AND endpoint_hash = ?",
+            [(int)$this->auth->accountId(), hash('sha256', $ep)]);
+        $this->json(['ok' => true]);
+    }
+
+    public function pushDelete(array $params): void
+    {
+        $this->auth->requireLogin();
+        Csrf::verifyOrFail();
+        Database::portal()->execute("DELETE FROM push_subscriptions WHERE id = ? AND account_id = ?",
+            [(int)($params['id'] ?? 0), (int)$this->auth->accountId()]);
+        $this->back(null, 'Gerät entfernt.', '#attack');
+    }
+
+    /** Testwarnung sofort über alle eingeschalteten Kanäle. */
+    public function attackTest(array $params): void
+    {
+        $this->auth->requireLogin();
+        Csrf::verifyOrFail();
+        $db  = Database::portal();
+        $acc = $db->fetchOne("SELECT id, email, email_verified_at, notify_attack_mail, notify_attack_push, notify_discord_webhook
+                                FROM accounts WHERE id = ?", [(int)$this->auth->accountId()]);
+        if (!$acc || !AttackNotify::wantsAny($acc)) {
+            $this->back('Schalte zuerst mindestens einen Kanal ein und speichere.', null, '#attack');
+        }
+        $last = $_SESSION['attack_test_at'] ?? 0;
+        if (time() - $last < 30) $this->back('Bitte warte kurz vor dem nächsten Test.', null, '#attack');
+        $_SESSION['attack_test_at'] = time();
+        $res = AttackNotify::deliver($db, $acc, [
+            'title' => '⚔ Testwarnung', 'body' => "So sieht eine Angriffswarnung aus.\nSchiffe: 1.234 · Einschlag in 4 KT (ca. " . date('H:i', time() + 720) . ' Uhr)',
+            'url' => '/portal/account', 'tag' => 'attack-test',
+        ]);
+        $this->back(null, 'Testwarnung gesendet: ' . $res . '.', '#attack');
+    }
+
+    private function pushGuard(): void
+    {
+        if (!$this->auth->isLoggedIn()) $this->json(['ok' => false, 'error' => 'Nicht angemeldet.'], 401);
+        if (!Csrf::verify($_POST['_csrf'] ?? null)) $this->json(['ok' => false, 'error' => 'Sitzung abgelaufen – bitte Seite neu laden.'], 419);
+        if (!WebPush::available()) $this->json(['ok' => false, 'error' => 'Push wird von diesem Server nicht unterstützt (openssl fehlt).']);
     }
 
     public function update(array $params): void

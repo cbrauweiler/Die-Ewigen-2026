@@ -217,6 +217,14 @@ try {
     echo "[CRON] Mail-Warteschlange FEHLER: " . $e->getMessage() . "\n";
 }
 
+// Angriffswarnungen (Mail/Push/Discord): Warteschlange aus FleetDispatcher::send bündeln und senden
+try {
+    $nStats = \DieEwigen\Core\AttackNotify::process($portalDb);
+    if ($nStats['sent'] || $nStats['waiting']) echo "[CRON] Angriffswarnungen: {$nStats['sent']} gesendet, {$nStats['waiting']} warten\n";
+} catch (\Throwable $e) {
+    echo "[CRON] Angriffswarnungen FEHLER: " . $e->getMessage() . "\n";
+}
+
 // stündlich: abgelaufene Tokens + nie bestätigte Registrierungen (48 h)
 if ((int)date('i') === 7) {
     try {
