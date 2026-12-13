@@ -40,6 +40,7 @@ final class BotGuard
         'interval' => 'Regelmäßige Prüfung',
         'admin'    => 'Vom Admin ausgelöst',
     ];
+    public const RHYTHM_CV = 0.05;      // Streuung der Abstände darunter = Uhrwerk
     private const GRACE = 600;          // nach gelöster Prüfung 10 min Ruhe für rate/rhythm
     private const CAPTCHA_TTL = 600;
 
@@ -116,6 +117,7 @@ final class BotGuard
             if (!self::pending($db, $pid)) {
                 $st['t'][] = $now;
                 if (count($st['t']) > 40) $st['t'] = array_slice($st['t'], -40);
+                self::measure($db, $pid, $st, $now);
                 [$reason, $detail] = self::suspicion($db, $pid, $c, $st, $now);
                 if ($reason === null) return;
                 self::challenge($db, $pid, $reason, $detail);
@@ -132,6 +134,119 @@ final class BotGuard
         exit;
     }
 
+    // ─── Messwerte (Protokoll für Admin/Support) ─────────────────────────────
+
+    /** Takt der letzten 25 Aufrufe: [mittlerer Abstand s, Streuung (Variationskoeffizient)] oder null. */
+    public static function rhythmOf(array $t): ?array
+    {
+        if (count($t) < 25) return null;
+        $last = array_slice($t, -25);
+        $iv = [];
+        for ($i = 1; $i < count($last); $i++) $iv[] = $last[$i] - $last[$i - 1];
+        $mean = array_sum($iv) / count($iv);
+        if ($mean <= 0) return null;
+        $var = array_sum(array_map(fn($x) => ($x - $mean) ** 2, $iv)) / count($iv);
+        return [$mean, sqrt($var) / $mean];
+    }
+
+    /**
+     * Dieselben Werte, nach denen guard() entscheidet, je Stunde sammeln: Aufrufe, Spitze pro
+     * Minute, gleichmäßigster Takt (nur bei 2–300 s Abstand, wie die Prüfung). In der Session
+     * gepuffert, in `bot_metrics` höchstens alle 5 min bzw. beim Stundenwechsel geschrieben.
+     */
+    private static function measure(Database $db, int $pid, array &$st, int $now): void
+    {
+        $hour = date('Y-m-d H', $now);
+        $m = &$st['m'];
+        if (!is_array($m ?? null) || ($m['h'] ?? '') !== $hour) {
+            if (is_array($m ?? null) && ($m['n'] ?? 0) > 0) self::flushMetrics($db, $pid, $m);
+            $m = ['h' => $hour, 'n' => 0, 'pm' => 0, 'cv' => null, 'iv' => null, 'w' => $now];
+        }
+        $m['n']++;
+        $m['pm'] = max((int)$m['pm'], count(array_filter($st['t'], fn($x) => $x >= $now - 60)));
+        $r = self::rhythmOf($st['t']);
+        if ($r && $r[0] >= 2 && $r[0] <= 300 && ($m['cv'] === null || $r[1] < $m['cv'])) {
+            $m['cv'] = $r[1]; $m['iv'] = $r[0];
+        }
+        if ($now - (int)$m['w'] >= 300) {
+            self::flushMetrics($db, $pid, $m);
+            $m = ['h' => $hour, 'n' => 0, 'pm' => 0, 'cv' => null, 'iv' => null, 'w' => $now];
+        }
+    }
+
+    private static function flushMetrics(Database $db, int $pid, array $m): void
+    {
+        [$day, $h] = explode(' ', (string)$m['h']);
+        $cv = $m['cv'] === null ? null : (int)round($m['cv'] * 1000);
+        $iv = $m['iv'] === null ? null : (int)round($m['iv'] * 10);
+        $sql = "INSERT INTO bot_metrics (player_id, day, hour, requests, max_per_min, min_cv, cv_interval)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON DUPLICATE KEY UPDATE requests = requests + VALUES(requests),
+                    max_per_min = GREATEST(max_per_min, VALUES(max_per_min)),
+                    cv_interval = IF(VALUES(min_cv) IS NOT NULL AND (min_cv IS NULL OR VALUES(min_cv) < min_cv), VALUES(cv_interval), cv_interval),
+                    min_cv = IF(VALUES(min_cv) IS NOT NULL AND (min_cv IS NULL OR VALUES(min_cv) < min_cv), VALUES(min_cv), min_cv)";
+        $args = [$pid, $day, (int)$h, (int)$m['n'], (int)$m['pm'], $cv, $iv];
+        try {
+            $db->execute($sql, $args);
+        } catch (\Throwable) {
+            try { self::ensureMetricsTable($db); $db->execute($sql, $args); } catch (\Throwable) {}
+        }
+    }
+
+    public static function ensureMetricsTable(Database $db): void
+    {
+        $db->execute(
+            "CREATE TABLE IF NOT EXISTS bot_metrics (
+                player_id   INT UNSIGNED      NOT NULL,
+                day         DATE              NOT NULL,
+                hour        TINYINT UNSIGNED  NOT NULL,
+                requests    INT UNSIGNED      NOT NULL DEFAULT 0,
+                max_per_min SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+                min_cv      SMALLINT UNSIGNED DEFAULT NULL,
+                cv_interval INT UNSIGNED      DEFAULT NULL,
+                PRIMARY KEY (player_id, day, hour),
+                KEY idx_day (day)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+        );
+    }
+
+    /**
+     * Messwerte der letzten $days Tage, neuester Tag zuerst:
+     * [['day' => 'Y-m-d', 'hours' => [0..23 => null|['n','pm','cv' (Anteil),'iv' (s)]]], …]
+     */
+    public static function metrics(Database $db, int $pid, int $days = 7): array
+    {
+        $have = [];
+        try {
+            foreach ($db->fetchAll(
+                "SELECT day, hour, requests, max_per_min, min_cv, cv_interval FROM bot_metrics WHERE player_id = ? AND day >= ?",
+                [$pid, date('Y-m-d', strtotime('-' . ($days - 1) . ' days'))]
+            ) as $r) {
+                $have[(string)$r['day']][(int)$r['hour']] = [
+                    'n'  => (int)$r['requests'], 'pm' => (int)$r['max_per_min'],
+                    'cv' => $r['min_cv'] === null ? null : (int)$r['min_cv'] / 1000,
+                    'iv' => $r['cv_interval'] === null ? null : (int)$r['cv_interval'] / 10,
+                ];
+            }
+        } catch (\Throwable) {}
+        $out = [];
+        for ($i = 0; $i < $days; $i++) {
+            $d = date('Y-m-d', strtotime("-{$i} days"));
+            $out[] = ['day' => $d, 'hours' => $have[$d] ?? []];
+        }
+        return $out;
+    }
+
+    /** Alle Prüfungen eines Spielers, neueste zuerst. */
+    public static function checks(Database $db, int $pid, int $limit = 30): array
+    {
+        try {
+            return $db->fetchAll("SELECT * FROM bot_checks WHERE player_id = ? ORDER BY id DESC LIMIT " . max(1, $limit), [$pid]);
+        } catch (\Throwable) {
+            return [];
+        }
+    }
+
     /** @return array{0: ?string, 1: string} Grund + Detail oder [null, ''] */
     private static function suspicion(Database $db, int $pid, array $c, array &$st, int $now): array
     {
@@ -142,18 +257,11 @@ final class BotGuard
             $perMin = count(array_filter($t, fn($x) => $x >= $now - 60));
             if ($perMin > $c['rate']) return ['rate', "{$perMin} Aufrufe in 60 s"];
         }
-        if (!$calm && $c['rhythm'] && count($t) >= 25) {
-            $last = array_slice($t, -25);
-            $iv = [];
-            for ($i = 1; $i < count($last); $i++) $iv[] = $last[$i] - $last[$i - 1];
-            $mean = array_sum($iv) / count($iv);
-            if ($mean >= 2 && $mean <= 300) {
-                $var = array_sum(array_map(fn($x) => ($x - $mean) ** 2, $iv)) / count($iv);
-                $cv  = sqrt($var) / $mean;
-                if ($cv < 0.05) {
-                    $st['t'] = [];
-                    return ['rhythm', sprintf('24 Abstände ≈ %.1f s (Streuung %.1f %%)', $mean, $cv * 100)];
-                }
+        if (!$calm && $c['rhythm'] && ($r = self::rhythmOf($t))) {
+            [$mean, $cv] = $r;
+            if ($mean >= 2 && $mean <= 300 && $cv < self::RHYTHM_CV) {
+                $st['t'] = [];
+                return ['rhythm', sprintf('24 Abstände ≈ %.1f s (Streuung %.1f %%)', $mean, $cv * 100)];
             }
         }
         if ($c['interval'] > 0 && $now - max((int)$st['ok'], (int)$st['since']) > $c['interval'] * 60) {

@@ -199,7 +199,7 @@ class RoundManager
             'player_missions', // laufende Missionen + Abklingzeiten
             'player_progress', // erreichte Stufen der Fortschrittsbelohnungen
             'player_stats', 'player_activity', // Statistik: Verlauf + Onlinezeiten gelten je Runde
-            'bot_checks',      // Botschutz-Prüfungen
+            'bot_checks', 'bot_metrics', // Botschutz-Prüfungen + Messwerte
             'chat_messages',   // Sektor-/Allianz-/Serverchat (Allianzen und Sektoren gibt es danach neu)
             'converters',     // Energieverteilung → Standard 100 % Multiplex (Converters::normalize)
             'tick_log',   // Rundenalter (WT-Zähler) beginnt wieder bei 0 – Siegmodus 'ticks', Artefakte, Tronic-Skalierung

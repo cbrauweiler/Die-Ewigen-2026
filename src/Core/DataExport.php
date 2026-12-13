@@ -42,6 +42,7 @@ final class DataExport
         'player_stats'      => ['player_id'],
         'player_activity'   => ['player_id'],
         'bot_checks'        => ['player_id'],
+        'bot_metrics'       => ['player_id'],
         'sector_votes'      => ['voter_player_id'],
         'action_log'        => ['player_id'],
     ];

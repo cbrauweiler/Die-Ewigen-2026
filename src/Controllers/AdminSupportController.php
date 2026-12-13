@@ -179,6 +179,18 @@ class AdminSupportController
             // action_log noch nicht migriert
         }
 
+        // Onlinezeiten (wie Statistikseite) + Botschutz-Analyse
+        $config     = $this->serverModel->config($server['id']);
+        $botCfg     = \DieEwigen\Core\BotGuard::cfg($config);
+        $activity   = [];
+        $botMetrics = [];
+        $botChecks  = [];
+        $longDays   = [];
+        try { $activity = \DieEwigen\Core\PlayerStats::activity($db, $pid); } catch (\Throwable) {}
+        $botMetrics = \DieEwigen\Core\BotGuard::metrics($db, $pid, 7);
+        $botChecks  = \DieEwigen\Core\BotGuard::checks($db, $pid, 30);
+        if ($botCfg['hours'] > 0) $longDays = \DieEwigen\Core\BotGuard::longDays($db, $pid, $botCfg['hours']);
+
         $error   = $_SESSION['admin_error']   ?? null;
         $success = $_SESSION['admin_success'] ?? null;
         unset($_SESSION['admin_error'], $_SESSION['admin_success']);

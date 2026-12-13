@@ -178,11 +178,11 @@ $actionLabel = [
 
     </div>
 
+    <?php require ROOT . '/src/Views/admin/partials/support_activity_bot.php'; ?>
+
     <!-- Gesendete Hyperfunk-Nachrichten -->
-    <div class="card" style="padding:0; overflow:hidden; margin-bottom:1.25rem;">
-        <div style="padding:1rem 1.25rem; border-bottom:1px solid var(--border);">
-            <div class="card-title" style="margin-bottom:0;">Gesendete Nachrichten (Hyperfunk)</div>
-        </div>
+    <details class="card sp-sec">
+        <summary><span class="card-title">Gesendete Nachrichten (Hyperfunk)</span><span class="sp-count"><?= count($messages) ?></span></summary>
         <?php if (empty($messages)): ?>
             <div style="padding:1.5rem; text-align:center; color:var(--text-muted); font-size:0.85rem;">Keine gesendeten Nachrichten.</div>
         <?php else: ?>
@@ -223,13 +223,11 @@ $actionLabel = [
         </table>
         </div>
         <?php endif; ?>
-    </div>
+    </details>
 
     <!-- Empfangene System-Nachrichten -->
-    <div class="card" style="padding:0; overflow:hidden; margin-bottom:1.25rem;">
-        <div style="padding:1rem 1.25rem; border-bottom:1px solid var(--border);">
-            <div class="card-title" style="margin-bottom:0;">System-Nachrichten (empfangen)</div>
-        </div>
+    <details class="card sp-sec">
+        <summary><span class="card-title">System-Nachrichten (empfangen)</span><span class="sp-count"><?= count($systemMessages) ?></span></summary>
         <?php if (empty($systemMessages)): ?>
             <div style="padding:1.5rem; text-align:center; color:var(--text-muted); font-size:0.85rem;">Keine System-Nachrichten.</div>
         <?php else: ?>
@@ -277,13 +275,11 @@ $actionLabel = [
         </table>
         </div>
         <?php endif; ?>
-    </div>
+    </details>
 
     <!-- Login-Historie -->
-    <div class="card" style="padding:0; overflow:hidden; margin-bottom:1.25rem;">
-        <div style="padding:1rem 1.25rem; border-bottom:1px solid var(--border);">
-            <div class="card-title" style="margin-bottom:0;">Login-Historie (letzte 20)</div>
-        </div>
+    <details class="card sp-sec">
+        <summary><span class="card-title">Login-Historie (letzte 20)</span><span class="sp-count"><?= count($loginHistory) ?></span></summary>
         <?php if (empty($loginHistory)): ?>
             <div style="padding:1.5rem; text-align:center; color:var(--text-muted); font-size:0.85rem;">Keine Login-Daten verfügbar.</div>
         <?php else: ?>
@@ -318,13 +314,11 @@ $actionLabel = [
         </table>
         </div>
         <?php endif; ?>
-    </div>
+    </details>
 
     <!-- Aktions-Protokoll -->
-    <div class="card" style="padding:0; overflow:hidden; margin-bottom:1.25rem;">
-        <div style="padding:1rem 1.25rem; border-bottom:1px solid var(--border);">
-            <div class="card-title" style="margin-bottom:0;">Aktions-Protokoll (letzte 50)</div>
-        </div>
+    <details class="card sp-sec">
+        <summary><span class="card-title">Aktions-Protokoll (letzte 50)</span><span class="sp-count"><?= count($actionLog) ?></span></summary>
         <?php if (empty($actionLog)): ?>
             <div style="padding:1.5rem; text-align:center; color:var(--text-muted); font-size:0.85rem;">Keine protokollierten Aktionen.</div>
         <?php else: ?>
@@ -370,7 +364,7 @@ $actionLabel = [
         </table>
         </div>
         <?php endif; ?>
-    </div>
+    </details>
 
 </div>
 

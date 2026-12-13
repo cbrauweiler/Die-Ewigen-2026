@@ -217,7 +217,7 @@ Backups zur Referenz: `install/Backup-PortalDB_*.sql`, `install/Backup-ServerDB_
 - `src/Views/admin/players_landing.php` – Server-Auswahl für Spieler-Sektion
 - `src/Views/admin/support_dashboard.php` – Server-Auswahl für Support
 - `src/Views/admin/support_player_list.php` – Spielerliste mit Suche + Sanktions-Badges
-- `src/Views/admin/support_player.php` – Spieler-Detailansicht: aktive Sanktionen, Sanktions-Formular, gesendete Hyperfunk-Nachrichten
+- `src/Views/admin/support_player.php` – Spieler-Detailansicht: aktive Sanktionen, Sanktions-Formular, aufklappbar Onlinezeiten, Botschutz-Analyse, Hyperfunk, System-Nachrichten, Logins, Aktionen
 - `src/Views/admin/server_players.php` – alphabetisch sortiert, Suchfeld
 - `src/Views/admin/server_player_edit.php` – Tabs: Übersicht/Ressourcen/Schiffe/Verteidigung/Gebäude(Checkbox)/Forschungen(Checkbox)/Flotten
 
@@ -490,6 +490,8 @@ Backups zur Referenz: `install/Backup-PortalDB_*.sql`, `install/Backup-ServerDB_
   - Fehler im Botschutz blockieren nie das Spiel (fehlt die Tabelle, legt `ensureTable` sie an).
 - **Admin → Server → Bots** (`/admin/server/{id}/bots`, `AdminController::serverBots/serverBotsPost`, View `admin/server_bots.php`, auch Link in den Server-Einstellungen und auf dem Dashboard): auffällige Spieler (Prüfungen 7/14/30 Tage, Gründe, Fehlversuche, Status, lange Tage der letzten 7 Tage), Knöpfe „Prüfen“ (Captcha auslösen) / „Aufheben“. Einstellungen in Admin → Server → Spielregeln → „🛡 Botschutz“ (Default an).
 - `bot_checks` in PlayerPurge, DataExport, Rundenreset; Datenschutz-Vorlage (Legal) erwähnt die Auswertung.
+- **Messwerte** (`bot_metrics`, Server-DB, Migration `2026-12-23_bot_metrics.sql`): `BotGuard::measure` sammelt bei jedem geprüften Seitenaufruf je Stunde Aufrufe, Spitze/Minute und den gleichmäßigsten Takt (`rhythmOf` = dieselbe Rechnung wie die Prüfung, `min_cv` = Streuung ×1000, `cv_interval` = Abstand ×10 s); in der Session gepuffert, geschrieben höchstens alle 5 min bzw. beim Stundenwechsel (fehlt die Tabelle, legt `ensureMetricsTable` sie an). Lesen: `metrics()`, `checks()`. Rundenreset, PlayerPurge, DataExport, Datenschutz-Vorlage kennen sie.
+- **Support → Spieler** (`admin/support_player.php`): unter den Sanktionen aufklappbare Bereiche (`details.sp-sec`, Default zu): Onlinezeiten (wie Statistikseite), **Botschutz-Analyse** (`admin/partials/support_activity_bot.php`: Status/Spitze/Takt/lange Tage/Aufrufe als Kennzahlen, Aufruf-Raster 7 × 24 mit Markierung nahe einer Prüfschwelle – Spitze ≥ 50 % der Grenze oder Streuung < 2 × 5 % –, auffällige Stunden, Prüfungen mit Ergebnis), dann Hyperfunk, System-Nachrichten, Login-Historie, Aktions-Protokoll.
 
 ## Verbesserungsrunde (Stand: 11.12.2026)
 - **NPC-Angriff mit ETA 10**: `NpcCommander::attack` zog Slot 0 (dort liegen die Jäger ohne Trägerplatz) in Flotte 1 → ungetragene Jäger (Speed 9). Jetzt `uncarried()`: nur so viele Schiffe mit `capacity_needed`, wie die `capacity` der übrigen Schiffe aufnimmt; der Rest bleibt in Slot 0 (wird ggf. angelegt).
