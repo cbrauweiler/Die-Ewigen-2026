@@ -55,6 +55,28 @@ spl_autoload_register(function (string $class): void {
 });
 
 // -----------------------------------------------------------------------------
+// Health-Check für externe Überwachung (Uptime Kuma, UptimeRobot …): ohne Session,
+// 200 = ok, 503 = Cron steht oder ein Alarm ist offen. Details nur mit ?token=.
+// -----------------------------------------------------------------------------
+(function () use ($cfg) {
+    $p = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
+    $b = rtrim($cfg['app']['base_path'] ?? '', '/');
+    if ($b !== '' && str_starts_with($p, $b)) $p = substr($p, strlen($b));
+    if (rtrim($p, '/') !== '/health') return;
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store');
+    try {
+        $h = \DieEwigen\Core\Alerts::health(isset($_GET['token']) ? (string)$_GET['token'] : null);
+        if (is_file(ROOT . '/storage/maintenance.flag')) $h['maintenance'] = true;
+    } catch (\Throwable) {
+        $h = ['status' => 'error'];
+    }
+    http_response_code(($h['status'] ?? '') === 'ok' ? 200 : 503);
+    echo json_encode($h, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
+    exit;
+})();
+
+// -----------------------------------------------------------------------------
 // Wartungsmodus (während Updates): nur Login und System-Seite erreichbar
 // -----------------------------------------------------------------------------
 if (is_file(ROOT . '/storage/maintenance.flag')) {
@@ -104,6 +126,7 @@ use DieEwigen\Controllers\AdminTechtreeController;
 use DieEwigen\Controllers\AdminTechtreeCatController;
 use DieEwigen\Controllers\AdminMissionController;
 use DieEwigen\Controllers\AdminUnitsController;
+use DieEwigen\Controllers\AdminOpsController;
 use DieEwigen\Controllers\AdminProgressController;
 use DieEwigen\Controllers\AdminSupportController;
 use DieEwigen\Controllers\AllianceController;
@@ -210,6 +233,12 @@ $router->post('/admin/mail/test',     [AdminPortalController::class, 'mailTest']
 $router->post('/admin/mail/send',     [AdminPortalController::class, 'mailSend']);
 $router->post('/admin/mail/retry',    [AdminPortalController::class, 'mailRetry']);
 $router->post('/admin/mail/discard',  [AdminPortalController::class, 'mailDiscard']);
+$router->get ('/admin/ops',                       [AdminOpsController::class, 'index']);
+$router->post('/admin/ops/backup',                [AdminOpsController::class, 'saveBackup']);
+$router->post('/admin/ops/backup/now',            [AdminOpsController::class, 'backupNow']);
+$router->get ('/admin/ops/backup/{run}/{file}',   [AdminOpsController::class, 'download']);
+$router->post('/admin/ops/alerts',                [AdminOpsController::class, 'saveAlerts']);
+$router->post('/admin/ops/alerts/test',           [AdminOpsController::class, 'alertTest']);
 $router->get ('/admin/legal',         [AdminPortalController::class, 'legal']);
 $router->post('/admin/legal',         [AdminPortalController::class, 'legalSave']);
 $router->get ('/admin/system',             [SystemController::class, 'index']);

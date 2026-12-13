@@ -17,18 +17,21 @@ $minute = (int)date('i');
 // bei denen „Minute der Stunde % Intervall“ nie oder zu oft 0 ergäbe.
 $epochMinute = intdiv(time(), 60);
 
-// Wartungsmodus (Update läuft) → keine Ticks
-if (is_file(ROOT . '/storage/maintenance.flag')) {
-    echo '[CRON] Wartungsmodus aktiv – Ticks übersprungen (' . date('H:i') . ")\n";
-    exit(0);
-}
-
 // Autoloader (PSR-4: DieEwigen\... → src/...), wie in index.php
 spl_autoload_register(function (string $class): void {
     if (!str_starts_with($class, 'DieEwigen\\')) return;
     $file = ROOT . '/src/' . str_replace('\\', '/', substr($class, strlen('DieEwigen\\'))) . '.php';
     if (is_file($file)) require $file;
 });
+
+// Wartungsmodus (Update läuft) → keine Ticks. Herzschlag trotzdem setzen, sonst meldet
+// die Alarmierung nach dem Update einen „Cron-Ausfall“.
+if (is_file(ROOT . '/storage/maintenance.flag')) {
+    echo '[CRON] Wartungsmodus aktiv – Ticks übersprungen (' . date('H:i') . ")\n";
+    try { \DieEwigen\Core\Settings::set('cron_last_run', (string)time()); } catch (\Throwable) {}
+    exit(0);
+}
+
 use DieEwigen\Core\Database;
 use DieEwigen\Core\NpcCommander;
 use DieEwigen\Core\NpcProfile;
@@ -50,6 +53,9 @@ if (!flock($lockFp, LOCK_EX | LOCK_NB)) {
 register_shutdown_function(function() use ($lockFp) {
     flock($lockFp, LOCK_UN); fclose($lockFp);
 });
+
+// Herzschlag: lag der letzte Lauf zu lange zurück, meldet die Alarmierung den Ausfall
+try { \DieEwigen\Core\Alerts::cronHeartbeat(); } catch (\Throwable $e) { echo "[CRON] Herzschlag FEHLER: " . $e->getMessage() . "\n"; }
 
 // PHP-Binary des aktuell laufenden Prozesses
 $phpBin = PHP_BINARY;
@@ -237,4 +243,22 @@ if (date('H:i') === '03:17') {
             } catch (\Throwable $e) {}
         }
     }
+}
+
+// =============================================================================
+// Betrieb: Datenbank-Backup (eigener Prozess) + Alarmierung
+// =============================================================================
+try {
+    $bk = \DieEwigen\Core\DbBackup::settings();
+    if ($bk['enabled'] && date('H:i') === $bk['time']) {
+        echo "[CRON] Datenbank-Backup gestartet\n";
+        \DieEwigen\Core\DbBackup::spawn();
+    }
+} catch (\Throwable $e) {
+    echo "[CRON] Backup-Start FEHLER: " . $e->getMessage() . "\n";
+}
+try {
+    foreach (\DieEwigen\Core\Alerts::evaluate($portalDb) as $a) echo "[CRON] Alarm: {$a}\n";
+} catch (\Throwable $e) {
+    echo "[CRON] Alarmprüfung FEHLER: " . $e->getMessage() . "\n";
 }

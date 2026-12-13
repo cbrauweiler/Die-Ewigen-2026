@@ -50,6 +50,7 @@ $pageTitle ??= 'Die Ewigen';
                     ['/admin/announcements', 'Kristallpalast'],
                     ['/admin/mail', 'E-Mail & Newsletter'],
                     ['/admin/legal', 'Rechtliches'],
+                    ['/admin/ops', 'Backups & Überwachung'],
                     ['/admin/system', 'System & Updates', null,
                         \DieEwigen\Core\Updater::cachedAvailableVersion()],
                 ] : [],

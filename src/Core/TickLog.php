@@ -18,7 +18,7 @@ namespace DieEwigen\Core;
  */
 final class TickLog
 {
-    public const TYPES = ['wt' => 'WT', 'kt' => 'KT', 'npc' => 'NPC', 'relocation' => 'Umzug', 'cron' => 'Cron'];
+    public const TYPES = ['wt' => 'WT', 'kt' => 'KT', 'npc' => 'NPC', 'relocation' => 'Umzug', 'cron' => 'Cron', 'backup' => 'Backup'];
     public const STATUS = ['ok' => 'OK', 'warning' => 'Warnung', 'error' => 'Fehler', 'skipped' => 'Übersprungen'];
     private const MAX_OUTPUT = 60000;
 

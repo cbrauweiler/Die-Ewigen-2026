@@ -12,6 +12,7 @@ install/Backup-*.sql
 
 # Laufzeitdateien
 cron/cron.lock
+cron/backup.lock
 cron/logs/
 logs/
 *.log
