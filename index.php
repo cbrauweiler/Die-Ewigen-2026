@@ -348,6 +348,12 @@ $router->post('/game/{slug}/alliance/war/{id}',                      [AllianceCo
 $router->post('/game/{slug}/alliance/diplomacy-end/{id}',            [AllianceController::class, 'endDiplomacy']);
 $router->post('/game/{slug}/alliance/peace-reject/{id}',             [AllianceController::class, 'rejectPeace']);
 $router->post('/game/{slug}/alliance/dissolve',                      [AllianceController::class, 'dissolve']);
+$router->post('/game/{slug}/alliance/deposit',                       [AllianceController::class, 'deposit']);
+$router->post('/game/{slug}/alliance/goal',                          [AllianceController::class, 'treasuryGoal']);
+$router->post('/game/{slug}/alliance/remind/{id}',                   [AllianceController::class, 'treasuryRemind']);
+$router->post('/game/{slug}/alliance/build/{key}',                   [AllianceController::class, 'buildProject']);
+$router->post('/game/{slug}/alliance/convert',                       [AllianceController::class, 'convert']);
+$router->post('/game/{slug}/alliance/gift',                          [AllianceController::class, 'claimGift']);
 $router->get ('/game/{slug}/ranking',           [GameController::class, 'ranking']);
 $router->get ('/game/{slug}/ranking/{tab}',      [GameController::class, 'ranking']);
 $router->get ('/game/{slug}/battle-report/{id}', [GameController::class, 'battleReport']);

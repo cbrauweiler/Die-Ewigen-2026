@@ -286,9 +286,7 @@ Backups zur Referenz: `install/Backup-PortalDB_*.sql`, `install/Backup-ServerDB_
 ---
 
 ## Offene TODOs
-- Allianz-Verwaltung (nur Grundstruktur vorhanden)
-- Politik (Sektorkommandant, Sektorgebäude)
-- Handel-Seite
+- (Allianz, Politik, Handel sind inzwischen umgesetzt – siehe jeweilige Abschnitte)
 
 ---
 
@@ -563,3 +561,14 @@ Backups zur Referenz: `install/Backup-PortalDB_*.sql`, `install/Backup-ServerDB_
 
 ## Rückreise nach Rückruf (geprüft 13.12.2026)
 - `FleetDispatcher::recall`: unterwegs → Rückreise = bereits geflogene KT (`ticks_total − arrives_in_ticks`), vor dem ersten KT sofort daheim, verteidigend → volle Strecke. Identisch mit de_2.0 (`zeit = gesrzeit − zeit`; nur die nicht übernommene Spezialisierung spec5 zieht 1 KT ab). Live geprüft (sde, 8 Rückrufe): geflogene KT = Rückreise-KT, auch in Echtzeit symmetrisch.
+
+## Allianzprojekte, Kasse, Aufgaben, Geschenk, Chronik (Original ally_bldg/ally_finance/wt_allyjobs/ally_dailygift/ally_history, Stand: 13.12.2026)
+- **`src/Core/AllianceProjects.php`** ist die EINZIGE Stelle für die Regeln. Server-Option `alliance_projects_enabled` (Default 1, Admin → Server → Allgemein) schaltet alles ab, auch den Kampfbonus. Allianzseite: Tabs „Projekte“, „Kasse“, „Chronik“ + Karten „Allianzaufgabe“ / „Tägliches Allianzgeschenk“ unter der Übersicht (`game/partials/alliance_ap.php`, CSS `.ap-*`). Aktionen in `AllianceController` (deposit, treasuryGoal, treasuryRemind, buildProject, convert, claimGift; alle mit CSRF über `apStart`).
+- **Kasse**: Mitglieder zahlen Tronic ein (`alliances.tronic_depot`, je Mitglied `alliance_members.tronic_paid`). Leader/Co-Leader setzen ein Zahlungsziel je Mitglied (`tronic_goal`) und mahnen per Systemnachricht.
+- **Allianzartefakte** (`alliances.artifacts`): alle `alliance_artifact_interval_wt` (96) WT +1 für jede Allianz, +1 je erfüllter Aufgabe, +1…4 je abgeholtem Tagesgeschenk.
+- **Projekte** (`alliance_projects`, `PROJECTS`): Stufe n kostet Artefaktpreis × n + Tronicpreis × n aus der Kasse, bauen dürfen Leader/Co-Leader, +10 Relevanz je Ausbau, Chronik + Nachricht an alle. Sektorraumbasis (Voraussetzung), Leitzentrale Feuroka (+1 % Feuerkraft/Stufe, max 10), Bloroka (+1 % EMP/Stufe, max 10), Diplomatiezentrum (2 %/Stufe der Leitzentralen jedes Bündnispartners, max 50), Notfallrohstoffkonverter (Verlust 50 − Stufe %, Wert M1:D2:I3:E4, im Projekte-Tab), Kollektorensynthetisierer (jeder Ausbau: alle aktuellen Mitglieder +1 Kollektor). Nicht übernommen: Projekte 2/5/7/8 (Systeme, die es hier nicht gibt), Item-Kosten.
+- **Abweichung**: Im Original wirken die Leitzentralen nur im Feldzug. Hier wirken sie im **Systemkampf** auf Schiffe (nicht Türme), Angriff und Verteidigung: `AllianceProjects::combatBonus()` → kt.php setzt `ally_fire`/`ally_emp` an Angreifer und Verteidigergruppen, `CombatEngine` multipliziert mit (1 + Kommandant + Allianz), je max. 50 %. `tests/combat_original_test.php` bleibt unberührt (ohne Bonus).
+- **Aufgaben** (Spalten `job_*` an `alliances`, `JOBS`): Rotation Kollektoren bauen → erobern → Punkte erhöhen → Missionen starten → Kriegsartefakte, je 480 WT. Ziele in `jobGoal` (Kollektoren bauen: 25 × max(5, Mitglieder) × (1 − min(0,8, WT/20.000)), min 25 – das Original nutzt den Rundenfortschritt, den es hier nicht gibt). Zähler-Hooks `jobCount()`: wt.php (fertige Kollektoren), kt.php (Kollektorraub, Kriegsartefakte), `Missions::start`; „Punkte“ wird live aus der Summe gelesen. `processWT()` (wt.php Schritt 5b, nach den Punkten): erfüllt → +100 + ⌊Rest-WT/10⌉ Relevanz und 1 Artefakt; abgelaufen → nächste Aufgabe ohne Belohnung. Nicht übernommen: DX-NPC- und Artefaktfusions-Aufgaben.
+- **Tagesgeschenk** (`players.ally_gift_day`, einmal je Kalendertag, bedingtes UPDATE): Stufe nach Relevanz (0/1000/…/5000) → Tronic Stufe+1, 1 Kriegsartefakt, (Stufe+1) × 1000 Turmerfahrung (`defense_xp`), Allianzartefakte 1/2/2/3/3/4. Nicht übernommen: Spielerartefakte, Titankerne, Auktionen.
+- **Chronik** (`alliance_history`): Gründung, Beitritt, Austritt, Rauswurf, Bündnis/Krieg/Frieden, Projekte, Aufgaben.
+- Auflösen, PlayerPurge (Auflösung) und Rundenreset leeren `alliance_projects`/`alliance_history`. Migration `2026-12-30_alliance_projects.sql` (server).

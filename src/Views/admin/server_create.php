@@ -644,6 +644,19 @@ $d = fn(string $key, mixed $fallback = '') =>
                     <span class="form-hint">Sektor-, Allianz-, Server- und serverübergreifender Chat</span>
                 </div>
                 <div class="form-group">
+                    <label>Allianzprojekte</label>
+                    <select name="cfg_alliance_projects_enabled">
+                        <option value="1" <?= (int)$d('alliance_projects_enabled') === 1 ? 'selected' : '' ?>>An</option>
+                        <option value="0" <?= (int)$d('alliance_projects_enabled') === 0 ? 'selected' : '' ?>>Aus</option>
+                    </select>
+                    <span class="form-hint">Allianzkasse, Artefakte, Projekte (u. a. Leitzentralen +% Kampfkraft), Aufgaben, tägliches Geschenk</span>
+                </div>
+                <div class="form-group">
+                    <label>Allianzartefakt alle (WT)</label>
+                    <input type="number" name="cfg_alliance_artifact_interval_wt" value="<?= $d('alliance_artifact_interval_wt') ?>" min="0" max="10000">
+                    <span class="form-hint">Jede Allianz erhält in diesem Abstand ein Allianzartefakt (Original 96), 0 = nie</span>
+                </div>
+                <div class="form-group">
                     <label>Rundenreset: nicht übernehmen ab (Tagen)</label>
                     <input type="number" name="cfg_round_purge_inactive_days" value="<?= $d('round_purge_inactive_days') ?>" min="0" max="365">
                     <span class="form-hint">Spieler ohne Login seit so vielen Tagen oder im Inaktivitäts-Urlaub werden beim Reset entfernt (Account bleibt). 0 = alle übernehmen. Löschmodus wird immer vollzogen.</span>

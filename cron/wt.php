@@ -186,6 +186,10 @@ function runWT(\DieEwigen\Core\Database $db, array $server, \DieEwigen\Core\Data
             'quantity'  => $totalQty,
         ], $cfg);
     }
+    // Allianzaufgabe „Kollektoren bauen“
+    foreach ($collectorsByPlayer as $pid => $totalQty) {
+        \DieEwigen\Core\AllianceProjects::jobCount($db, (int)$pid, 'build_collectors', (int)$totalQty);
+    }
     // Alles andere einzeln
     foreach ($nonCollectors as $item) {
         processFinished($db, $item, $cfg);
@@ -236,6 +240,15 @@ function runWT(\DieEwigen\Core\Database $db, array $server, \DieEwigen\Core\Data
     //    Sektoraufstieg, damit dieser die Punkte inkl. der Bauten dieses WT sieht.
     recalcAllPoints($db, $cfg, $portalDb);
     $mark('Punkte');
+
+    // 5b. Allianzen: Artefakte, Aufgaben (nach den Punkten – Aufgabe „Punkte erhöhen“)
+    try {
+        $wtNow = (int)$db->fetchValue("SELECT COALESCE(MAX(tick_number),0) FROM tick_log WHERE type='wt'") + 1;
+        \DieEwigen\Core\AllianceProjects::processWT($db, $cfg, $wtNow);
+    } catch (\Throwable $e) {
+        echo "[WT]  Allianzen: FEHLER " . $e->getMessage() . "\n";
+    }
+    $mark('Allianzen');
 
     // 6. Sektor-Aufstieg prüfen
     markPlayersForRelocation($db, $cfg);

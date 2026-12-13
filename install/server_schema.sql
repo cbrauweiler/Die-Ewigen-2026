@@ -57,6 +57,7 @@ CREATE TABLE IF NOT EXISTS `players` (
     `war_artifacts`            INT UNSIGNED NOT NULL DEFAULT 0,
     `collectors_stolen`        INT UNSIGNED NOT NULL DEFAULT 0,
     `sphere_moved_at`          DATETIME     DEFAULT NULL,
+    `ally_gift_day`            DATE         DEFAULT NULL,
     PRIMARY KEY (`id`),
     UNIQUE KEY `uq_account` (`account_id`),
     KEY `idx_sector` (`sector_id`),
@@ -291,6 +292,14 @@ CREATE TABLE IF NOT EXISTS `alliances` (
     `founder_id`  INT UNSIGNED NOT NULL,
     `description` TEXT         DEFAULT NULL,
     `created_at`  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `tronic_depot` INT UNSIGNED NOT NULL DEFAULT 0,
+    `tronic_goal`  INT UNSIGNED NOT NULL DEFAULT 0,
+    `artifacts`    INT UNSIGNED NOT NULL DEFAULT 0,
+    `relevance`    INT UNSIGNED NOT NULL DEFAULT 0,
+    `job_type`     VARCHAR(20)  DEFAULT NULL,
+    `job_goal`     BIGINT UNSIGNED NOT NULL DEFAULT 0,
+    `job_progress` BIGINT UNSIGNED NOT NULL DEFAULT 0,
+    `job_wt_left`  INT NOT NULL DEFAULT 0,
     PRIMARY KEY (`id`),
     UNIQUE KEY `uq_name` (`name`),
     UNIQUE KEY `uq_tag`  (`tag`),
@@ -303,6 +312,7 @@ CREATE TABLE IF NOT EXISTS `alliance_members` (
     `player_id`   INT UNSIGNED NOT NULL,
     `role`        ENUM('founder','co_leader','fleet_admin','member') NOT NULL DEFAULT 'member',
     `joined_at`   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `tronic_paid` INT UNSIGNED NOT NULL DEFAULT 0,
     PRIMARY KEY (`id`),
     UNIQUE KEY `uq_player`     (`player_id`),
     KEY `fk_am_alliance`       (`alliance_id`)
@@ -318,6 +328,23 @@ CREATE TABLE IF NOT EXISTS `alliance_requests` (
     PRIMARY KEY (`id`),
     UNIQUE KEY `uq_req`   (`alliance_id`, `player_id`),
     KEY `fk_req_player` (`player_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `alliance_projects` (
+    `alliance_id` INT UNSIGNED NOT NULL,
+    `project_key` VARCHAR(20)  NOT NULL,
+    `level`       SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+    PRIMARY KEY (`alliance_id`, `project_key`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `alliance_history` (
+    `id`          INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `alliance_id` INT UNSIGNED NOT NULL,
+    `kind`        VARCHAR(20)  NOT NULL,
+    `text`        VARCHAR(255) NOT NULL,
+    `created_at`  DATETIME     NOT NULL,
+    PRIMARY KEY (`id`),
+    KEY `idx_alliance` (`alliance_id`, `id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `alliance_diplomacy` (

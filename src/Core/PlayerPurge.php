@@ -70,7 +70,7 @@ final class PlayerPurge
                     $db->execute("UPDATE alliance_members SET role = 'founder' WHERE alliance_id = ? AND player_id = ?",
                         [$aid, (int)$next['player_id']]);
                 } else {
-                    foreach (['alliance_requests', 'alliance_members'] as $t) {
+                    foreach (['alliance_requests', 'alliance_members', 'alliance_projects', 'alliance_history'] as $t) {
                         try { $db->execute("DELETE FROM {$t} WHERE alliance_id = ?", [$aid]); } catch (\Throwable) {}
                     }
                     try { $db->execute("DELETE FROM alliance_diplomacy WHERE alliance_id = ? OR target_alliance_id = ?", [$aid, $aid]); } catch (\Throwable) {}

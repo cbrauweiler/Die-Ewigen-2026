@@ -234,6 +234,7 @@ function renderFlashMessages($error, $success): void {
 $tabs = ['overview' => '◈ Übersicht', 'members' => '♟ Mitglieder', 'diplomacy' => '⚖ Diplomatie'];
 if ($canManage) $tabs['requests'] = '✉ Anfragen';
 $tabs['fleets'] = '⚔ Flotten';
+if (!empty($apOn)) { $tabs['projects'] = '🛰 Projekte'; $tabs['treasury'] = '💰 Kasse'; $tabs['history'] = '📜 Chronik'; }
 ?>
 <div style="display:flex; gap:0; border-bottom:1px solid var(--border); margin-bottom:1.25rem; overflow-x:auto;">
     <?php foreach ($tabs as $key => $label): ?>
@@ -381,6 +382,7 @@ $tabs['fleets'] = '⚔ Flotten';
 </div>
 <?php endif; ?>
 
+<?php if (!empty($apOn)) { $apPart = 'overview'; require ROOT . '/src/Views/game/partials/alliance_ap.php'; } ?>
 
 <?php elseif ($tab === 'members'): ?>
 <!-- ────────────────────────────────────────────────────── TAB: MITGLIEDER ── -->
@@ -949,6 +951,9 @@ $raceNamesAll = array_map(fn($r) => $r['name'] ?? '', $allRaces ?? (require ROOT
 <?php else: ?>
 <div class="text-muted text-sm" style="margin-top:0.5rem;">Die einzelnen Flotten der Mitglieder sehen nur Leader, Co-Leader und Fleet Commander.</div>
 <?php endif; ?>
+
+<?php elseif (in_array($tab, ['projects', 'treasury', 'history'], true)): ?>
+<?php $apPart = $tab; require ROOT . '/src/Views/game/partials/alliance_ap.php'; ?>
 
 <?php endif; ?>
 <!-- ────────────────────────────────────────────────────────────────────────── -->

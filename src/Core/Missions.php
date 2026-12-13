@@ -561,6 +561,7 @@ final class Missions
             $db->rollback();
             throw $e;
         }
+        AllianceProjects::jobCount($db, (int)$player['id'], 'missions', 1);   // Allianzaufgabe „Missionen starten“
         return ['ok' => true, 'mission' => $m, 'cargo_pct' => $cargoPct, 'duration' => $duration];
     }
 

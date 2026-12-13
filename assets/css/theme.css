@@ -1167,3 +1167,28 @@ details.sp-sec > summary:hover .card-title, details.sp-sec > summary:focus-visib
 .bal-mix-row { display: grid; grid-template-columns: 110px 1fr; align-items: center; gap: .6rem; margin: .45rem 0; font-size: .85rem; }
 .bal-mix { display: flex; height: 14px; border-radius: 4px; overflow: hidden; gap: 1px; background: rgba(255,255,255,.04); }
 @media (max-width: 520px) { .bal-cols { grid-template-columns: 1fr; } }
+
+/* Allianzprojekte, Kasse, Aufgabe, Geschenk, Chronik (game/partials/alliance_ap.php) */
+.ap-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 0.6rem; }
+.ap-stats > div { display: flex; flex-direction: column; gap: 0.15rem; padding: 0.5rem 0.75rem; background: var(--bg-mid); border-radius: var(--radius); border: 1px solid rgba(var(--accent-rgb), 0.2); }
+.ap-stats b { font-size: 1.1rem; color: var(--accent); font-variant-numeric: tabular-nums; }
+.ap-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 1rem; }
+.ap-proj { display: flex; flex-direction: column; gap: 0.45rem; }
+.ap-proj p { margin: 0; }
+.ap-proj form { margin-top: auto; }
+.ap-proj.ap-built { border-color: rgba(var(--accent-rgb), 0.45); }
+.ap-proj-head, .ap-job-head { display: flex; align-items: center; gap: 0.5rem; }
+.ap-ico { font-size: 1.3rem; }
+.ap-lv { margin-left: auto; font-size: 0.75rem; color: var(--text-muted); white-space: nowrap; }
+.ap-cost { font-size: 0.8rem; color: var(--text-dim); }
+.ap-gift { margin: 0.4rem 0 0.8rem 1.1rem; font-size: 0.85rem; }
+.ap-inline, .ap-conv { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.ap-inline input, .ap-conv input { width: 9rem; flex: 0 0 auto; margin: 0; }
+.ap-conv select { width: auto; flex: 0 0 auto; margin: 0; }
+.ap-stats .mh-lbl { font-size: 0.72rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; }
+.ap-table { width: 100%; font-size: 0.82rem; }
+.ap-table td, .ap-table th { padding: 0.35rem 0.5rem; text-align: left; }
+.ap-table td:nth-child(2), .ap-table td:nth-child(3) { font-variant-numeric: tabular-nums; }
+.ap-history { list-style: none; margin: 0; padding: 0; font-size: 0.84rem; }
+.ap-history li { padding: 0.35rem 0; border-bottom: 1px solid var(--border); }
+.ap-h-time { color: var(--text-muted); font-size: 0.75rem; margin-right: 0.5rem; font-variant-numeric: tabular-nums; }

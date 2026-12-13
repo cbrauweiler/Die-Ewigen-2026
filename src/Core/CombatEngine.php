@@ -105,13 +105,15 @@ class CombatEngine
             $fleet = self::cleanFleet($att['fleet'] ?? []);
             $tt    = self::buildRaceTT($techtree, $race);
             $bonus = 1 + self::commanderBonusSingle((int)($att['commander_att'] ?? 0));
+            // Allianz-Leitzentralen (Feuroka/Bloroka): additiv zum Kommandantenbonus
+            [$aFire, $aEmp] = self::allyBonus($att);
             $eff   = self::calcEfficiency($fleet, $tt, $race, $uanz);
             foreach ($fleet as $k => $q) {
                 $s = $tt[$k]['stats'] ?? [];
                 $attUnits[] = ['g' => $gi, 'k' => $k, 'q' => $q, 'w' => $eff[$k] ?? 1.0, 'lr' => $lossRed[$race] ?? 0.0,
                     'hp'  => $q * (float)($s['hp'] ?? 0),
-                    'aw'  => $q * ($eff[$k] ?? 1.0) * (float)($s['attack'] ?? 0) * $bonus,
-                    'emp' => $q * ($eff[$k] ?? 1.0) * (float)($s['emp'] ?? 0) * $bonus];
+                    'aw'  => $q * ($eff[$k] ?? 1.0) * (float)($s['attack'] ?? 0) * ($bonus + $aFire),
+                    'emp' => $q * ($eff[$k] ?? 1.0) * (float)($s['emp'] ?? 0) * ($bonus + $aEmp)];
             }
         }
         $defUnits = [];
@@ -123,14 +125,15 @@ class CombatEngine
             // Mehrere Flotten eines Spielers in einer Gruppe (Ziel daheim): jede mit eigenem
             // Kommandanten → Bonus je Klasse nach Stückzahl gewichtet (Original: je Flotte).
             $partBonus = self::partBonus($grp['parts'] ?? []);
+            [$aFire, $aEmp] = self::allyBonus($grp);
             $eff   = self::calcEfficiency($fleet, $tt, $race, $uanz);
             foreach ($fleet as $k => $q) {
                 $s = $tt[$k]['stats'] ?? [];
                 $b = $partBonus[$k] ?? $bonus;
                 $defUnits[] = ['g' => $gi, 'k' => $k, 'q' => $q, 'w' => $eff[$k] ?? 1.0, 'lr' => $lossRed[$race] ?? 0.0,
                     'hp'  => $q * (float)($s['hp'] ?? 0) * (1 + $defBonus),
-                    'aw'  => $q * ($eff[$k] ?? 1.0) * (float)($s['attack'] ?? 0) * $b,
-                    'emp' => $q * ($eff[$k] ?? 1.0) * (float)($s['emp'] ?? 0) * $b];
+                    'aw'  => $q * ($eff[$k] ?? 1.0) * (float)($s['attack'] ?? 0) * ($b + $aFire),
+                    'emp' => $q * ($eff[$k] ?? 1.0) * (float)($s['emp'] ?? 0) * ($b + $aEmp)];
             }
         }
         // Türme gehören dem Ziel: dessen Rasse und eigene Turmerfahrung (Original defenseexp)
@@ -593,6 +596,12 @@ class CombatEngine
     private static function commanderBonusSingle(int $exp): float
     {
         return Commander::bonus($exp);
+    }
+
+    /** Allianz-Leitzentralen einer Seite/Gruppe: [Feuer, EMP] als Anteil (0.05 = +5 %), je max. 50 %. */
+    private static function allyBonus(array $side): array
+    {
+        return [max(0.0, min(0.5, (float)($side['ally_fire'] ?? 0))), max(0.0, min(0.5, (float)($side['ally_emp'] ?? 0)))];
     }
 
     /** [key => 1 + gewichteter Bonus] aus [['fleet' => [...], 'commander_def' => xp], …]. */

@@ -372,6 +372,18 @@ function resolveCombat(\DieEwigen\Core\Database $db, array $fleets, int $targetI
         }
     }
 
+    // Allianz-Leitzentralen (Feuroka/Bloroka, + Bündnispartner über das Diplomatiezentrum)
+    $allyBonus = \DieEwigen\Core\AllianceProjects::combatBonus($db,
+        array_merge(array_map(fn($a) => (int)$a['player']['id'], $attackers), array_map(fn($g) => (int)$g['player_id'], $defGroups)), $cfg);
+    foreach ($attackers as $i => $a) {
+        $b = $allyBonus[(int)$a['player']['id']] ?? null;
+        if ($b) { $attackers[$i]['ally_fire'] = $b['fire']; $attackers[$i]['ally_emp'] = $b['emp']; }
+    }
+    foreach ($defGroups as $i => $g) {
+        $b = $allyBonus[(int)$g['player_id']] ?? null;
+        if ($b) { $defGroups[$i]['ally_fire'] = $b['fire']; $defGroups[$i]['ally_emp'] = $b['emp']; }
+    }
+
     $defender = [
         'fleet'         => $defFleetAll,
         'towers'        => $defTowers,
@@ -595,6 +607,7 @@ function resolveCombat(\DieEwigen\Core\Database $db, array $fleets, int $targetI
                 // Zähler für die Fortschrittsbelohnung „Erbeute Kollektoren“
                 try {
                     $db->execute("UPDATE players SET collectors_stolen = collectors_stolen + ? WHERE id = ?", [$myStolen, $pid]);
+                    \DieEwigen\Core\AllianceProjects::jobCount($db, (int)$pid, 'steal_collectors', (int)$myStolen);
                 } catch (\Throwable) {
                 }
                 $fShips = $updatedFleetJson[$fleetRow['id']] ?? (json_decode($fleetRow['ships_json'] ?? '{}', true) ?? []);
@@ -674,6 +687,7 @@ function resolveCombat(\DieEwigen\Core\Database $db, array $fleets, int $targetI
         if ($n <= 0) continue;
         try {
             $db->execute("UPDATE players SET war_artifacts = war_artifacts + ? WHERE id = ?", [$n, $pid]);
+            \DieEwigen\Core\AllianceProjects::jobCount($db, (int)$pid, 'war_artifacts', (int)$n);
             echo "[KT]  Spieler #{$pid} erhält {$n} Kriegsartefakt(e).\n";
         } catch (\Throwable $e) {
             echo "[KT]  Kriegsartefakte nicht gespeichert (Migration 2026-12-13_war_artifacts fehlt?): {$e->getMessage()}\n";

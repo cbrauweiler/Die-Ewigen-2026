@@ -198,6 +198,7 @@ class RoundManager
             'intel_probes', 'intel_agents', 'intel_missions', 'intel_reports', 'intel_probe_history', 'intel_target_status', 'intel_sabotage',
             'battle_reports', 'hyperfunk', 'messages',
             'alliance_diplomacy', 'alliance_requests', 'alliance_members', 'alliances',
+            'alliance_projects', 'alliance_history',
             'sector_buildings', 'sector_build_queue',
             'sector_ships', 'sector_probes', 'sector_probe_reports', 'sector_votes',
             'sector_resources', 'sector_fleets',
@@ -243,6 +244,7 @@ class RoundManager
 
         // Kommandanten-Erfahrung (Flotten + Türme) gilt je Runde
         try { $db->execute("UPDATE players SET defense_xp = 0"); } catch (\Throwable) {}
+        try { $db->execute("UPDATE players SET ally_gift_day = NULL"); } catch (\Throwable) {}
 
         // Für die nächste Runde gewählte Spielernamen/Rassen übernehmen
         $this->applyNextRoundSettings($serverId, $db);

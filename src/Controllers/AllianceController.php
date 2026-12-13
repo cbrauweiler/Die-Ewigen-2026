@@ -90,7 +90,7 @@ class AllianceController extends GameController
         $page = 'alliance';
         $tab  = $params['tab'] ?? 'overview';
 
-        $validTabs = ['overview', 'members', 'requests', 'diplomacy', 'fleets', 'join'];
+        $validTabs = ['overview', 'members', 'requests', 'diplomacy', 'fleets', 'projects', 'treasury', 'history', 'join'];
         if (!in_array($tab, $validTabs)) $tab = 'overview';
 
         $db       = Database::server($this->slug);
@@ -237,7 +237,114 @@ class AllianceController extends GameController
             }
         }
 
+        // Allianzprojekte, Kasse, Aufgabe, Geschenk, Chronik (Core\AllianceProjects)
+        $apOn = $alliance && \DieEwigen\Core\AllianceProjects::enabled($this->serverCfg);
+        if (!$apOn && in_array($tab, ['projects', 'treasury', 'history'], true)) $tab = 'overview';
+        $apLevels = []; $apJob = null; $apGift = null; $apTreasury = []; $apHistory = []; $apRes = [];
+        if ($apOn) {
+            $AP = \DieEwigen\Core\AllianceProjects::class;
+            $apLevels = $AP::levels($db, (int)$alliance['id']);
+            if ($tab === 'overview') {
+                if (isset($AP::JOBS[$alliance['job_type'] ?? ''])) {
+                    $apJob = $AP::JOBS[$alliance['job_type']] + [
+                        'type' => $alliance['job_type'], 'goal' => (int)$alliance['job_goal'],
+                        'progress' => $AP::jobProgress($db, $alliance), 'left' => (int)$alliance['job_wt_left'],
+                    ];
+                }
+                $tier = $AP::giftTier((int)$alliance['relevance']);
+                $apGift = ['tier' => $tier, 'content' => $AP::giftContent($tier),
+                           'available' => $AP::giftAvailable($this->player)];
+            } elseif ($tab === 'treasury') {
+                $apTreasury = $db->fetchAll(
+                    "SELECT am.player_id, am.tronic_paid, am.role, p.player_name
+                     FROM alliance_members am JOIN players p ON p.id = am.player_id
+                     WHERE am.alliance_id = ? ORDER BY am.tronic_paid DESC, p.player_name", [$alliance['id']]);
+                $apRes = $db->fetchOne("SELECT tronic FROM resources WHERE player_id = ?", [$pid]) ?: ['tronic' => 0];
+            } elseif ($tab === 'projects') {
+                $apRes = $db->fetchOne("SELECT multiplex, dyharra, iradium, eternium FROM resources WHERE player_id = ?", [$pid]) ?: [];
+            } elseif ($tab === 'history') {
+                $apHistory = $AP::historyList($db, (int)$alliance['id'], 200);
+            }
+        }
+
         $this->render('alliance', get_defined_vars());
+    }
+
+    // ─── ALLIANZPROJEKTE / KASSE / GESCHENK ─────────────────────────────────────
+
+    /** Gemeinsamer Einstieg: init, CSRF, Allianz, Schalter. Gibt [db, allianz] zurück. */
+    private function apStart(array $params, string $tab, bool $leaders = false): array
+    {
+        if (!$this->init($params['slug'])) exit;
+        \DieEwigen\Core\Csrf::verifyOrFail();
+        $db = Database::server($this->slug);
+        $alliance = $this->myAlliance($db, (int)$this->player['id']);
+        if (!$alliance) $this->redirectWithError($this->slug, 'Du bist in keiner Allianz.');
+        if (!\DieEwigen\Core\AllianceProjects::enabled($this->serverCfg)) $this->redirectWithError($this->slug, 'Allianzprojekte sind auf diesem Server abgeschaltet.');
+        if ($leaders && !in_array($alliance['my_role'], ['founder', 'co_leader'], true)) $this->redirectWithError($this->slug, 'Keine Berechtigung.', $tab);
+        return [$db, $alliance];
+    }
+
+    public function deposit(array $params): void
+    {
+        [$db, $a] = $this->apStart($params, 'treasury');
+        $amount = (int)($_POST['amount'] ?? 0);
+        $r = \DieEwigen\Core\AllianceProjects::deposit($db, (int)$this->player['id'], (int)$a['id'], $amount);
+        if (!$r['ok']) $this->redirectWithError($this->slug, $r['error'], 'treasury');
+        $this->redirectWithSuccess($this->slug, number_format($amount, 0, ',', '.') . ' Tronic eingezahlt.', 'treasury');
+    }
+
+    public function treasuryGoal(array $params): void
+    {
+        [$db, $a] = $this->apStart($params, 'treasury', true);
+        $goal = max(0, min(99999999, (int)($_POST['goal'] ?? 0)));
+        $db->execute("UPDATE alliances SET tronic_goal = ? WHERE id = ?", [$goal, $a['id']]);
+        $this->redirectWithSuccess($this->slug, 'Zahlungsziel gespeichert.', 'treasury');
+    }
+
+    public function treasuryRemind(array $params): void
+    {
+        [$db, $a] = $this->apStart($params, 'treasury', true);
+        $target = $db->fetchOne(
+            "SELECT am.tronic_paid, p.player_name FROM alliance_members am JOIN players p ON p.id = am.player_id
+             WHERE am.player_id = ? AND am.alliance_id = ?", [(int)($params['id'] ?? 0), $a['id']]);
+        if (!$target) $this->redirectWithError($this->slug, 'Mitglied nicht gefunden.', 'treasury');
+        $goal = (int)$a['tronic_goal'];
+        if ((int)$target['tronic_paid'] >= $goal) $this->redirectWithError($this->slug, 'Dieses Mitglied hat das Zahlungsziel erreicht.', 'treasury');
+        $this->notifyPlayer($db, (int)$params['id'], '💰 Mahnung der Allianzkasse',
+            "{$this->player['player_name']} erinnert dich an das Zahlungsziel der Allianz [{$a['tag']}]: "
+            . number_format($goal, 0, ',', '.') . " Tronic je Mitglied, eingezahlt hast du "
+            . number_format((int)$target['tronic_paid'], 0, ',', '.') . ".");
+        $this->redirectWithSuccess($this->slug, "{$target['player_name']} wurde gemahnt.", 'treasury');
+    }
+
+    public function buildProject(array $params): void
+    {
+        [$db, $a] = $this->apStart($params, 'projects', true);
+        $r = \DieEwigen\Core\AllianceProjects::build($db, (int)$a['id'], (string)($params['key'] ?? ''), (string)$this->player['player_name']);
+        if (!$r['ok']) $this->redirectWithError($this->slug, $r['error'], 'projects');
+        $name = \DieEwigen\Core\AllianceProjects::PROJECTS[$params['key']]['name'];
+        $this->redirectWithSuccess($this->slug, "{$name} auf Stufe {$r['level']} ausgebaut.", 'projects');
+    }
+
+    public function convert(array $params): void
+    {
+        [$db, $a] = $this->apStart($params, 'projects');
+        $r = \DieEwigen\Core\AllianceProjects::convert($db, (int)$this->player['id'], (int)$a['id'],
+            (string)($_POST['src'] ?? ''), (string)($_POST['tgt'] ?? ''), (int)($_POST['pay'] ?? 0));
+        if (!$r['ok']) $this->redirectWithError($this->slug, $r['error'], 'projects');
+        $N = \DieEwigen\Core\AllianceProjects::RES_NAMES;
+        $this->redirectWithSuccess($this->slug, 'Umgewandelt: ' . number_format($r['pay'], 0, ',', '.') . ' ' . $N[$_POST['src']]
+            . ' → ' . number_format($r['get'], 0, ',', '.') . ' ' . $N[$_POST['tgt']] . " (Verlust {$r['loss']} %).", 'projects');
+    }
+
+    public function claimGift(array $params): void
+    {
+        [$db, $a] = $this->apStart($params, 'overview');
+        $r = \DieEwigen\Core\AllianceProjects::claimGift($db, (int)$this->player['id'], (int)$a['id']);
+        if (!$r['ok']) $this->redirectWithError($this->slug, $r['error']);
+        $this->redirectWithSuccess($this->slug, "Allianzgeschenk erhalten: {$r['tronic']} Tronic, {$r['war_artifacts']} Kriegsartefakt, "
+            . number_format($r['defense_xp'], 0, ',', '.') . " Turmerfahrung, {$r['artifacts']} Allianzartefakt(e) für die Allianz.");
     }
 
     // ─── CREATE ─────────────────────────────────────────────────────────────────
@@ -292,6 +399,7 @@ class AllianceController extends GameController
             $this->redirectWithError($this->slug, 'Fehler beim Erstellen der Allianz.');
         }
 
+        \DieEwigen\Core\AllianceProjects::history($db, (int)$aid, 'member', "{$this->player['player_name']} gründet die Allianz.");
         $this->redirectWithSuccess($this->slug, "Allianz [{$tag}] {$name} gegründet!");
     }
 
@@ -402,6 +510,8 @@ class AllianceController extends GameController
                 '◈ Aufnahme in Allianz',
                 "Deine Beitrittsanfrage bei [{$alliance['tag']}] {$alliance['name']} wurde angenommen. Willkommen!"
             );
+            $newName = (string)$db->fetchValue("SELECT player_name FROM players WHERE id = ?", [(int)$request['player_id']]);
+            \DieEwigen\Core\AllianceProjects::history($db, (int)$alliance['id'], 'member', "{$newName} tritt der Allianz bei.");
             $this->redirectWithSuccess($this->slug, 'Mitglied aufgenommen.', 'requests');
         }
 
@@ -433,6 +543,7 @@ class AllianceController extends GameController
         }
 
         $db->execute("DELETE FROM alliance_members WHERE player_id = ?", [$pid]);
+        \DieEwigen\Core\AllianceProjects::history($db, (int)$alliance['id'], 'member', "{$this->player['player_name']} verlässt die Allianz.");
         $this->redirectWithSuccess($this->slug, 'Du hast die Allianz verlassen.');
     }
 
@@ -471,6 +582,7 @@ class AllianceController extends GameController
             "DELETE FROM alliance_members WHERE player_id = ? AND alliance_id = ?",
             [$targetId, $alliance['id']]
         );
+        \DieEwigen\Core\AllianceProjects::history($db, (int)$alliance['id'], 'member', "{$target['player_name']} wird von {$this->player['player_name']} entfernt.");
         $this->redirectWithSuccess(
             $this->slug,
             htmlspecialchars($target['player_name']) . ' wurde aus der Allianz entfernt.',
@@ -632,6 +744,8 @@ class AllianceController extends GameController
             "Allianz [{$alliance['tag']}] {$alliance['name']} hat euren Bündnisvorschlag angenommen. Das Bündnis ist jetzt aktiv."
         );
 
+        \DieEwigen\Core\AllianceProjects::history($db, (int)$alliance['id'], 'diplomacy', "Bündnis mit [{$initiator['tag']}] {$initiator['name']} geschlossen.");
+        \DieEwigen\Core\AllianceProjects::history($db, $initiatorId, 'diplomacy', "Bündnis mit [{$alliance['tag']}] {$alliance['name']} geschlossen.");
         $this->redirectWithSuccess($this->slug, 'Bündnis angenommen.', 'diplomacy');
     }
 
@@ -693,6 +807,8 @@ class AllianceController extends GameController
             "Allianz [{$alliance['tag']}] {$alliance['name']} hat euch den Krieg erklärt!"
         );
 
+        \DieEwigen\Core\AllianceProjects::history($db, (int)$alliance['id'], 'diplomacy', "Krieg gegen [{$target['tag']}] {$target['name']} erklärt.");
+        \DieEwigen\Core\AllianceProjects::history($db, $targetId, 'diplomacy', "[{$alliance['tag']}] {$alliance['name']} erklärt uns den Krieg.");
         $this->redirectWithSuccess($this->slug, "Krieg gegen [{$target['tag']}] {$target['name']} erklärt!", 'diplomacy');
     }
 
@@ -730,6 +846,8 @@ class AllianceController extends GameController
                 "Das Bündnis mit [{$other['tag']}] {$other['name']} wurde beendet.");
             $this->notifyAllMembers($db, $otherId, '⚖ Bündnis aufgehoben',
                 "Allianz [{$alliance['tag']}] {$alliance['name']} hat das Bündnis beendet.");
+            \DieEwigen\Core\AllianceProjects::history($db, (int)$alliance['id'], 'diplomacy', "Bündnis mit [{$other['tag']}] {$other['name']} beendet.");
+            \DieEwigen\Core\AllianceProjects::history($db, $otherId, 'diplomacy', "[{$alliance['tag']}] {$alliance['name']} beendet das Bündnis.");
             $this->redirectWithSuccess($this->slug, "Bündnis mit [{$other['tag']}] {$other['name']} beendet.", 'diplomacy');
         }
 
@@ -747,6 +865,8 @@ class AllianceController extends GameController
                 "Der Krieg mit [{$other['tag']}] {$other['name']} ist beendet. Ihr habt das Friedensangebot angenommen.");
             $this->notifyAllMembers($db, $otherId, '🕊 Frieden',
                 "Der Krieg mit [{$alliance['tag']}] {$alliance['name']} ist beendet. Euer Friedensangebot wurde angenommen.");
+            \DieEwigen\Core\AllianceProjects::history($db, (int)$alliance['id'], 'diplomacy', "Frieden mit [{$other['tag']}] {$other['name']} geschlossen.");
+            \DieEwigen\Core\AllianceProjects::history($db, $otherId, 'diplomacy', "Frieden mit [{$alliance['tag']}] {$alliance['name']} geschlossen.");
             $this->redirectWithSuccess($this->slug, "Frieden mit [{$other['tag']}] {$other['name']} geschlossen.", 'diplomacy');
         }
 
@@ -841,6 +961,10 @@ class AllianceController extends GameController
             $db->execute("DELETE FROM alliance_requests  WHERE alliance_id=?", [$aid]);
             $db->execute("DELETE FROM alliance_members   WHERE alliance_id=?", [$aid]);
             $db->execute("DELETE FROM alliances          WHERE id=?",          [$aid]);
+            try {
+                $db->execute("DELETE FROM alliance_projects WHERE alliance_id=?", [$aid]);
+                $db->execute("DELETE FROM alliance_history  WHERE alliance_id=?", [$aid]);
+            } catch (\Throwable) {}
             $db->commit();
         } catch (\Throwable) {
             $db->rollback();
