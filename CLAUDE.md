@@ -122,10 +122,11 @@
 ---
 
 ## Erhabener & Rundenende (Stand: 13.12.2026)
-- `cron/wt.php::checkVictory` (je WT, nach der Punkteberechnung) vergibt/entzieht nur den Titel: A kein Erhabener → Führender ab `victory_erhabener_pts` bekommt ihn, B unter die Grenze gefallen → Titel weg, C überholt → Titel wechselt, Haltezeit von vorn, D gleicher Erhabener → nur `rank_label` halten.
-- **Countdown in KT** (`victory_erhabener_kts`, Admin-Feld „Haltedauer (KT)“): `cron/kt.php` (runKT) verringert `erhabener.wts_remaining` (Spaltenname historisch) je KT. Bei 0 → **`RoundManager::finishRound()`** = EINZIGE Stelle fürs Rundenende: Erhabener inaktiv, `rank_label` „🏆 Der Erhabene“, `ticks_enabled = 0` (Status bleibt `active`), Ruhmeshalle festhalten, Nachricht an alle Menschen, ggf. Auto-Battleround einplanen.
-- Bis 13.12.2026 zählten WT und KT gleichzeitig herunter, der KT-Pfad setzte `servers.status = 'finished'` (sonst nirgends behandelt) ohne Ticks auszuschalten. Die alte, nie aufgerufene `checkVictory` in kt.php ist entfernt.
-- Anzeige „(noch X KT)“ in Übersicht und Rangliste.
+- **Alles in `cron/wt.php::checkVictory`** (je WT, nach der Punkteberechnung): A kein Erhabener → Führender ab `victory_erhabener_pts` bekommt den Titel, B unter die Grenze gefallen → Titel weg, C überholt → Titel wechselt, Haltezeit von vorn, D gleicher Erhabener → `erhabener.wts_remaining` − 1.
+- **Haltedauer in WT** (`victory_erhabener_kts` – Key-Name historisch, Admin-Feld „Haltedauer (WT)“). Der KT fasst den Countdown NICHT an.
+- Bei 0 → **`RoundManager::finishRound()`** = EINZIGE Stelle fürs Rundenende: Erhabener inaktiv, `rank_label` „🏆 Der Erhabene“, `ticks_enabled = 0` (Status bleibt `active`), Ruhmeshalle festhalten, Nachricht an alle Menschen, ggf. Auto-Battleround einplanen. wt.php schreibt vorher die gepufferten WT-Nachrichten.
+- Bis 13.12.2026 zählte zusätzlich `kt.php` je KT herunter und setzte bei 0 `servers.status = 'finished'` (sonst nirgends behandelt) ohne Ticks auszuschalten – entfernt, ebenso die nie aufgerufene `checkVictory` in kt.php.
+- Anzeige „(noch X WT)“ in Übersicht und Rangliste.
 
 ---
 
@@ -158,7 +159,7 @@
 | `collector_steal_pct` | 15 | Max. % Kollektoren stehlbar |
 | `recyclotron_rate` | – | % der vernichteten FP als Ressourcen |
 | `victory_erhabener_pts` | – | Mindestpunkte für Erhabenen-Titel |
-| `victory_erhabener_kts` | 1440 | Haltedauer des Erhabenen in KT |
+| `victory_erhabener_kts` | 1440 | Haltedauer des Erhabenen in WT (Key-Name historisch) |
 
 ### Träger/Support pro Schiff (rassenspezifisch im Techtree)
 | Feld | Bedeutung |

@@ -594,9 +594,9 @@ $d = fn(string $key, mixed $fallback = '') =>
                     <span class="form-hint">0 = gleich wie Zielwert</span>
                 </div>
                 <div class="form-group">
-                    <label>Haltedauer (KT)</label>
+                    <label>Haltedauer (WT)</label>
                     <input type="number" name="cfg_victory_erhabener_kts" value="<?= $d('victory_erhabener_kts') ?>" min="1">
-                    <span class="form-hint">KT die der Erhabene ununterbrochen Führung halten muss</span>
+                    <span class="form-hint">WT, die der Erhabene ununterbrochen die Führung halten muss</span>
                 </div>
             </div>
         </div>

@@ -247,7 +247,7 @@ function toggleAnn(id) {
         <?php if ($vicWts > 0): ?>
         <div class="ov-row">
             <span class="ov-lbl">Haltezeit</span>
-            <span style="color:var(--gold); font-weight:600;"><?= number_format($vicWts, 0, ",", ".") ?> KT</span>
+            <span style="color:var(--gold); font-weight:600;"><?= number_format($vicWts, 0, ",", ".") ?> WT</span>
         </div>
         <?php endif; ?>
         <?php if ($erhabenerId): ?>
@@ -259,7 +259,7 @@ function toggleAnn(id) {
                 echo htmlspecialchars($erh['player_name'] ?? '—');
                 ?>
                 <?php if ($erhabenerRemaining !== null): ?>
-                <span style="font-size:0.7rem; color:var(--text-muted);">(noch <?= $erhabenerRemaining ?> KT)</span>
+                <span style="font-size:0.7rem; color:var(--text-muted);">(noch <?= $erhabenerRemaining ?> WT)</span>
                 <?php endif; ?>
             </span>
         </div>

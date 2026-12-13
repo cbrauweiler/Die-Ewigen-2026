@@ -152,18 +152,8 @@ function runKT(\DieEwigen\Core\Database $db, array $server, \DieEwigen\Core\Data
     try { processSectorFleets($db); }
     catch (\Throwable $e) { echo "[KT]  Sektorflotten-Fehler: " . $e->getMessage() . "\n"; }
 
-    // Erhabener-Countdown (Haltedauer in KT): Titel vergibt/entzieht wt.php::checkVictory,
-    // das Rundenende macht RoundManager::finishRound (Ticks aus, Nachrichten, Ruhmeshalle)
-    try {
-        $db->execute("UPDATE erhabener SET wts_remaining = wts_remaining - 1 WHERE active=1 AND wts_remaining > 0");
-        $erh = $db->fetchOne("SELECT * FROM erhabener WHERE active=1");
-        if ($erh && (int)$erh['wts_remaining'] <= 0) {
-            (new \DieEwigen\Core\RoundManager($portalDb))->finishRound((int)$server['id'], $db, (int)$erh['player_id']);
-            echo "[KT]  RUNDENENDE: Spieler {$erh['player_id']} hat gewonnen!\n";
-        }
-    } catch (\Throwable $e) {
-        echo "[KT]  Erhabener-Countdown-Fehler: " . $e->getMessage() . "\n";
-    }
+    // Erhabener: Titel, Countdown (Haltedauer in WT) und Rundenende laufen in cron/wt.php::checkVictory
+    // bzw. RoundManager::finishRound – der KT fasst den Countdown nicht an.
 
     // Missionen (Missionszentrale): Restdauer in KT, fertige auswerten, Flottenslots freigeben
     try {

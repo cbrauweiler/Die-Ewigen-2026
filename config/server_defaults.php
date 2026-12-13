@@ -146,7 +146,7 @@ return [
     'victory_mode'          => 'points',  // 'points' oder 'ticks'
     'victory_value'         => 666666666,         // Punkte-Grenze ODER Anzahl WT (0=deaktiviert)
     'victory_erhabener_pts' => 0,         // Punkte die der Erhabene haben muss (0=victory_value)
-    'victory_erhabener_kts' => 1440,        // KT die der Erhabene die Führung halten muss
+    'victory_erhabener_kts' => 1440,        // WT, die der Erhabene die Führung halten muss (Key-Name historisch)
 
     // Punktesystem
     // -------------------------------------------------------------------------

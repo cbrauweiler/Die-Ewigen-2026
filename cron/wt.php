@@ -1167,7 +1167,7 @@ function checkVictory(\DieEwigen\Core\Database $db, array $cfg, \DieEwigen\Core\
             ["Der Erhabene", $leader['id']]);
         sendSystemMessage($db, $leader['id'], '👑 Der Erhabene',
             "Du hast {$thresholdPts} Punkte überschritten und trägst nun den Titel 'Der Erhabene'.\n" .
-            "Halte die Führung für {$erhabenDuration} KT um die Runde zu gewinnen!\n\n" .
+            "Halte die Führung für {$erhabenDuration} WT um die Runde zu gewinnen!\n\n" .
             "Du kannst gestürzt werden wenn:\n" .
             "• Deine Punkte unter {$thresholdPts} fallen\n" .
             "• Ein anderer Spieler mehr Punkte als du erreicht");
@@ -1198,7 +1198,7 @@ function checkVictory(\DieEwigen\Core\Database $db, array $cfg, \DieEwigen\Core\
             ]);
             sendSystemMessage($db, $leader['id'], '👑 Der Erhabene',
                 "Du hast den Titel 'Der Erhabene' übernommen!\n" .
-                "Halte die Führung für {$erhabenDuration} KT um die Runde zu gewinnen!");
+                "Halte die Führung für {$erhabenDuration} WT um die Runde zu gewinnen!");
             echo "[WT]  Neuer Erhabener: Spieler {$leader['id']} ({$leader['player_name']})\n";
         }
         return;
@@ -1222,16 +1222,24 @@ function checkVictory(\DieEwigen\Core\Database $db, array $cfg, \DieEwigen\Core\
         ]);
         sendSystemMessage($db, $leader['id'], '👑 Der Erhabene',
             "Du hast {$currentPlayer['player_name']} überholt und trägst nun den Titel 'Der Erhabene'.\n" .
-            "Halte die Führung für {$erhabenDuration} KT um die Runde zu gewinnen!");
+            "Halte die Führung für {$erhabenDuration} WT um die Runde zu gewinnen!");
         echo "[WT]  Erhabener gewechselt: {$currentPid} → {$leader['id']} ({$leader['player_name']})\n";
         return;
     }
 
-    // ── Fall D: Gleicher Erhabener bleibt ────────────────────────────────────
-    // Der Countdown (Haltedauer in KT, victory_erhabener_kts) läuft in cron/kt.php;
-    // das Rundenende macht RoundManager::finishRound. Hier nur den Titel halten.
-    $db->execute("UPDATE players SET rank_label=? WHERE id=?", ["Der Erhabene", $currentPid]);
-    echo "[WT]  Erhabener {$currentPid} ({$currentPlayer['player_name']}): noch {$remaining} KT\n";
+    // ── Fall D: Gleicher Erhabener, Countdown läuft (Haltedauer in WT) ───────
+    $newRemaining = max(0, $remaining - 1);
+    $db->execute("UPDATE erhabener SET wts_remaining=? WHERE active=1", [$newRemaining]);
+    echo "[WT]  Erhabener {$currentPid} ({$currentPlayer['player_name']}): noch {$newRemaining} WT\n";
+    if ($newRemaining > 0) {
+        $db->execute("UPDATE players SET rank_label=? WHERE id=?", ["Der Erhabene", $currentPid]);
+        return;
+    }
+    // RUNDENENDE: EINZIGE Stelle ist RoundManager::finishRound (Ticks aus, Nachrichten, Ruhmeshalle,
+    // Auto-Battleround). Gepufferte WT-Nachrichten vorher schreiben, damit die Reihenfolge stimmt.
+    flushSystemMessages($db);
+    (new \DieEwigen\Core\RoundManager($portalDb))->finishRound($serverId, $db, $currentPid);
+    echo "[WT]  RUNDENENDE: Spieler {$currentPid} ({$currentPlayer['player_name']}) hat gewonnen!\n";
 }
 
 // =============================================================================
