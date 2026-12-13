@@ -60,6 +60,7 @@ $pageTitle ??= 'Die Ewigen';
                     $isAdmin ? ['/admin/polls', 'Umfragen'] : null,
                     $isAdmin ? ['/admin/players', 'Spieler'] : null,
                     $isAdmin ? ['/admin/sectors', 'Sektoren', (bool)$isSectorAdmin] : null,
+                    $isAdmin ? ['/admin/balance', 'Balance'] : null,
                     $isSuper ? ['/admin/combat-simulator', 'Kampfsimulator'] : null,
                 ]),
             ];

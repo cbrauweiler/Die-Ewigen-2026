@@ -1149,3 +1149,21 @@ details.sp-sec > summary:hover .card-title, details.sp-sec > summary:focus-visib
 .geh-notiz { display: grid; gap: .4rem; margin-top: .75rem; }
 .geh-notiz textarea { width: 100%; min-height: 4.2rem; resize: vertical; font-size: .85rem; }
 .geh-notiz-fuss { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
+
+/* ── Balance (admin/balance.php) ───────────────────────────────────────── */
+.bal-table { width: 100%; border-collapse: collapse; font-size: .83rem; }
+.bal-table th { text-align: left; font-weight: 600; color: var(--text-muted); font-size: .7rem; text-transform: uppercase; letter-spacing: .05em; padding: .35rem .5rem; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.bal-table td { padding: .38rem .5rem; border-bottom: 1px solid rgba(255,255,255,.04); }
+.bal-table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bal-table td.bal-hi { color: var(--neon-green, #3ddc84); font-weight: 700; }
+.bal-table td.bal-lo { color: var(--red); font-weight: 700; }
+.bal-table td.bal-few { color: var(--text-muted); opacity: .7; }
+.bal-n { display: block; font-size: .68rem; color: var(--text-muted); font-weight: 400; }
+.bal-matrix td.num { text-align: center; }
+.bal-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 1rem; margin-top: 1rem; }
+.bal-cols > .card { margin: 0; }
+.bal-bar { display: inline-block; width: 50px; height: 5px; margin-right: .5rem; vertical-align: middle; border-radius: 3px;
+    background: linear-gradient(90deg, var(--red) var(--w), rgba(255,255,255,.08) var(--w)); }
+.bal-mix-row { display: grid; grid-template-columns: 110px 1fr; align-items: center; gap: .6rem; margin: .45rem 0; font-size: .85rem; }
+.bal-mix { display: flex; height: 14px; border-radius: 4px; overflow: hidden; gap: 1px; background: rgba(255,255,255,.04); }
+@media (max-width: 520px) { .bal-cols { grid-template-columns: 1fr; } }

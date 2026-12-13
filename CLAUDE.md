@@ -539,3 +539,10 @@ Backups zur Referenz: `install/Backup-PortalDB_*.sql`, `install/Backup-ServerDB_
 - `PlayerNotes::badge()` = 📝 mit der Notiz als Tooltip neben dem Namen in Sektoransicht und Sektorstatus (`forOwner` lädt alle Notizen einmal pro Request).
 - Bleiben über den Rundenreset erhalten (gleiche Spieler-IDs). PlayerPurge löscht beide Richtungen, DataExport gibt nur die EIGENEN Notizen aus.
 - Migration `2026-12-26_player_notes.sql` (server).
+
+## Balance-Auswertung (Stand: 13.12.2026)
+- **Tools → Balance** (`/admin/balance?server=&days=0|7|30&refresh=1`, `AdminBalanceController`, Super-Admin alle Server, Server-Admin seine). Regeln/Rechnung in **`src/Core/BalanceStats.php`**, Cache 5 min in `storage/cache/balance_<sid>_<days>.json`.
+- Quelle: `battle_reports` der laufenden Runde in 500er-Blöcken, nur `$.attackers` und die nötigen `$.defender.*`-Teile per JSON_EXTRACT (nie den techtree_snapshot). 300 Berichte ≈ 0,5 s.
+- Kennzahlen: je Rasse Angriffe/Siegquote, Verteidigungen/Haltequote, Effizienz (vernichtete ÷ eigene verlorene Punkte, vernichtete Punkte bei mehreren Angreifern gleich verteilt), Ø HP-Verlust, erbeutete Kollektoren; Matrix Angreifer- × Zielrasse; Paarungen Mensch/NPC; Schiffsklassen im Angriff/in der Verteidigung und Türme (eingesetzt/verloren); Flottenzusammensetzung der Menschen je Rasse (Anteil am Flottenpunktwert, Scores über `UnitTemplates::overlay`).
+- Einfärbung: Siegquote ≥ 65 % grün / ≤ 35 % rot, Effizienz ≥ 1,5 / ≤ 0,67; unter 20 Kämpfen grau.
+- Türme liegen im Techtree unter Kategorie **`defenses`** (nicht `defense` – der ungeroutete `CombatSimulatorController` fragt noch die falsche ab, ist aber toter Code).

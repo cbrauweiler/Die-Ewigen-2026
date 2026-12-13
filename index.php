@@ -107,6 +107,7 @@ if (is_file(ROOT . '/storage/maintenance.flag')) {
 // Session (frühzeitig starten damit Auth sie nutzen kann)
 // -----------------------------------------------------------------------------
 use DieEwigen\Core\Router;
+use DieEwigen\Controllers\AdminBalanceController;
 use DieEwigen\Controllers\HallOfFameController;
 use DieEwigen\Controllers\AuthController;
 use DieEwigen\Controllers\PortalController;
@@ -206,6 +207,7 @@ $router->post('/admin/server/create',          [AdminController::class, 'serverC
 $router->get ('/admin/server/{id}/edit',       [AdminController::class, 'serverEdit']);
 $router->get ('/admin/server/{id}/logs',       [AdminController::class, 'serverLogs']);
 $router->get ('/admin/server/{id}/bots',       [AdminController::class, 'serverBots']);
+$router->get ('/admin/balance',               [AdminBalanceController::class, 'index']);
 $router->post('/admin/server/{id}/bots',       [AdminController::class, 'serverBotsPost']);
 $router->get ('/admin/server/{id}/players',    [AdminController::class, 'serverPlayers']);
 $router->post('/admin/server/{id}/players/bulk',[AdminController::class, 'serverPlayersBulk']);
