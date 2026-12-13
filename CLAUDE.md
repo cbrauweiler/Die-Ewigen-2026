@@ -77,7 +77,7 @@
 - **Türme** haben Rassenwerte des Ziels, schießen und lähmen (Plasmaturm) mit. Planetarer Schild (`planetarer_schild`): −`planetary_shield_pct` % Turmverluste (10). Planetare Schilderweiterung: −`planetary_shield_ext_pct` % EMP-Wirkung des Angreifers (5). `defense_bonus` (Default 0) = optionaler HP-Bonus für Verteidiger, nicht im Original.
 - **Feuerverteilung** (Server-Option `combat_fire_mode`, Admin → Server → Kampf, auch im Kampfsimulator umschaltbar): `chain` (Default) = Original-Kette – ein nur teilweise getroffenes Ziel beendet das Feuer der Klasse, alles weiter hinten in der Liste bleibt verschont. `spread` = `CombatEngine::fireSpread`: Rohkraft je Ziel ∝ Pool × eff über alle vorhandenen Ziele, Überschuss vernichteter Ziele wird neu verteilt; gilt für EMP- und Feuerphase. `tests/combat_original_test.php` prüft nur `chain`.
 - **Verluste minimieren** (Rasseneigenschaft je Vorlage, Config `race_loss_reduction` [rasse => %] über `UnitTemplates::combatConfig`): Stückverluste der Schiffe × (1 − %), gerettete HP zählen auch bei der Siegerermittlung nicht als verloren; Türme ausgenommen. Vorlage „Optimiert“: Ishtar 25 %.
-- Kommandantenbonus wie Original `getfleetlevel`: 0,4 % ohne Erfahrung (Erfahrung noch nicht implementiert).
+- Kommandantenbonus wie Original `getfleetlevel` über `Core\Commander` (siehe „Kommandanten-Erfahrung“): 0 % ohne Erfahrung, je Formation +0,4 %, max. 9,2 % – auf Angriffs- und Lähmkraft. Angreifer `commander_att`, Verteidigergruppe `commander_def` bzw. `parts` (mehrere Flotten des Ziels, Bonus je Klasse nach Stück gewichtet), Türme `tower_xp`. Bis 13.12.2026 gab die Engine fälschlich 0,4 % ohne Erfahrung.
 - Rückgabe: `per_attacker[i]` / `per_defender[g]` mit echten `losses`/`survivors`/`blocked` je Gruppe; `kt.php` zieht genau diese ab (Zielgruppe per `splitBlocked` auf die Flotten verteilt). `loss_rate` = % verlorene HP.
 - Frachter (`frachter`) und Titan (`titan`) existieren mit Original-Werten, sind aber deaktiviert (Techtree → aktivieren).
 - Migration `2026-12-05_combat_original.sql` (portal) setzt alle Werte per `JSON_MERGE_PATCH` (andere Felder wie speed/capacity bleiben), legt Frachter/Titan an, setzt `defense_bonus` = 0 und löscht alte `wg_kreuzer`/`wg_sm_*`.
@@ -289,7 +289,6 @@ Backups zur Referenz: `install/Backup-PortalDB_*.sql`, `install/Backup-ServerDB_
 - Allianz-Verwaltung (nur Grundstruktur vorhanden)
 - Politik (Sektorkommandant, Sektorgebäude)
 - Handel-Seite
-- Commander-XP Mechanik (Spalten in DB noch nicht angelegt)
 
 ---
 
@@ -550,3 +549,15 @@ Backups zur Referenz: `install/Backup-PortalDB_*.sql`, `install/Backup-ServerDB_
 ## Server-Reihenfolge (Stand: 13.12.2026)
 - `servers.sort_order` (Migration `2026-12-27_server_sort.sql`, nummeriert Bestand je Typ nach Name in 10er-Schritten). `Server::all()`/`allForAdmin()` sortieren Produktiv vor Dev, dann `sort_order`, dann Name → gilt für Admin-Dashboard und Portalübersicht (die filtert nur nach Typ). Neue Server landen am Ende ihres Typs.
 - Admin → Server (nur Super-Admin): Griff ⠿ in der ersten Spalte, Pointer-Drag (auch Touch), Verschieben nur innerhalb desselben Typs. Speichern sofort per `POST /admin/servers/order` (`AdminController::serverOrder`, CSRF, JSON) → `Server::saveOrder($type, $ids)` prüft, dass genau alle Server des Typs übergeben werden.
+
+## Kommandanten-Erfahrung (Original komatt/komdef/defenseexp, Stand: 13.12.2026)
+- **`src/Core/Commander.php`** ist die EINZIGE Stelle für die Regeln: `level()` (= Original getfleetlevel, 24 Omega … 1 Alpha), `bonus()`, `rank()`, `nextThreshold()`, `table()`, `xpFromLosses()`, Laden/Gutschreiben.
+- Je Flotte (Slot 0–3) Angriffs- und Verteidigungserfahrung in der Server-Tabelle `fleet_xp(player_id, slot_number, att_xp, def_xp)` – gehört zum Slot, nicht zu den Schiffen (bleibt bei Umstellung und Vernichtung; `fleets`-Zeilen werden bei Vernichtung gelöscht, deshalb eigene Tabelle). Türme: `players.defense_xp`. Alte unbenutzte Spalten `commander_att_xp/def_xp` entfernt.
+- Gutschrift in `cron/kt.php` Schritt 7b: Erfahrung = Σ eigene im Kampf zerstörte Einheiten × Punktewert (eigene Rasse) ÷ 100, je Klasse abgerundet aufaddiert wie im Original. Angreifer → Angriff der Flotte; Ziel → Verteidigung je Slot nach Verlustaufteilung (`splitBlocked`); Verbündete → Verteidigung ihres Slots; Türme → `defense_xp` (Planetarer Schild senkt Turmverluste und damit Erfahrung). Verbrauchte Transmitter zählen nicht. Bericht: `attackers[].exp`, `defender.exp[pid]`, `defender.tower_exp` → „Erfahrung +X“ / „Turmerfahrung +X“ unter „Dein Ergebnis“.
+- Formationsschwellen: i × (i−1) × 30.000 + 30.000 (Psi 30.000, Chi 90.000 … Alpha 15.210.000).
+- Militär: Zeile „Kommandant“ in der Flottentabelle (⚔ Angriff ab Flotte 1, 🛡 Verteidigung, Tooltip mit Erfahrung + nächster Schwelle), aufklappbare Karte „🎖 Kommandanten & Formationen“ mit Erklärung, Turmformation und Tabelle.
+- Rundenreset leert `fleet_xp` und `defense_xp`; PlayerPurge/DataExport kennen `fleet_xp`. Migration `2026-12-28_commander_xp.sql` (server).
+- Nicht übernommen: Spezialisierungen (+10 % / +50 % EP, −1 KT Rückruf), Erfahrung als Zufallsgeschenk im WT, aus Artefakten/Allianzgeschenken. NPC-Simulation (`NpcCommander`) rechnet ohne Erfahrung.
+
+## Rückreise nach Rückruf (geprüft 13.12.2026)
+- `FleetDispatcher::recall`: unterwegs → Rückreise = bereits geflogene KT (`ticks_total − arrives_in_ticks`), vor dem ersten KT sofort daheim, verteidigend → volle Strecke. Identisch mit de_2.0 (`zeit = gesrzeit − zeit`; nur die nicht übernommene Spezialisierung spec5 zieht 1 KT ab). Live geprüft (sde, 8 Rückrufe): geflogene KT = Rückreise-KT, auch in Echtzeit symmetrisch.

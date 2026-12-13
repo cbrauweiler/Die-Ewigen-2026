@@ -90,8 +90,21 @@ class MilitaryController extends GameController
         $success = $_SESSION['game_success'] ?? null;
         unset($_SESSION['game_error'], $_SESSION['game_success']);
 
+        // Kommandanten-Erfahrung je Flotte + Turmerfahrung (Core\Commander, Original komatt/komdef/defenseexp)
+        $xp = \DieEwigen\Core\Commander::load($db, [$pid])[(int)$pid] ?? [];
+        $commanders = [];
+        for ($slot = 0; $slot <= 3; $slot++) {
+            $commanders[$slot] = [
+                'att' => \DieEwigen\Core\Commander::info((int)($xp[$slot]['att'] ?? 0)),
+                'def' => \DieEwigen\Core\Commander::info((int)($xp[$slot]['def'] ?? 0)),
+            ];
+        }
+        $towerCmd = \DieEwigen\Core\Commander::info(\DieEwigen\Core\Commander::towerXp($db, (int)$pid));
+
         $this->render('military', [
             'page'          => 'military',
+            'commanders'    => $commanders,
+            'towerCmd'      => $towerCmd,
             'tt'            => $tt,
             'shipDefs'      => $shipDefs,
             'fleets'        => $fleets,

@@ -193,6 +193,29 @@ $statusLabels = [
         </td>
         <?php endfor; ?>
     </tr>
+    <!-- Kommandanten (Original: Angriffs-/Verteidigungsformation) -->
+    <?php
+    $fmtPct = fn(float $v): string => number_format($v, 1, ',', '.') . ' %';
+    $cmdLine = function (string $icon, string $label, array $c) use ($fmtPct): string {
+        $tip = $label . 'sformation ' . $c['rank'] . ': ' . number_format($c['xp'], 0, ',', '.') . ' Erfahrung'
+             . ' · Angriffs- und Lähmkraft +' . $fmtPct($c['bonus_pct'])
+             . ($c['next'] !== null ? ' · nächste Formation ab ' . number_format($c['next'], 0, ',', '.') : ' · höchste Formation');
+        return '<div class="cmd-line" title="' . htmlspecialchars($tip) . '">' . $icon . ' <strong>' . htmlspecialchars($c['rank']) . '</strong>'
+             . ' <span class="cmd-bonus' . ($c['bonus_pct'] > 0 ? ' on' : '') . '">+' . $fmtPct($c['bonus_pct']) . '</span></div>';
+    };
+    ?>
+    <tr class="cmd-row">
+        <td style="padding:0.4rem 0.75rem; font-size:0.72rem; color:var(--text-muted); font-weight:600;"
+            title="Erfahrung des Flottenkommandanten: Formation und Bonus auf Angriffs- und Lähmkraft">Kommandant</td>
+        <?php for ($s = 0; $s <= 3; $s++): ?>
+        <td style="padding:0.35rem 0.5rem; font-size:0.7rem; text-align:center;">
+            <div style="display:inline-block; text-align:left; line-height:1.7;">
+                <?php if ($s > 0): ?><?= $cmdLine('⚔', 'Angriff', $commanders[$s]['att']) ?><?php endif; ?>
+                <?= $cmdLine('🛡', 'Verteidigung', $commanders[$s]['def']) ?>
+            </div>
+        </td>
+        <?php endfor; ?>
+    </tr>
     <!-- Schnellaktionen -->
     <tr style="background:rgba(0,0,0,0.15); border-top:1px solid var(--border);">
         <td style="padding:0.4rem 0.75rem; font-size:0.72rem; color:var(--text-muted); font-weight:600;">Schnellaktion</td>
@@ -244,6 +267,39 @@ $statusLabels = [
     <button type="submit" class="btn btn-primary">Aufstellung speichern</button>
 </div>
 </form>
+
+<!-- ═══ KOMMANDANTEN ═════════════════════════════════════════════════════════ -->
+<details class="card cmd-info" style="padding:0.6rem 0.9rem; margin-bottom:1.25rem;">
+    <summary style="cursor:pointer; font-size:0.85rem;">
+        <strong>🎖 Kommandanten &amp; Formationen</strong>
+        <span class="text-muted" style="font-size:0.75rem; margin-left:0.4rem;">Verteidigungsanlagen: <?= htmlspecialchars($towerCmd['rank']) ?>
+            (+<?= number_format($towerCmd['bonus_pct'], 1, ',', '.') ?> %)</span>
+    </summary>
+    <div style="font-size:0.78rem; margin-top:0.6rem; line-height:1.55;">
+        <p style="margin:0 0 0.5rem;">Jede Flotte hat einen Kommandanten. Er sammelt im Kampf Erfahrung: <strong>eigene zerstörte Einheiten × Punktewert ÷ 100</strong> –
+            im Angriff Angriffserfahrung, bei der Verteidigung (daheim oder bei Verbündeten) Verteidigungserfahrung. Die Erfahrung gehört zur Flotte (Slot),
+            nicht zu den Schiffen: Sie bleibt beim Umstellen und auch, wenn die Flotte vernichtet wird. Die Verteidigungsanlagen haben eine eigene Erfahrung.
+            Höhere Formationen erhöhen Angriffs- und Lähmkraft um 0,4 % je Stufe. Neue Runde = neue Kommandanten.</p>
+        <p style="margin:0 0 0.5rem;">Verteidigungsanlagen: <strong><?= htmlspecialchars($towerCmd['rank']) ?></strong>,
+            <?= number_format($towerCmd['xp'], 0, ',', '.') ?> Erfahrung<?= $towerCmd['next'] !== null ? ', nächste Formation ab ' . number_format($towerCmd['next'], 0, ',', '.') : '' ?>.</p>
+        <div class="table-wrap"><table class="cmd-table" style="font-size:0.74rem; max-width:420px;">
+            <thead><tr><th style="text-align:left;">Formation</th><th style="text-align:right;">ab Erfahrung</th><th style="text-align:right;">Bonus</th></tr></thead>
+            <tbody>
+            <?php foreach (\DieEwigen\Core\Commander::table() as $row): ?>
+            <tr><td><?= htmlspecialchars($row['rank']) ?></td>
+                <td style="text-align:right; font-variant-numeric:tabular-nums;"><?= number_format($row['xp'], 0, ',', '.') ?></td>
+                <td style="text-align:right;">+<?= number_format($row['bonus_pct'], 1, ',', '.') ?> %</td></tr>
+            <?php endforeach; ?>
+            </tbody>
+        </table></div>
+    </div>
+</details>
+<style>
+.cmd-line { white-space: nowrap; }
+.cmd-table th, .cmd-table td { padding: 0.18rem 0.6rem !important; }
+.cmd-bonus { color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.cmd-bonus.on { color: var(--neon-green); }
+</style>
 
 <!-- ═══ FLOTTENAUFTRÄGE ═══════════════════════════════════════════════════════ -->
 <style>

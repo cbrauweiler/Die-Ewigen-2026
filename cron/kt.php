@@ -244,6 +244,12 @@ function resolveCombat(\DieEwigen\Core\Database $db, array $fleets, int $targetI
     // ── 2. Server-Config laden ────────────────────────────────────────────────
     $cfg = loadConfig($db, $serverId, $portalDb);
 
+    // Kommandanten-Erfahrung (Core\Commander): je Flotte Angriff/Verteidigung, Türme je Spieler
+    $allyRowsXp = $db->fetchAll("SELECT DISTINCT player_id FROM fleets WHERE target_player_id=? AND status='defending'", [$targetId]);
+    $fleetXp = \DieEwigen\Core\Commander::load($db, array_merge(
+        array_column($fleets, 'player_id'), [$targetId], array_column($allyRowsXp, 'player_id')));
+    $xpOf = fn(int $pid, int $slot, string $kind): int => (int)($fleetXp[$pid][$slot][$kind] ?? 0);
+
     // ── 3. Angreifer-Daten (alle Flotten) ────────────────────────────────────
     $attackers   = [];  // für CombatEngine
     $fleetByIdx  = [];  // index → fleet-Row (für Verluste/Rückflug)
@@ -280,7 +286,7 @@ function resolveCombat(\DieEwigen\Core\Database $db, array $fleets, int $targetI
         $attackers[$idx]   = [
             'fleet'         => $attShips,
             'player'        => ['id' => $pid, 'race' => $attRace, 'player_name' => $attPlayer['player_name']],
-            'commander_att' => 0,
+            'commander_att' => $xpOf((int)$pid, (int)$fleetRow['slot_number'], 'att'),
             'commander_def' => 0,
             '_race'         => $attRace,
             '_label'        => $attPlayer['player_name'],
@@ -310,15 +316,17 @@ function resolveCombat(\DieEwigen\Core\Database $db, array $fleets, int $targetI
     );
     $defShipsAgg = [];
     $defFleetMap = [];
+    $defParts    = [];   // je Flotte mit eigenem Verteidigungs-Kommandanten
     foreach ($defFleetRows as $df) {
         $s = array_filter(json_decode($df['ships_json'] ?? '{}', true) ?? [], fn($q) => $q > 0);
         $defFleetMap[$df['id']] = ['ships' => $s, 'slot' => $df['slot_number']];
+        if ($s) $defParts[] = ['fleet' => $s, 'commander_def' => $xpOf((int)$targetId, (int)$df['slot_number'], 'def')];
         foreach ($s as $k => $q) $defShipsAgg[$k] = ($defShipsAgg[$k] ?? 0) + $q;
     }
 
     // Verbündete Verteidiger
     $allyFleets = $db->fetchAll(
-        "SELECT f.id, f.ships_json, f.player_id, p.race, p.player_name
+        "SELECT f.id, f.slot_number, f.ships_json, f.player_id, p.race, p.player_name
          FROM fleets f JOIN players p ON p.id=f.player_id
          WHERE f.target_player_id=? AND f.status='defending'",
         [$targetId]
@@ -329,16 +337,17 @@ function resolveCombat(\DieEwigen\Core\Database $db, array $fleets, int $targetI
     $allyGroupIdx = [];   // ally fleet_id → Index in $defGroups
     if (!empty($defShipsAgg)) {
         $c = $db->fetchOne("SELECT sec.number AS s, sys.system_number AS n FROM systems sys JOIN sectors sec ON sec.id=sys.sector_id WHERE sys.player_id=?", [$targetId]);
-        $defGroups[] = ['race' => $defRace, 'fleet' => $defShipsAgg, 'commander_def' => 0,
+        $defGroups[] = ['race' => $defRace, 'fleet' => $defShipsAgg, 'commander_def' => 0, 'parts' => $defParts,
                         'player_id' => $targetId, 'player_name' => $defPlayer['player_name'],
                         'coord' => $c ? $c['s'].':'.$c['n'] : '?:?'];
     }
     foreach ($allyFleets as $af) {
         $allyShips = array_filter(json_decode($af['ships_json'] ?? '{}', true) ?? [], fn($q) => $q > 0);
         if (!empty($allyShips)) {
-            $allyFleetMap[$af['id']] = ['player_id' => $af['player_id'], 'ships' => $allyShips];
+            $allyFleetMap[$af['id']] = ['player_id' => $af['player_id'], 'ships' => $allyShips, 'slot' => (int)$af['slot_number']];
             $allyGroupIdx[$af['id']] = count($defGroups);
-            $defGroups[] = ['race' => $af['race'], 'fleet' => $allyShips, 'commander_def' => 0,
+            $defGroups[] = ['race' => $af['race'], 'fleet' => $allyShips,
+                            'commander_def' => $xpOf((int)$af['player_id'], (int)$af['slot_number'], 'def'),
                             'player_id' => $af['player_id'], 'player_name' => $af['player_name'] ?? ''];
         }
     }
@@ -368,6 +377,7 @@ function resolveCombat(\DieEwigen\Core\Database $db, array $fleets, int $targetI
         'towers'        => $defTowers,
         'player'        => ['id' => $targetId, 'race' => $defRace],
         'commander_def' => $defGroups[0]['commander_def'] ?? 0,
+        'tower_xp'      => \DieEwigen\Core\Commander::towerXp($db, (int)$targetId),
         'buildings'     => $buildings,
         'groups'        => $defGroups,
     ];
@@ -440,6 +450,42 @@ function resolveCombat(\DieEwigen\Core\Database $db, array $fleets, int $targetI
                 [$lost, $targetId, $defType]
             );
         }
+    }
+
+    // ── 7b. Kommandanten-Erfahrung (Original kt_systemkampf) ──────────────────
+    // Erfahrung = eigene im Kampf zerstörte Einheiten × Punktewert ÷ 100; Angreifer → Angriffs-,
+    // Verteidiger → Verteidigungserfahrung der jeweiligen Flotte, Türme → Turmerfahrung.
+    $xpScore = fn(string $race) => fn(string $k): float =>
+        (float)($techtree[$k]['race_stats'][$race]['score'] ?? $techtree[$k]['score'] ?? 0);
+    $attXpGain = [];   // Index → Erfahrung
+    $defXpGain = [];   // player_id → Erfahrung (Flotten)
+    $towerXpGain = 0;
+    try {
+        \DieEwigen\Core\Commander::ensure($db);
+        foreach ($result['per_attacker'] as $i => $perAtt) {
+            $xp = \DieEwigen\Core\Commander::xpFromLosses($perAtt['losses'] ?? [], $xpScore((string)($playerByIdx[$i]['race'] ?? 'eternal')));
+            $attXpGain[$i] = $xp;
+            \DieEwigen\Core\Commander::add($db, (int)$fleetByIdx[$i]['player_id'], (int)$fleetByIdx[$i]['slot_number'], $xp, 0);
+        }
+        if (!empty($defShipsAgg)) {
+            foreach ($defFleetMap as $fleetId => $slotData) {
+                $xp = \DieEwigen\Core\Commander::xpFromLosses($split[$fleetId] ?? [], $xpScore($defRace));
+                $defXpGain[$targetId] = ($defXpGain[$targetId] ?? 0) + $xp;
+                \DieEwigen\Core\Commander::add($db, (int)$targetId, (int)$slotData['slot'], 0, $xp);
+            }
+        }
+        foreach ($allyFleetMap as $fleetId => $allyData) {
+            $gi = $allyGroupIdx[$fleetId] ?? null;
+            if ($gi === null) continue;
+            $xp = \DieEwigen\Core\Commander::xpFromLosses($perDef[$gi]['losses'] ?? [], $xpScore((string)$defGroups[$gi]['race']));
+            $apid = (int)$allyData['player_id'];
+            $defXpGain[$apid] = ($defXpGain[$apid] ?? 0) + $xp;
+            \DieEwigen\Core\Commander::add($db, $apid, (int)$allyData['slot'], 0, $xp);
+        }
+        $towerXpGain = \DieEwigen\Core\Commander::xpFromLosses($towerLosses, $xpScore($defRace));
+        \DieEwigen\Core\Commander::addTower($db, (int)$targetId, $towerXpGain);
+    } catch (\Throwable $e) {
+        echo "[KT]  Kommandanten-Erfahrung nicht gespeichert (Migration 2026-12-28_commander_xp fehlt?): {$e->getMessage()}\n";
     }
 
     // ── 8. Recyclotron ───────────────────────────────────────────────────────
@@ -673,6 +719,7 @@ function resolveCombat(\DieEwigen\Core\Database $db, array $fleets, int $targetI
             'collectors_stolen' => $stolenByIdx[$i] ?? 0,
             'lost_points'       => $attLost[$i] ?? 0,
             'war_artifacts'     => $attWarArt[$i] ?? 0,
+            'exp'               => $attXpGain[$i] ?? 0,
         ];
     }
 
@@ -704,6 +751,8 @@ function resolveCombat(\DieEwigen\Core\Database $db, array $fleets, int $targetI
             // Kriegsartefakte und verlorene Punkte je Verteidiger-Spieler (Ziel inkl. Türme)
             'war_artifacts' => $defWarArt,
             'lost_points'   => $defLost,
+            'exp'           => $defXpGain,     // player_id → Flotten-Erfahrung
+            'tower_exp'     => $towerXpGain,
             'fleet_before'  => $result['defender']['fleet_before'],
             'tower_before'  => $result['defender']['towers_before'] ?? $defTowers,
             'losses'        => $defLosses,

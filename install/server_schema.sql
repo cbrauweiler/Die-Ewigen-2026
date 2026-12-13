@@ -52,8 +52,7 @@ CREATE TABLE IF NOT EXISTS `players` (
     `option_hide_blocked`      TINYINT(1)   NOT NULL DEFAULT 0,
     `option_hide_built`        TINYINT(1)   NOT NULL DEFAULT 0,
     `option_energy_ui`         VARCHAR(16)  NOT NULL DEFAULT 'modern',
-    `commander_att_xp`         INT UNSIGNED NOT NULL DEFAULT 0,
-    `commander_def_xp`         INT UNSIGNED NOT NULL DEFAULT 0,
+    `defense_xp`               INT UNSIGNED NOT NULL DEFAULT 0,
     `hyperfunk_banned_until`   DATETIME     DEFAULT NULL,
     `war_artifacts`            INT UNSIGNED NOT NULL DEFAULT 0,
     `collectors_stolen`        INT UNSIGNED NOT NULL DEFAULT 0,
@@ -198,6 +197,15 @@ CREATE TABLE IF NOT EXISTS `fleets` (
     `ticks_total`            TINYINT UNSIGNED DEFAULT NULL,
     PRIMARY KEY (`id`),
     UNIQUE KEY `uq_slot` (`player_id`, `slot_number`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Kommandanten-Erfahrung je Flotte (Core\Commander, Original komatt/komdef)
+CREATE TABLE IF NOT EXISTS `fleet_xp` (
+    `player_id`   INT UNSIGNED NOT NULL,
+    `slot_number` TINYINT      NOT NULL,
+    `att_xp`      INT UNSIGNED NOT NULL DEFAULT 0,
+    `def_xp`      INT UNSIGNED NOT NULL DEFAULT 0,
+    PRIMARY KEY (`player_id`, `slot_number`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- -----------------------------------------------------------------------------

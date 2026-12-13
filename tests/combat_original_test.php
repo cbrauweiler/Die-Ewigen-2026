@@ -13,6 +13,7 @@
  * kumulierten Effektivität; an exakten Ganzzahlgrenzen kann die Rundung deshalb einmal kippen.
  */
 define('ROOT', dirname(__DIR__));
+require ROOT . '/src/Core/Commander.php';
 require ROOT . '/src/Core/CombatEngine.php';
 use DieEwigen\Core\CombatEngine;
 
@@ -58,7 +59,7 @@ const KAMPF = [
 
 function fleetLevelBonus(int $exp): float {
     for ($i = 0; $i < 24; $i++) { $c = $i === 0 ? 0 : $i * ($i - 1) * 30000 + 30000; if ($exp < $c) break; }
-    return ((24 - (24 - $i)) * 0.4) / 100;
+    return ((24 - (24 - $i + 1)) * 0.4) / 100;   // Original: getfleetlevel = 24 − i + 1
 }
 function wg1($j, $k, $s, $t, $r) {
     if ($j <= UANZ) return 1.0;

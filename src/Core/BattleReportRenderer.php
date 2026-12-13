@@ -207,14 +207,19 @@ class BattleReportRenderer
             if ($mySide === 'v' && $viewerId === $targetId) {
                 foreach ($towers as $k => [$in, , $lost]) { $myIn += $in; $myLost += $lost; $myLostPts += $lost * $score($k, $tRace); }
             }
-            $warArt = null; $myStolen = 0;
+            $warArt = null; $myStolen = 0; $myExp = null; $myTowerExp = null;
             if ($mySide === 'a') {
                 foreach ($atts as $a) if ((int)($a['player_id'] ?? 0) === $viewerId) {
                     if (isset($a['war_artifacts'])) $warArt = ($warArt ?? 0) + (int)$a['war_artifacts'];
+                    if (isset($a['exp'])) $myExp = ($myExp ?? 0) + (int)$a['exp'];
                     $myStolen += (int)($a['collectors_stolen'] ?? 0);
                 }
-            } elseif (isset($def['war_artifacts'])) {
-                $warArt = (int)($def['war_artifacts'][$viewerId] ?? $def['war_artifacts'][(string)$viewerId] ?? 0);
+            } else {
+                if (isset($def['war_artifacts'])) {
+                    $warArt = (int)($def['war_artifacts'][$viewerId] ?? $def['war_artifacts'][(string)$viewerId] ?? 0);
+                }
+                if (isset($def['exp'])) $myExp = (int)($def['exp'][$viewerId] ?? $def['exp'][(string)$viewerId] ?? 0);
+                if (isset($def['tower_exp']) && $viewerId === $targetId) $myTowerExp = (int)$def['tower_exp'];
             }
             foreach ($attPeople + $defPeople as $p) if ((int)($p['player_id'] ?? 0) === $viewerId) $ownName = (string)($p['player_name'] ?? '');
 
@@ -224,6 +229,13 @@ class BattleReportRenderer
             if ($multi) $chips .= '<span class="kb-chip" title="Anteil deiner Einheiten an der eigenen Seite">Anteil <b>' . $pz($myIn, $sum[$mySide][0]) . '</b></span>';
             if ($warArt !== null) {
                 $chips .= '<span class="kb-chip' . ($warArt > 0 ? ' kb-chip-good' : '') . '" title="Kriegsartefakte gibt es für große Verluste. Sie liefern dauerhaft Energie wie Kollektoren.">Kriegsartefakte <b>+' . $z($warArt) . '</b></span>';
+            }
+            // Kommandanten-Erfahrung (Original: Admiral-EP) – fehlt in Berichten vor Einführung
+            if ($myExp !== null) {
+                $chips .= '<span class="kb-chip' . ($myExp > 0 ? ' kb-chip-good' : '') . '" title="Erfahrung für den Kommandanten der Flotte (' . ($mySide === 'a' ? 'Angriff' : 'Verteidigung') . '): eigene zerstörte Einheiten × Punkte ÷ 100.">Erfahrung <b>+' . $z($myExp) . '</b></span>';
+            }
+            if ($myTowerExp !== null && $myTowerExp > 0) {
+                $chips .= '<span class="kb-chip kb-chip-good" title="Erfahrung der Verteidigungsanlagen">Turmerfahrung <b>+' . $z($myTowerExp) . '</b></span>';
             }
             if ($mySide === 'a' && $myStolen > 0) $chips .= '<span class="kb-chip kb-chip-good">Kollektoren <b>+' . $z($myStolen) . '</b></span>';
             $title = $foreign ? 'Ergebnis von ' . htmlspecialchars($ownName) : 'Dein Ergebnis';

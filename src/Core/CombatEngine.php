@@ -120,18 +120,22 @@ class CombatEngine
             $fleet = self::cleanFleet($grp['fleet'] ?? []);
             $tt    = self::buildRaceTT($techtree, $race);
             $bonus = 1 + self::commanderBonusSingle((int)($grp['commander_def'] ?? 0));
+            // Mehrere Flotten eines Spielers in einer Gruppe (Ziel daheim): jede mit eigenem
+            // Kommandanten → Bonus je Klasse nach Stückzahl gewichtet (Original: je Flotte).
+            $partBonus = self::partBonus($grp['parts'] ?? []);
             $eff   = self::calcEfficiency($fleet, $tt, $race, $uanz);
             foreach ($fleet as $k => $q) {
                 $s = $tt[$k]['stats'] ?? [];
+                $b = $partBonus[$k] ?? $bonus;
                 $defUnits[] = ['g' => $gi, 'k' => $k, 'q' => $q, 'w' => $eff[$k] ?? 1.0, 'lr' => $lossRed[$race] ?? 0.0,
                     'hp'  => $q * (float)($s['hp'] ?? 0) * (1 + $defBonus),
-                    'aw'  => $q * ($eff[$k] ?? 1.0) * (float)($s['attack'] ?? 0) * $bonus,
-                    'emp' => $q * ($eff[$k] ?? 1.0) * (float)($s['emp'] ?? 0) * $bonus];
+                    'aw'  => $q * ($eff[$k] ?? 1.0) * (float)($s['attack'] ?? 0) * $b,
+                    'emp' => $q * ($eff[$k] ?? 1.0) * (float)($s['emp'] ?? 0) * $b];
             }
         }
-        // Türme gehören dem Ziel: dessen Rasse und Verteidigungs-Kommandant
+        // Türme gehören dem Ziel: dessen Rasse und eigene Turmerfahrung (Original defenseexp)
         $towerTT    = self::buildRaceTT($techtree, $defRace);
-        $towerBonus = 1 + self::commanderBonusSingle((int)($defender['commander_def'] ?? 0));
+        $towerBonus = 1 + self::commanderBonusSingle((int)($defender['tower_xp'] ?? $defender['commander_def'] ?? 0));
         $towerUnits = [];
         foreach ($towers as $k => $q) {
             $s = $towerTT[$k]['stats'] ?? [];
@@ -585,19 +589,25 @@ class CombatEngine
              / count($attackers);
     }
 
-    /** Original: (24 − Flottenstufe) × 0,4 % – ohne Erfahrung 0,4 %, maximal 9,6 %. */
+    /** Original: (24 − Flottenstufe) × 0,4 % – ohne Erfahrung 0 %, höchstens 9,2 % (Core\Commander). */
     private static function commanderBonusSingle(int $exp): float
     {
-        return ((24 - self::fleetLevel($exp)) * 0.4) / 100;
+        return Commander::bonus($exp);
     }
 
-    /** Original getfleetlevel(): 23 ohne Erfahrung, sinkt mit jeder Erfahrungsstufe bis 0. */
-    private static function fleetLevel(int $exp): int
+    /** [key => 1 + gewichteter Bonus] aus [['fleet' => [...], 'commander_def' => xp], …]. */
+    private static function partBonus(array $parts): array
     {
-        for ($i = 0; $i < 24; $i++) {
-            $need = $i === 0 ? 0 : $i * ($i - 1) * 30000 + 30000;
-            if ($exp < $need) break;
+        $qty = []; $sum = [];
+        foreach ($parts as $p) {
+            $b = 1 + self::commanderBonusSingle((int)($p['commander_def'] ?? 0));
+            foreach (self::cleanFleet($p['fleet'] ?? []) as $k => $q) {
+                $qty[$k] = ($qty[$k] ?? 0) + $q;
+                $sum[$k] = ($sum[$k] ?? 0.0) + $q * $b;
+            }
         }
-        return 24 - $i;
+        $out = [];
+        foreach ($qty as $k => $q) if ($q > 0) $out[$k] = $sum[$k] / $q;
+        return $out;
     }
 }
