@@ -94,6 +94,10 @@ $navItems += [
             <span class="gnl-icon">⏻</span>
             <span class="gnl-label">Logout</span>
         </a>
+        <a href="<?= url('/ruhmeshalle') ?>" class="gnl gnl-feedback">
+            <span class="gnl-icon">🏆</span>
+            <span class="gnl-label">Ruhmeshalle</span>
+        </a>
         <a href="<?= url('/feedback?' . http_build_query(['server' => $slug, 'page' => '/game/' . $slug . '/' . ($page ?? '')])) ?>" class="gnl gnl-feedback">
             <span class="gnl-icon">✉</span>
             <span class="gnl-label">Feedback</span>

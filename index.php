@@ -107,6 +107,7 @@ if (is_file(ROOT . '/storage/maintenance.flag')) {
 // Session (frühzeitig starten damit Auth sie nutzen kann)
 // -----------------------------------------------------------------------------
 use DieEwigen\Core\Router;
+use DieEwigen\Controllers\HallOfFameController;
 use DieEwigen\Controllers\AuthController;
 use DieEwigen\Controllers\PortalController;
 use DieEwigen\Controllers\AccountController;
@@ -168,6 +169,9 @@ $router->get('/portal', [PortalController::class, 'dashboard']);
 $router->get('/',       [PortalController::class, 'dashboard']);
 $router->post('/portal/server/{slug}/vacation-off', [PortalController::class, 'cancelVacation']);
 $router->post('/portal/server/{slug}/deletion-off', [PortalController::class, 'cancelDeletion']);
+$router->get ('/ruhmeshalle',            [HallOfFameController::class, 'index']);
+$router->get ('/ruhmeshalle/{id}',       [HallOfFameController::class, 'show']);
+$router->post('/ruhmeshalle/{id}/delete',[HallOfFameController::class, 'delete']);
 $router->get ('/feedback',               [CommunityController::class, 'feedback']);
 $router->post('/feedback',               [CommunityController::class, 'feedbackPost']);
 $router->post('/poll/{id}/vote',         [CommunityController::class, 'vote']);

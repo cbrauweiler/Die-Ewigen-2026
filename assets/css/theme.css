@@ -1088,3 +1088,58 @@ details.sp-sec > summary:hover .card-title, details.sp-sec > summary:focus-visib
 .st-cell.sp-req { background: rgba(var(--accent-rgb), .05); }
 .st-cell.sp-hot { outline: 2px solid #f59e0b; outline-offset: -2px; }
 .sp-link { color: var(--accent); }
+
+/* ── Ruhmeshalle (portal/hall_of_fame*.php) ─────────────────────────────── */
+.hof { max-width: 1100px; }
+.hof-dot { display: inline-block; width: .55rem; height: .55rem; border-radius: 50%; background: var(--rc, var(--accent)); margin-right: .4rem; vertical-align: middle; box-shadow: 0 0 6px var(--rc, var(--accent)); }
+.hof-table { width: 100%; border-collapse: collapse; font-size: .85rem; }
+.hof-table th { text-align: left; font-weight: 600; color: var(--text-muted); font-size: .72rem; text-transform: uppercase; letter-spacing: .06em; padding: .35rem .5rem; border-bottom: 1px solid var(--border); }
+.hof-table td { padding: .4rem .5rem; border-bottom: 1px solid rgba(255,255,255,.04); }
+.hof-table a { color: var(--accent); }
+.hof-table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hof-table tr.hof-p1 td { color: var(--gold); font-weight: 700; }
+.hof-table tr.hof-me td { background: rgba(var(--accent-rgb), .12); }
+.hof-mine { margin-bottom: 1.25rem; }
+.hof-filter { display: flex; flex-wrap: wrap; gap: .4rem; margin: 0 0 1rem; }
+.hof-filter a { padding: .3rem .75rem; border: 1px solid var(--border); border-radius: 999px; font-size: .82rem; color: var(--text); text-decoration: none; }
+.hof-filter a.active { border-color: var(--accent); background: rgba(var(--accent-rgb), .15); }
+.hof-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 1rem; }
+.hof-round { display: flex; flex-direction: column; gap: .75rem; color: var(--text); text-decoration: none; transition: transform .15s, border-color .15s; }
+.hof-round:hover { transform: translateY(-2px); border-color: rgba(var(--accent-rgb), .6); }
+.hof-round-head { display: flex; justify-content: space-between; gap: .5rem; font-size: .8rem; font-weight: 600; flex-wrap: wrap; }
+.hof-winner { display: flex; align-items: center; gap: .75rem; padding: .6rem .75rem; border-radius: 8px;
+    background: linear-gradient(90deg, rgba(240,184,64,.16), transparent); border-left: 3px solid var(--gold); }
+.hof-nowinner { background: rgba(255,255,255,.03); border-left-color: var(--border); }
+.hof-crown { font-size: 1.6rem; filter: drop-shadow(0 0 6px rgba(240,184,64,.6)); }
+.hof-winner-name { font-family: 'Orbitron', sans-serif; font-weight: 700; color: var(--gold); letter-spacing: .04em; }
+.hof-nowinner .hof-winner-name { color: var(--text); font-size: .9rem; }
+.hof-top3 { margin: 0; padding-left: 1.3rem; font-size: .85rem; display: grid; gap: .2rem; }
+.hof-top3 li { display: flex; align-items: center; gap: .3rem; }
+.hof-pts { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--text-muted); }
+.hof-meta { border-top: 1px solid var(--border); padding-top: .5rem; margin-top: auto; }
+.hof-hero { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem; margin-bottom: 1.25rem; }
+.hof-champion { text-align: center; border-color: rgba(240,184,64,.5);
+    background: radial-gradient(circle at 50% 0%, rgba(240,184,64,.18), transparent 70%), rgba(var(--glass-rgb), .55); }
+.hof-crown-lg { font-size: 3rem; line-height: 1; filter: drop-shadow(0 0 14px rgba(240,184,64,.7)); animation: hof-glow 3s ease-in-out infinite; }
+@keyframes hof-glow { 50% { filter: drop-shadow(0 0 24px rgba(240,184,64,.95)); } }
+@media (prefers-reduced-motion: reduce) { .hof-crown-lg { animation: none; } }
+.hof-champion-name { font-family: 'Orbitron', sans-serif; font-size: 1.5rem; font-weight: 700; color: var(--gold); margin: .3rem 0 .15rem; text-shadow: 0 0 18px rgba(240,184,64,.35); }
+.hof-champion-stats { display: flex; justify-content: center; gap: 1.5rem; margin-top: .9rem; }
+.hof-champion-stats div, .hof-kpis div { display: flex; flex-direction: column; }
+.hof-champion-stats strong, .hof-kpis strong { font-size: 1.15rem; font-variant-numeric: tabular-nums; }
+.hof-champion-stats span, .hof-kpis span { font-size: .72rem; color: var(--text-muted); }
+.hof-you-rank { font-family: 'Orbitron', sans-serif; font-size: 2rem; font-weight: 700; color: var(--accent); }
+.hof-you-rank span { font-size: .9rem; color: var(--text-muted); font-family: inherit; font-weight: 400; }
+.hof-you .hof-champion-stats { justify-content: flex-start; }
+.hof-kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: .75rem; }
+.hof-racebar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; margin-top: 1rem; gap: 2px; }
+.hof-racelegend { display: flex; flex-wrap: wrap; gap: .25rem .9rem; margin-top: .45rem; }
+.hof-records { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: .75rem; margin-bottom: 1.25rem; }
+.hof-record { text-align: center; padding: 1rem .75rem; border-top: 2px solid var(--rc, var(--accent)); }
+.hof-battle { grid-column: span 2; border-top-color: var(--red); }
+.hof-record-icon { font-size: 1.6rem; }
+.hof-record-title { font-size: .72rem; text-transform: uppercase; letter-spacing: .08em; color: var(--text-muted); margin: .25rem 0; }
+.hof-record-name { font-weight: 700; margin-bottom: .15rem; }
+.hof-cols { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 1rem; align-items: start; }
+.hof-side { display: grid; gap: 1rem; }
+@media (max-width: 860px) { .hof-cols { grid-template-columns: 1fr; } .hof-battle { grid-column: auto; } .hof-kpis { grid-template-columns: repeat(2, 1fr); } }

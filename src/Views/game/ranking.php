@@ -42,7 +42,7 @@ $tabLabels = ['players' => 'Spieler', 'sectors' => 'Sektor', 'alliances' => 'All
         $isMe   = $p['id'] === $player['id'];
         $rank   = $isErh ? 'Der Erhabene' : ($p['rank_label'] ?? 'Omega');
         $rankWt = ($isErh && $erhabenerRemaining > 0)
-            ? " <span style='font-size:0.7rem;color:var(--gold);font-weight:400;'>(noch {$erhabenerRemaining} WT)</span>"
+            ? " <span style='font-size:0.7rem;color:var(--gold);font-weight:400;'>(noch {$erhabenerRemaining} KT)</span>"
             : '';
     ?>
     <tr style="<?= $isMe ? 'background:rgba(74,158,255,0.07);' : ($i%2===1?'background:rgba(255,255,255,0.015);':'') ?>">

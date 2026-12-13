@@ -121,14 +121,11 @@
 
 ---
 
-## WT-Tick (`cron/wt.php`) – Erhabener-Logik
-- Fall A: Kein Erhabener → erster qualifizierender Spieler bekommt Titel
-- Fall B: Punkte unter Grenze → Titel entzogen
-- Fall C: Anderer Spieler überholt → Titel wechselt, Haltezeit reset
-- Fall D: Countdown `wts_remaining` dekrementieren; Warnung ≤5 WT; Rundenende bei 0
-- Bei Rundenende: `ticks_enabled = 0` in Portal-DB → alle Crons stoppen
-- `rank_label` → `"Der Erhabene (noch X WT)"`
-- Tabelle: `erhabener` mit Spalte `wts_remaining`
+## Erhabener & Rundenende (Stand: 13.12.2026)
+- `cron/wt.php::checkVictory` (je WT, nach der Punkteberechnung) vergibt/entzieht nur den Titel: A kein Erhabener → Führender ab `victory_erhabener_pts` bekommt ihn, B unter die Grenze gefallen → Titel weg, C überholt → Titel wechselt, Haltezeit von vorn, D gleicher Erhabener → nur `rank_label` halten.
+- **Countdown in KT** (`victory_erhabener_kts`, Admin-Feld „Haltedauer (KT)“): `cron/kt.php` (runKT) verringert `erhabener.wts_remaining` (Spaltenname historisch) je KT. Bei 0 → **`RoundManager::finishRound()`** = EINZIGE Stelle fürs Rundenende: Erhabener inaktiv, `rank_label` „🏆 Der Erhabene“, `ticks_enabled = 0` (Status bleibt `active`), Ruhmeshalle festhalten, Nachricht an alle Menschen, ggf. Auto-Battleround einplanen.
+- Bis 13.12.2026 zählten WT und KT gleichzeitig herunter, der KT-Pfad setzte `servers.status = 'finished'` (sonst nirgends behandelt) ohne Ticks auszuschalten. Die alte, nie aufgerufene `checkVictory` in kt.php ist entfernt.
+- Anzeige „(noch X KT)“ in Übersicht und Rangliste.
 
 ---
 
@@ -161,7 +158,7 @@
 | `collector_steal_pct` | 15 | Max. % Kollektoren stehlbar |
 | `recyclotron_rate` | – | % der vernichteten FP als Ressourcen |
 | `victory_erhabener_pts` | – | Mindestpunkte für Erhabenen-Titel |
-| `victory_erhabener_kts` | – | Haltezeit in WT |
+| `victory_erhabener_kts` | 1440 | Haltedauer des Erhabenen in KT |
 
 ### Träger/Support pro Schiff (rassenspezifisch im Techtree)
 | Feld | Bedeutung |
@@ -524,3 +521,10 @@ Backups zur Referenz: `install/Backup-PortalDB_*.sql`, `install/Backup-ServerDB_
 - **`src/Core/WebPush.php`**: Web Push ohne Bibliothek – VAPID-JWT (ES256, Schlüssel `portal_settings.vapid_private`, beim ersten Aufruf erzeugt) + aes128gcm (RFC 8291). 404/410 vom Push-Dienst löscht das Abo, andere Fehler landen in `push_subscriptions.last_error`. Selbsttest `php tests/webpush_test.php`. Getestet mit echtem Edge-Abo über WNS (Benachrichtigung kam an).
 - Browser: `sw.js` im Wurzelverzeichnis (Scope = ganzes Spiel, nur push/notificationclick, kein Cache), `assets/js/push.js` (Abo an/aus je Gerät, max. 10 Geräte). Braucht HTTPS (oder localhost); iPhone/iPad nur als Home-Bildschirm-App.
 - Migration `2026-12-24_attack_notify.sql` (portal); DataExport (`push_geraete`, `angriffswarnungen`) und Datenschutz-Vorlage (Abschnitt 7) ergänzt.
+
+## Ruhmeshalle / Rundenrückblick (Stand: 13.12.2026)
+- **`src/Core/RoundRecap.php`**: `capture($serverId, $db, $reason, $winnerPid)` hält eine Runde in der Portal-DB fest: `round_history` (Server, Rundennr. je Server, Beginn = erster `tick_log`-Eintrag, Ende, WT, Sieger, `data` JSON: Top 25, Allianzen, Sektoren (ohne Sektor 1), Rekorde, größte Schlacht, Summen, Rassenverteilung) + `round_results` (Platzierung jedes Menschen mit `account_id`, FK SET NULL bei Account-Löschung).
+- Aufruf: `RoundManager::finishRound` (Sieg, VOR einer Battleround) und `endRoundAndReset` (Grund `reset`, nur wenn diese Runde – Server + Beginn, UNIQUE – noch fehlt). Fehler im Rückblick verhindern nie Rundenende/Reset.
+- Rekorde: Kollektoren, erbeutete Kollektoren (`players.collectors_stolen`), Kriegsartefakte, gewonnene Angriffe/abgewehrte Angriffe und größte Schlacht aus `battle_reports` (in 500er-Blöcken, nur `$.attackers` + Verteidiger-`lost_points` per JSON_EXTRACT – der techtree_snapshot wird nicht geladen). NPCs zählen mit (🤖).
+- Seiten (`HallOfFameController`, nur angemeldet): `/ruhmeshalle` (Deine Runden, Serverfilter, Rundenkarten), `/ruhmeshalle/{id}` (Sieger, Dein Ergebnis, Zahlen, Rekorde, Rangliste, Allianzen, Sektoren; Super-Admin kann löschen). Links im Benutzermenü und im Spielmenü. CSS `.hof-*` in theme.css.
+- Migration `2026-12-25_round_history.sql` (portal); DataExport (`ruhmeshalle`) und Datenschutz-Vorlage (Abschnitt 6) ergänzt.

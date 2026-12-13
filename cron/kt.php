@@ -152,17 +152,13 @@ function runKT(\DieEwigen\Core\Database $db, array $server, \DieEwigen\Core\Data
     try { processSectorFleets($db); }
     catch (\Throwable $e) { echo "[KT]  Sektorflotten-Fehler: " . $e->getMessage() . "\n"; }
 
-    // Erhabener KT-Countdown dekrementieren
+    // Erhabener-Countdown (Haltedauer in KT): Titel vergibt/entzieht wt.php::checkVictory,
+    // das Rundenende macht RoundManager::finishRound (Ticks aus, Nachrichten, Ruhmeshalle)
     try {
         $db->execute("UPDATE erhabener SET wts_remaining = wts_remaining - 1 WHERE active=1 AND wts_remaining > 0");
         $erh = $db->fetchOne("SELECT * FROM erhabener WHERE active=1");
         if ($erh && (int)$erh['wts_remaining'] <= 0) {
-            // Rundenende!
-            $db->execute("UPDATE erhabener SET active=0");
-            $portalDb->execute("UPDATE servers SET status='finished' WHERE slug=?", [$server['slug']]);
-            $wt_msg = "Du hast die Runde gewonnen! Herzlichen Glückwunsch.";
-            // (vorher mit Hyperfunk-Spalten sender_id/receiver_id/folder → scheiterte still)
-            sendSystemMessage($db, (int)$erh['player_id'], 'RUNDENENDE – SIEG!', $wt_msg, 'erhabener');
+            (new \DieEwigen\Core\RoundManager($portalDb))->finishRound((int)$server['id'], $db, (int)$erh['player_id']);
             echo "[KT]  RUNDENENDE: Spieler {$erh['player_id']} hat gewonnen!\n";
         }
     } catch (\Throwable $e) {
@@ -785,74 +781,6 @@ function resolveCombat(\DieEwigen\Core\Database $db, array $fleets, int $targetI
 
     $attNames = implode(', ', array_map(fn($a) => $a['player']['player_name'], $attackers));
     echo "[KT]  Kampf [{$attNames}] vs {$defPlayer['player_name']}: {$outcomeText} (Att: {$attRate}%, Def: {$defRate}%) Report ID: {$reportId}\n";
-}
-
-// =============================================================================
-function checkVictory(\DieEwigen\Core\Database $db, array $server, \DieEwigen\Core\Database $portalDb): void
-{
-    $cfg = loadConfig($db, $server['id'] ?? 0, $portalDb);
-
-    $victoryMode = $cfg['victory_mode'] ?? 'points';
-    $victoryVal  = (int)($cfg['victory_value'] ?? 0);
-    if ($victoryVal <= 0) return;
-
-    if ($victoryMode === 'ticks') {
-        $totalWt = (int)($db->fetchValue("SELECT COUNT(*) FROM tick_log WHERE type='wt'") ?? 0);
-        if ($totalWt < $victoryVal) return;
-    }
-
-    // Führenden Spieler ermitteln
-    $leader = $db->fetchOne(
-        "SELECT p.id, p.points FROM players p ORDER BY p.points DESC LIMIT 1"
-    );
-    if (!$leader) return;
-
-    // Mindestpunkte für Erhabenen (0 = gleich wie Zielwert)
-    $thresholdPts = (int)($cfg['victory_erhabener_pts'] ?? 0);
-    if ($thresholdPts <= 0) $thresholdPts = $victoryVal;
-    if ($leader['points'] < $thresholdPts) {
-        echo "[KT]  Kein Erhabener – Führender hat zu wenig Punkte ({$leader['points']} < {$thresholdPts})\n";
-        return;
-    }
-
-    // Erhabener-Mechanik
-    $erhabenDuration = (int)($cfg['victory_erhabener_kts'] ?? 10);
-    $currentErhabener = $db->fetchOne(
-        "SELECT * FROM erhabener WHERE active=1"
-    );
-
-    if (!$currentErhabener || $currentErhabener['player_id'] !== $leader['id']) {
-        // Neuer Erhabener
-        $db->execute(
-            "INSERT INTO erhabener (player_id, wts_remaining, active, started_at)
-             VALUES (?,?,1,NOW())
-             ON DUPLICATE KEY UPDATE player_id=VALUES(player_id), wts_remaining=VALUES(wts_remaining), started_at=NOW()",
-            [$leader['id'], $erhabenDuration]
-        );
-        sendSystemMessage($db, $leader['id'], 'Der Erhabene',
-            "Du hast die Führung übernommen! Halte die Position für {$erhabenDuration} KT um die Runde zu gewinnen.");
-        echo "[KT]  Neuer Erhabener: Spieler {$leader['id']}\n";
-    } else {
-        // Dekrementieren
-        $db->execute(
-            "UPDATE erhabener SET wts_remaining = wts_remaining - 1 WHERE player_id=? AND active=1",
-            [$leader['id']]
-        );
-        $remaining = (int)($db->fetchValue(
-            "SELECT wts_remaining FROM erhabener WHERE player_id=? AND active=1", [$leader['id']]
-        ) ?? 0);
-
-        echo "[KT]  Erhabener Spieler {$leader['id']}: noch {$remaining} KT\n";
-
-        if ($remaining <= 0) {
-            // Rundenende!
-            $db->execute("UPDATE erhabener SET active=0 WHERE player_id=?", [$leader['id']]);
-            $portalDb->execute("UPDATE servers SET status='finished' WHERE id=?", [$server['id']]);
-            sendSystemMessage($db, $leader['id'], 'RUNDENENDE – SIEG!',
-                "Du hast die Runde gewonnen! Glückwunsch.");
-            echo "[KT]  RUNDENENDE: Spieler {$leader['id']} hat gewonnen!\n";
-        }
-    }
 }
 
 // =============================================================================

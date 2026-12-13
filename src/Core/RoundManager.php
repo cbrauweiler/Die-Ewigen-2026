@@ -180,6 +180,14 @@ class RoundManager
         }
         $db = Database::server($server['slug']);
 
+        // Ruhmeshalle: Runde festhalten, falls das nicht schon beim Sieg passiert ist
+        // (Reset ohne Erhabenen). Ein Fehler hier darf den Reset nie verhindern.
+        try {
+            RoundRecap::capture($serverId, $db, 'reset', null, $this->portal);
+        } catch (\Throwable $e) {
+            error_log('[RoundRecap] ' . $e->getMessage());
+        }
+
         // Account-Leichen vorab entfernen: Löschmodus vollziehen, Inaktive nicht übernehmen
         $this->purgeBeforeReset($serverId, $db, $this->serverConfig($serverId));
 
@@ -285,6 +293,53 @@ class RoundManager
               WHERE id = ?",
             [$serverId]
         );
+    }
+
+    // ─── Rundenende (Sieg) ───────────────────────────────────────────────────
+
+    /**
+     * Runde ist gewonnen (Erhabener hat die Haltedauer erreicht): Ticks aus, Sieger markieren,
+     * alle benachrichtigen, Ruhmeshalle festhalten, ggf. Auto-Battleround einplanen.
+     * EINZIGE Stelle für das Rundenende – aufgerufen aus cron/kt.php (Countdown in KT).
+     */
+    public function finishRound(int $serverId, Database $db, int $winnerPid): void
+    {
+        $winner = $db->fetchOne("SELECT id, player_name FROM players WHERE id = ?", [$winnerPid]);
+        $name   = $winner['player_name'] ?? 'Unbekannt';
+
+        $db->execute("UPDATE erhabener SET active = 0 WHERE active = 1");
+        $db->execute("UPDATE players SET rank_label = '🏆 Der Erhabene' WHERE id = ?", [$winnerPid]);
+        $this->portal->execute("UPDATE servers SET ticks_enabled = 0 WHERE id = ?", [$serverId]);
+
+        $recapId = null;
+        try {
+            $recapId = RoundRecap::capture($serverId, $db, 'erhabener', $winnerPid, $this->portal);
+        } catch (\Throwable $e) {
+            error_log('[RoundRecap] ' . $e->getMessage());
+        }
+        $link = $recapId ? "\n\nDer Rückblick auf die Runde steht in der Ruhmeshalle im Portal." : '';
+
+        $now  = date('Y-m-d H:i:s');
+        $rows = [];
+        foreach ($db->fetchAll("SELECT id FROM players WHERE is_npc = 0") as $p) {
+            $me = (int)$p['id'] === $winnerPid;
+            $rows[] = [(int)$p['id'], 'erhabener',
+                $me ? '🏆 RUNDENENDE – SIEG!' : '🏆 RUNDENENDE',
+                ($me ? "Du hast die Runde gewonnen! Glückwunsch, Erhabener." : "{$name} hat die Runde als Erhabener gewonnen!") . $link,
+                $now];
+        }
+        foreach (array_chunk($rows, 200) as $chunk) {
+            $db->execute("INSERT INTO messages (player_id, type, subject, body, sent_at) VALUES "
+                . implode(',', array_fill(0, count($chunk), '(?,?,?,?,?)')), array_merge(...$chunk));
+        }
+
+        // Auto-Battleround: Startzeit einplanen, der Master-Cron startet sie dann
+        $autoHrs = (int)($this->portal->fetchValue(
+            "SELECT auto_battleround_hours_after_end FROM servers WHERE id = ?", [$serverId]) ?? 0);
+        if ($autoHrs > 0) {
+            $this->portal->execute("UPDATE servers SET battleround_start_at = ? WHERE id = ?",
+                [date('Y-m-d H:i:s', time() + $autoHrs * 3600), $serverId]);
+        }
     }
 
     // ─── Account-Leichen vor dem Reset ───────────────────────────────────────
