@@ -103,7 +103,7 @@ $pageTitle ??= 'Die Ewigen';
             <summary class="nav-user">Willkommen, <strong><?= htmlspecialchars($auth->username()) ?></strong><span class="nav-caret" aria-hidden="true">▾</span></summary>
             <div class="nav-dropdown">
                 <a href="<?= url('/portal/account') ?>" class="<?= str_contains($uri, '/portal/account') ? 'active' : '' ?>">Mein Konto</a>
-                <a href="<?= url('/ruhmeshalle') ?>" class="<?= str_starts_with(parse_url($uri, PHP_URL_PATH) ?? '', url('/ruhmeshalle')) ? 'active' : '' ?>">🏆 Ruhmeshalle</a>
+                <a href="<?= url('/ruhmeshalle') ?>" class="<?= str_starts_with(parse_url($uri, PHP_URL_PATH) ?? '', url('/ruhmeshalle')) ? 'active' : '' ?>">Ruhmeshalle</a>
                 <a href="<?= url('/feedback') ?>" class="<?= str_starts_with(parse_url($uri, PHP_URL_PATH) ?? '', url('/feedback')) ? 'active' : '' ?>">Feedback</a>
                 <a href="<?= url('/auth/logout') ?>">Abmelden</a>
             </div>
