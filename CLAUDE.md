@@ -546,3 +546,7 @@ Backups zur Referenz: `install/Backup-PortalDB_*.sql`, `install/Backup-ServerDB_
 - Kennzahlen: je Rasse Angriffe/Siegquote, Verteidigungen/Haltequote, Effizienz (vernichtete ÷ eigene verlorene Punkte, vernichtete Punkte bei mehreren Angreifern gleich verteilt), Ø HP-Verlust, erbeutete Kollektoren; Matrix Angreifer- × Zielrasse; Paarungen Mensch/NPC; Schiffsklassen im Angriff/in der Verteidigung und Türme (eingesetzt/verloren); Flottenzusammensetzung der Menschen je Rasse (Anteil am Flottenpunktwert, Scores über `UnitTemplates::overlay`).
 - Einfärbung: Siegquote ≥ 65 % grün / ≤ 35 % rot, Effizienz ≥ 1,5 / ≤ 0,67; unter 20 Kämpfen grau.
 - Türme liegen im Techtree unter Kategorie **`defenses`** (nicht `defense` – der ungeroutete `CombatSimulatorController` fragt noch die falsche ab, ist aber toter Code).
+
+## Server-Reihenfolge (Stand: 13.12.2026)
+- `servers.sort_order` (Migration `2026-12-27_server_sort.sql`, nummeriert Bestand je Typ nach Name in 10er-Schritten). `Server::all()`/`allForAdmin()` sortieren Produktiv vor Dev, dann `sort_order`, dann Name → gilt für Admin-Dashboard und Portalübersicht (die filtert nur nach Typ). Neue Server landen am Ende ihres Typs.
+- Admin → Server (nur Super-Admin): Griff ⠿ in der ersten Spalte, Pointer-Drag (auch Touch), Verschieben nur innerhalb desselben Typs. Speichern sofort per `POST /admin/servers/order` (`AdminController::serverOrder`, CSRF, JSON) → `Server::saveOrder($type, $ids)` prüft, dass genau alle Server des Typs übergeben werden.

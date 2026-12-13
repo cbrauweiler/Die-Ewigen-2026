@@ -25,7 +25,7 @@ class Server
     {
         $where = $includeHidden ? '' : "WHERE visible = 1";
         return $this->db->fetchAll(
-            "SELECT * FROM servers $where ORDER BY type DESC, name ASC"
+            "SELECT * FROM servers $where ORDER BY (type = 'production') DESC, sort_order ASC, name ASC"
         );
     }
 
@@ -35,7 +35,7 @@ class Server
             "SELECT s.*,
                     (SELECT COUNT(*) FROM server_members sm WHERE sm.server_id = s.id) AS player_count
              FROM servers s
-             ORDER BY type DESC, name ASC"
+             ORDER BY (type = 'production') DESC, sort_order ASC, name ASC"
         );
     }
 
@@ -147,6 +147,8 @@ class Server
                 'status'       => $data['status'] ?? 'active',
                 'db_name'      => $dbName,
                 'visible'      => (int) ($data['visible'] ?? 1),
+                // ans Ende seiner Gruppe (Produktiv/Dev) – Reihenfolge per Drag & Drop in Admin → Server
+                'sort_order'   => (int)($this->db->fetchValue("SELECT COALESCE(MAX(sort_order), 0) FROM servers WHERE type = ?", [$type]) ?? 0) + 10,
                 'registration' => $data['registration'] ?? 'open',
                 'created_at'   => date('Y-m-d H:i:s'),
             ]);
@@ -319,5 +321,30 @@ class Server
                 'joined_at'  => date('Y-m-d H:i:s'),
             ]);
         }
+    }
+
+    /**
+     * Neue Reihenfolge innerhalb EINES Typs speichern (Admin → Server, Drag & Drop).
+     * $ids = alle Server-IDs des Typs in gewünschter Reihenfolge; fremde/fehlende IDs → false.
+     */
+    public function saveOrder(string $type, array $ids): bool
+    {
+        $ids = array_values(array_map('intval', $ids));
+        $have = array_map('intval', array_column(
+            $this->db->fetchAll("SELECT id FROM servers WHERE type = ?", [$type]), 'id'));
+        if (!$ids || count($ids) !== count(array_unique($ids)) || array_diff($ids, $have) || array_diff($have, $ids)) {
+            return false;
+        }
+        $this->db->beginTransaction();
+        try {
+            foreach ($ids as $i => $id) {
+                $this->db->execute("UPDATE servers SET sort_order = ? WHERE id = ?", [($i + 1) * 10, $id]);
+            }
+            $this->db->commit();
+        } catch (\Throwable $e) {
+            $this->db->rollback();
+            throw $e;
+        }
+        return true;
     }
 }

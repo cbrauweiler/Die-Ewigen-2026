@@ -75,6 +75,7 @@ CREATE TABLE IF NOT EXISTS `servers` (
                                  NOT NULL DEFAULT 'active',
     `db_name`       VARCHAR(64)  NOT NULL,
     `visible`       TINYINT(1)   NOT NULL DEFAULT 1,
+    `sort_order`    INT          NOT NULL DEFAULT 0,
     `registration`  ENUM('open','invite','closed') NOT NULL DEFAULT 'open',
     `created_at`    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `ticks_enabled` TINYINT(1)   NOT NULL DEFAULT 1

@@ -202,6 +202,7 @@ $router->post('/portal/account/passkey/{id}/delete', [AccountController::class, 
 
 // Admin
 $router->get ('/admin',                        [AdminController::class, 'dashboard']);
+$router->post('/admin/servers/order',          [AdminController::class, 'serverOrder']);
 $router->get ('/admin/server/create',          [AdminController::class, 'serverCreate']);
 $router->post('/admin/server/create',          [AdminController::class, 'serverCreatePost']);
 $router->get ('/admin/server/{id}/edit',       [AdminController::class, 'serverEdit']);

@@ -849,6 +849,25 @@ class AdminController
     }
 
     // -------------------------------------------------------------------------
+    // Server-Reihenfolge (Drag & Drop im Dashboard, je Typ getrennt)
+    // -------------------------------------------------------------------------
+
+    public function serverOrder(array $params): void
+    {
+        $this->auth->requireSuperAdmin();
+        \DieEwigen\Core\Csrf::verifyOrFail();
+        header('Content-Type: application/json; charset=utf-8');
+        $type = (string)($_POST['type'] ?? '');
+        $ids  = array_map('intval', explode(',', (string)($_POST['ids'] ?? '')));
+        if (!in_array($type, ['production', 'dev'], true) || !$this->serverModel->saveOrder($type, $ids)) {
+            http_response_code(422);
+            echo json_encode(['ok' => false, 'error' => 'Reihenfolge ungültig – bitte Seite neu laden.']);
+            return;
+        }
+        echo json_encode(['ok' => true]);
+    }
+
+    // -------------------------------------------------------------------------
     // Server-Feld per Klick umschalten
     // -------------------------------------------------------------------------
 

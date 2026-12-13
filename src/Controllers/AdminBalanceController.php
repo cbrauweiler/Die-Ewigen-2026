@@ -26,7 +26,7 @@ class AdminBalanceController
         $this->auth->requireAdminLevel();
         $portal = Database::portal();
         $servers = $this->auth->isSuperAdmin()
-            ? $portal->fetchAll("SELECT id, name, slug, db_name, status FROM servers WHERE status != 'closed' ORDER BY type DESC, name")
+            ? $portal->fetchAll("SELECT id, name, slug, db_name, status FROM servers WHERE status != 'closed' ORDER BY (type = 'production') DESC, sort_order, name")
             : $portal->fetchAll(
                 "SELECT DISTINCT s.id, s.name, s.slug, s.db_name, s.status FROM servers s
                    JOIN admin_roles ar ON ar.server_id = s.id AND ar.account_id = ?
