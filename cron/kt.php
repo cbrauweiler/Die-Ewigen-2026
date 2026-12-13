@@ -783,6 +783,8 @@ function resolveCombat(\DieEwigen\Core\Database $db, array $fleets, int $targetI
             'recycled'      => $recycled,
         ],
         'collectors_stolen' => array_sum($stolenByIdx),
+        // Ablauf für „Kampf abspielen“ (immer gespeichert, Anzeige per Server-Option battle_replay)
+        'replay'            => ['steps' => $result['replay'] ?? [], 'mode' => ($cfg['combat_fire_mode'] ?? 'chain') === 'spread' ? 'spread' : 'chain'],
         'techtree_snapshot' => array_map(fn($d) => [
             'name'       => $d['name'],
             'race_names' => $d['race_names'] ?? [],

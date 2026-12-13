@@ -157,22 +157,47 @@ class CombatEngine
 
         $order = self::classOrder($techtree, array_keys($aHp + $dHp));
 
+        // Ablauf für „Kampf abspielen“ (Original kt_systemkampf $kb_ablauf): je Schuss
+        // [Phase e|f, Seite a|v, Schützenklasse, Zielklasse, Anteil in % der Zielklasse]
+        // – EMP vom Angriffswert, Feuer von den HP, jeweils vom Wert vor dem Kampf.
+        // Reine Mitschrift aus der Pool-Differenz, ändert die Rechnung nicht.
+        $replay = [];
+        $rec = function (string $ph, string $side, string $from, array $before, array $after, array $total) use (&$replay): void {
+            foreach ($before as $t => $v) {
+                $d = $v - ($after[$t] ?? 0);
+                $pct = ($total[$t] ?? 0) > 0 ? round($d * 100 / $total[$t], 1) : 0;
+                if ($pct >= 0.1) $replay[] = [$ph, $side, $from, $t, $pct];
+            }
+        };
+
         // ── 3. EMP-Phase: lähmt Angriffswert ─────────────────────────────────
         $aAwRest = $aAw; $dAwRest = $dAw;
         foreach ($order as $k) {
             if (($aEmp[$k] ?? 0) > 0) {
+                $b = $dAwRest;
                 self::fire($aEmp[$k], self::targetList($techtree, $k, 'emp_targets'), $dAwRest, $psextPct / 100, $spread);
+                $rec('e', 'a', $k, $b, $dAwRest, $dAw);
             }
             if (($dEmp[$k] ?? 0) > 0) {
+                $b = $aAwRest;
                 self::fire($dEmp[$k], self::targetList($techtree, $k, 'emp_targets'), $aAwRest, 0.0, $spread);
+                $rec('e', 'v', $k, $b, $aAwRest, $aAw);
             }
         }
 
         // ── 4. Feuerphase: zerstört HP ───────────────────────────────────────
         $aHpRest = $aHp; $dHpRest = $dHp;
         foreach ($order as $k) {
-            if (($aAwRest[$k] ?? 0) > 0) self::fire($aAwRest[$k], self::targetList($techtree, $k, 'targets'), $dHpRest, 0.0, $spread);
-            if (($dAwRest[$k] ?? 0) > 0) self::fire($dAwRest[$k], self::targetList($techtree, $k, 'targets'), $aHpRest, 0.0, $spread);
+            if (($aAwRest[$k] ?? 0) > 0) {
+                $b = $dHpRest;
+                self::fire($aAwRest[$k], self::targetList($techtree, $k, 'targets'), $dHpRest, 0.0, $spread);
+                $rec('f', 'a', $k, $b, $dHpRest, $dHp);
+            }
+            if (($dAwRest[$k] ?? 0) > 0) {
+                $b = $aHpRest;
+                self::fire($dAwRest[$k], self::targetList($techtree, $k, 'targets'), $aHpRest, 0.0, $spread);
+                $rec('f', 'v', $k, $b, $aHpRest, $aHp);
+            }
         }
 
         // ── 5. Ergebnisse je Gruppe ──────────────────────────────────────────
@@ -270,6 +295,7 @@ class CombatEngine
 
         return [
             'outcome'  => $outcome,
+            'replay'   => $replay,
             'attacker' => [
                 'fleet_before' => $attFleet,
                 'losses'       => $attLoss,

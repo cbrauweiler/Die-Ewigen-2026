@@ -407,6 +407,14 @@ $d = fn(string $key, mixed $fallback = '') =>
                     <span class="form-hint">Original: jede Klasse feuert ihre Ziele der Reihe nach, Kanonenfutter schützt die Großkampfschiffe vollständig. Anteilig: Feuer verteilt sich nach Größe × Wirkung auf alle Ziele – Futter fängt das meiste ab, ganz verschont bleibt keiner.</span>
                 </div>
                 <div class="form-group">
+                    <label>Kampf abspielen</label>
+                    <select name="cfg_battle_replay">
+                        <option value="1" <?= (int)$d('battle_replay', 1) === 1 ? 'selected' : '' ?>>An</option>
+                        <option value="0" <?= (int)$d('battle_replay', 1) === 0 ? 'selected' : '' ?>>Aus</option>
+                    </select>
+                    <span class="form-hint">Knopf im Kampfbericht, der den Ablauf Schritt für Schritt zeigt. Aus = Bericht wie bisher.</span>
+                </div>
+                <div class="form-group">
                     <label>Verteidigungsbonus (%)</label>
                     <input type="number" name="cfg_defense_bonus" value="<?= $d('defense_bonus', 0) ?>" min="0" max="100">
                     <span class="form-hint">Zusätzliche HP für Verteidiger und Türme. Original: 0</span>

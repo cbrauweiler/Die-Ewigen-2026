@@ -621,6 +621,14 @@ $fmt        = fn(?string $dt) => $dt ? date('d.m.Y H:i', strtotime($dt)) : '—'
                     <span class="form-hint">Original: jede Klasse feuert ihre Ziele der Reihe nach, Kanonenfutter schützt die Großkampfschiffe vollständig. Anteilig: Feuer verteilt sich nach Größe × Wirkung auf alle Ziele – Futter fängt das meiste ab, ganz verschont bleibt keiner.</span>
                 </div>
                 <div class="form-group">
+                    <label>Kampf abspielen</label>
+                    <select name="cfg_battle_replay">
+                        <option value="1" <?= (int)$val('battle_replay', 1) === 1 ? 'selected' : '' ?>>An</option>
+                        <option value="0" <?= (int)$val('battle_replay', 1) === 0 ? 'selected' : '' ?>>Aus</option>
+                    </select>
+                    <span class="form-hint">Knopf im Kampfbericht, der den Ablauf (EMP- und Feuerphase je Klasse) Schritt für Schritt zeigt. Aus = Bericht wie bisher. Der Ablauf wird immer mitgespeichert.</span>
+                </div>
+                <div class="form-group">
                     <label>Verteidigungsbonus (%)</label>
                     <input type="number" name="cfg_defense_bonus" value="<?= $val('defense_bonus', 0) ?>" min="0" max="100">
                     <span class="form-hint">Zusätzliche HP für Verteidiger und Türme. Original: 0</span>

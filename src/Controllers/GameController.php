@@ -45,6 +45,7 @@ class GameController
         }
 
         $this->serverCfg  = $this->serverModel->config($this->server['id']);
+        \DieEwigen\Core\BattleReportRenderer::$replayEnabled = (int)($this->serverCfg['battle_replay'] ?? 1) === 1;
         \DieEwigen\Core\UnitTemplates::useServer((int)$this->server['id']);   // Schiffs-/Turmwerte dieses Servers
         $allRaces         = require ROOT . '/config/races.php';
         $this->playerModel = new Player($slug);

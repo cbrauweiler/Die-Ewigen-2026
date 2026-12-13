@@ -26,6 +26,9 @@ class BattleReportRenderer
     /** Nummeriert die Textfassungen je Seite. */
     private static int $nr = 0;
     private static bool $jsDone = false;
+    private static bool $replayJsDone = false;
+    /** Server-Option battle_replay: Knopf „Kampf abspielen“ anzeigen (GameController::init setzt ihn). */
+    public static bool $replayEnabled = true;
 
     /**
      * @param array         $data     result_json des Berichts
@@ -305,6 +308,7 @@ class BattleReportRenderer
 
         // Textfassung zum Kopieren
         self::$nr++;
+        $replay = self::replayBox($data, $side, $towers, $tRace, $shipKeys, $snap, $chip);
         $names = fn(array $list): string => implode(', ', array_map(fn($p) => ($p['player_name'] ?? '—') . ' [' . (self::RACES[$p['race'] ?? ''][0] ?? '?') . '](' . ($p['coord'] ?? '?:?') . ')', $list));
         $text = "Kampfbericht {$ort}\nAngreifer: " . $names($attPeople) . "\nVerteidiger: " . $names($defPeople) . "\n{$satz}\n\n"
               . "Angreifer:\n{$txt['a']}Verteidiger:\n{$txt['v']}"
@@ -318,8 +322,11 @@ class BattleReportRenderer
 
         $h .= '<div class="kb-foot"><details class="kb-rule"><summary>Wie wird der Sieger bestimmt?</summary><p>Es gewinnt die Seite, die im Verhältnis zu ihren gesamten Hitpoints weniger verloren hat (alle Boni eingerechnet).<br>'
             . 'Verluste Angreifer: ' . number_format($hpq['a'], 2, ',', '.') . ' % · Verluste Verteidiger: ' . number_format($hpq['v'], 2, ',', '.') . ' %</p></details>'
-            . '<button type="button" class="btn btn-ghost btn-sm kb-copy" data-kb-copy="kb-text-' . self::$nr . '">📋 Als Text kopieren</button>'
+            . '<span class="kb-foot-btns">'
+            . ($replay !== '' ? '<button type="button" class="btn btn-ghost btn-sm" data-kb-replay="kb-replay-' . self::$nr . '" aria-expanded="false">▶ Kampf abspielen</button>' : '')
+            . '<button type="button" class="btn btn-ghost btn-sm kb-copy" data-kb-copy="kb-text-' . self::$nr . '">📋 Als Text kopieren</button></span>'
             . '<textarea id="kb-text-' . self::$nr . '" class="kb-source" hidden readonly>' . htmlspecialchars($text) . '</textarea></div>';
+        $h .= $replay;
         $h .= '</div>';
 
         if (!self::$jsDone) {
@@ -341,10 +348,159 @@ document.addEventListener('click', function (e) {
 </script>
 JS;
         }
+        if ($replay !== '' && !self::$replayJsDone) {
+            self::$replayJsDone = true;
+            $h .= self::replayJs();
+        }
         return $h;
     }
 
     /** Siehe CombatEngine::splitBlocked (gleiche Verteilung wie im Kampf). */
+    /**
+     * Kasten „Ablauf des Kampfes“ (Original Kampfbericht::ablauf): je Seite die Klassen mit
+     * Anzahl als Balken, die Schritte aus result_json.replay als JSON. Ohne Aufzeichnung
+     * (alte Berichte) oder bei abgeschalteter Server-Option leer.
+     */
+    private static function replayBox(array $data, array $side, array $towers, string $tRace, array $shipKeys, array $snap, string $chip): string
+    {
+        $steps = $data['replay']['steps'] ?? [];
+        if (!self::$replayEnabled || !is_array($steps) || !$steps) return '';
+        $units = ['a' => [], 'v' => []];
+        foreach (['a', 'v'] as $sd) {
+            foreach ($shipKeys as $k) {
+                $q = 0; $races = [];
+                foreach ($side[$sd] as $r => $byKey) if (($byKey[$k][0] ?? 0) > 0) { $q += $byKey[$k][0]; $races[] = $r; }
+                if ($q <= 0) continue;
+                $name = count($races) === 1
+                    ? (string)($snap[$k]['race_names'][$races[0]] ?? $snap[$k]['name'] ?? $k)
+                    : (string)(ServerStats::CLASS_NAMES[$k] ?? $snap[$k]['name'] ?? $k);
+                $units[$sd][] = ['k' => $k, 'n' => $name, 'q' => $q, 'r' => count($races) === 1 ? $races[0] : ''];
+            }
+        }
+        foreach ($towers as $k => $g) {
+            $units['v'][] = ['k' => $k, 'n' => (string)($snap[$k]['race_names'][$tRace] ?? $snap[$k]['name'] ?? $k), 'q' => $g[0], 'r' => $tRace, 't' => 1];
+        }
+        $payload = ['units' => $units, 'steps' => array_values($steps),
+                    'mode' => ($data['replay']['mode'] ?? 'chain') === 'spread' ? 'spread' : 'chain', 'result' => $chip];
+        $id = 'kb-replay-' . self::$nr;
+        return '<div class="kb-replay" id="' . $id . '" hidden data-replay="' . htmlspecialchars(json_encode($payload, JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') . '">'
+            . '<div class="kb-rp-head"><span class="kb-type">Ablauf des Kampfes</span><span class="kb-rp-count"></span></div>'
+            . '<div class="kb-rp-sides"><div class="kb-rp-side" data-side="a"><div class="kb-rp-title">⚔ Angreifer</div></div>'
+            . '<div class="kb-rp-side" data-side="v"><div class="kb-rp-title">🛡 Verteidiger</div></div></div>'
+            . '<div class="kb-rp-text" aria-live="polite"></div>'
+            . '<div class="kb-rp-ctrl">'
+            . '<button type="button" class="btn btn-ghost btn-sm" data-rp="first" title="Zum Anfang">⏮</button>'
+            . '<button type="button" class="btn btn-ghost btn-sm" data-rp="prev" title="Schritt zurück">◀</button>'
+            . '<button type="button" class="btn btn-primary btn-sm kb-rp-play" data-rp="play">▶ Abspielen</button>'
+            . '<button type="button" class="btn btn-ghost btn-sm" data-rp="next" title="Schritt vor">▶|</button>'
+            . '<button type="button" class="btn btn-ghost btn-sm" data-rp="last" title="Zum Ende">⏭</button>'
+            . '<span class="kb-rp-speed">Tempo <button type="button" class="kb-rp-sp on" data-sp="1">1×</button><button type="button" class="kb-rp-sp" data-sp="2">2×</button><button type="button" class="kb-rp-sp" data-sp="4">4×</button></span>'
+            . '<input type="range" class="kb-rp-range" min="0" value="0" aria-label="Schritt">'
+            . '</div>'
+            . '<div class="kb-rp-legend"><span><i class="kb-rp-l-emp"></i> gelähmt (Anteil der Kampfkraft)</span><span><i class="kb-rp-l-hit"></i> zerstört (Anteil der Hitpoints)</span>'
+            . '<span>Feuerverteilung: ' . ($payload['mode'] === 'spread' ? 'anteilig auf alle Ziele' : 'Original – Ziele der Reihe nach') . '</span></div>'
+            . '</div>';
+    }
+
+    private static function replayJs(): string
+    {
+        return <<<'JS'
+<script>
+(function () {
+    function setup(box) {
+        if (box._rp) return box._rp;
+        var d = JSON.parse(box.getAttribute('data-replay')), rows = {a: {}, v: {}}, names = {a: {}, v: {}};
+        ['a', 'v'].forEach(function (s) {
+            var col = box.querySelector('.kb-rp-side[data-side="' + s + '"]');
+            d.units[s].forEach(function (u) {
+                names[s][u.k] = u.n;
+                var row = document.createElement('div');
+                row.className = 'kb-rp-row' + (u.r ? ' kb-r-' + u.r : '') + (u.t ? ' kb-rp-tower' : '');
+                var nm = document.createElement('span'); nm.className = 'kb-rp-name';
+                nm.textContent = u.n + ' '; var q = document.createElement('small'); q.textContent = u.q.toLocaleString('de-DE'); nm.appendChild(q);
+                var bar = document.createElement('span'); bar.className = 'kb-rp-bar';
+                var e = document.createElement('i'); e.className = 'kb-rp-emp';
+                var h = document.createElement('i'); h.className = 'kb-rp-hit';
+                bar.appendChild(e); bar.appendChild(h); row.appendChild(nm); row.appendChild(bar); col.appendChild(row);
+                rows[s][u.k] = {e: e, h: h, row: row};
+            });
+        });
+        var st = {d: d, rows: rows, names: names, i: 0, timer: null, speed: 1,
+                  text: box.querySelector('.kb-rp-text'), count: box.querySelector('.kb-rp-count'),
+                  range: box.querySelector('.kb-rp-range'), play: box.querySelector('.kb-rp-play')};
+        st.range.max = d.steps.length;
+        box._rp = st;
+        draw(st);
+        return st;
+    }
+    function draw(st) {
+        var acc = {a: {}, v: {}};
+        for (var j = 0; j < st.i; j++) {
+            var s = st.d.steps[j], tSide = s[1] === 'a' ? 'v' : 'a', key = s[3], a = acc[tSide][key] || (acc[tSide][key] = {e: 0, h: 0});
+            if (s[0] === 'e') a.e += s[4]; else a.h += s[4];
+        }
+        ['a', 'v'].forEach(function (sd) {
+            Object.keys(st.rows[sd]).forEach(function (k) {
+                var r = st.rows[sd][k], a = acc[sd][k] || {e: 0, h: 0}, h = Math.min(100, a.h), e = Math.min(100 - h, a.e);
+                r.h.style.width = h + '%'; r.e.style.width = e + '%'; r.e.style.left = h + '%';
+                r.row.classList.remove('kb-rp-hot', 'kb-rp-src');
+            });
+        });
+        st.count.textContent = 'Schritt ' + st.i + ' / ' + st.d.steps.length;
+        st.range.value = st.i;
+        if (st.i === 0) { st.text.textContent = 'Bereit – zuerst lähmen die EMP-Waffen, dann feuern alle Waffen.'; return; }
+        var s = st.d.steps[st.i - 1], src = s[1], tgt = src === 'a' ? 'v' : 'a';
+        if (st.rows[src][s[2]]) st.rows[src][s[2]].row.classList.add('kb-rp-src');
+        if (st.rows[tgt][s[3]]) st.rows[tgt][s[3]].row.classList.add('kb-rp-hot');
+        var who = function (sd, k) { return (st.names[sd][k] || k) + (sd === 'a' ? ' (Angreifer)' : ' (Verteidiger)'); };
+        var pct = s[4].toLocaleString('de-DE') + ' %';
+        st.text.textContent = s[0] === 'e'
+            ? '⚡ EMP-Phase: ' + who(src, s[2]) + ' lähmen ' + pct + ' der Kampfkraft von ' + who(tgt, s[3]) + '.'
+            : '💥 Feuerphase: ' + who(src, s[2]) + ' zerstören ' + pct + ' von ' + who(tgt, s[3]) + '.';
+        if (st.i === st.d.steps.length) st.text.textContent += '  –  Ergebnis: ' + st.d.result;
+    }
+    function stop(st) { clearInterval(st.timer); st.timer = null; st.play.textContent = '▶ Abspielen'; }
+    function go(st, i) { st.i = Math.max(0, Math.min(st.d.steps.length, i)); draw(st); }
+    function play(st) {
+        if (st.timer) return stop(st);
+        if (st.i >= st.d.steps.length) go(st, 0);
+        st.play.textContent = '⏸ Pause';
+        st.timer = setInterval(function () { if (st.i >= st.d.steps.length) return stop(st); go(st, st.i + 1); }, 900 / st.speed);
+    }
+    document.addEventListener('click', function (ev) {
+        var t = ev.target.closest('[data-kb-replay]');
+        if (t) {
+            var box = document.getElementById(t.getAttribute('data-kb-replay')); if (!box) return;
+            var open = box.hidden; box.hidden = !open;
+            t.setAttribute('aria-expanded', open ? 'true' : 'false');
+            t.textContent = open ? '✕ Ablauf schließen' : '▶ Kampf abspielen';
+            var st = setup(box);
+            if (open) { go(st, 0); play(st); box.scrollIntoView({block: 'nearest', behavior: 'smooth'}); } else stop(st);
+            return;
+        }
+        var b = ev.target.closest('.kb-replay [data-rp], .kb-replay [data-sp]');
+        if (!b) return;
+        var st = setup(b.closest('.kb-replay'));
+        if (b.hasAttribute('data-sp')) {
+            st.speed = +b.getAttribute('data-sp');
+            b.parentNode.querySelectorAll('.kb-rp-sp').forEach(function (x) { x.classList.toggle('on', x === b); });
+            if (st.timer) { stop(st); play(st); }
+            return;
+        }
+        var a = b.getAttribute('data-rp');
+        if (a === 'play') return play(st);
+        stop(st);
+        go(st, a === 'first' ? 0 : a === 'last' ? st.d.steps.length : st.i + (a === 'next' ? 1 : -1));
+    });
+    document.addEventListener('input', function (ev) {
+        if (!ev.target.classList.contains('kb-rp-range')) return;
+        var st = setup(ev.target.closest('.kb-replay')); stop(st); go(st, +ev.target.value);
+    });
+})();
+</script>
+JS;
+    }
+
     public static function splitBlocked(array $total, array $fleets): array
     {
         return CombatEngine::splitBlocked($total, $fleets);
