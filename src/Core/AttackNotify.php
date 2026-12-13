@@ -12,14 +12,96 @@ namespace DieEwigen\Core;
  * - process(): cron.php jede Minute. Bündelt alles Offene je Account zu einer Meldung,
  *   höchstens eine Meldung je THROTTLE_MIN Minuten und Account.
  *
- * Einstellungen je Account (Mein Konto → Angriffswarnungen): notify_attack_mail,
- * notify_attack_push, notify_discord_webhook, notify_attack_offline (nur wenn nicht gerade im Spiel).
- * Fehler hier dürfen nie das Losschicken einer Flotte stören.
+ * Einstellungen je Account (Mein Konto → Benachrichtigungen): notify_attack_mail,
+ * notify_attack_push, notify_discord_webhook, notify_attack_offline (nur wenn nicht gerade im Spiel –
+ * gilt für alle Arten).
+ *
+ * Weitere Meldungen nur als Browser-Push, je Art einzeln einschaltbar (PUSH_KINDS):
+ * Kampf stattgefunden (cron/kt.php), neue Hyperfunk-Nachricht (HyperfunkController, NpcChatter),
+ * Erwähnung im Chat (Chat::send). Gleiche Warteschlange, gleiche Drossel je Account.
+ * Fehler hier dürfen nie das Spiel stören.
  */
 final class AttackNotify
 {
     public const THROTTLE_MIN = 2;
     public const ONLINE_MIN   = 5;
+
+    /** Push-Arten: Art => [Spalte in accounts, Beschriftung, Sammeltitel]. */
+    public const PUSH_KINDS = [
+        'battle'    => ['col' => 'notify_push_battle',    'label' => 'Kampf stattgefunden',      'many' => '⚔ %d Kämpfe'],
+        'hyperfunk' => ['col' => 'notify_push_hyperfunk', 'label' => 'Neue Hyperfunk-Nachricht', 'many' => '📡 %d neue Hyperfunk-Nachrichten'],
+        'mention'   => ['col' => 'notify_push_mention',   'label' => 'Erwähnung im Chat',        'many' => '💬 %d Erwähnungen im Chat'],
+    ];
+
+    /**
+     * Push-Meldung der Art $kind für Spieler $pids eines Servers vormerken. $msg(pid) liefert
+     * ['title' => …, 'body' => …, 'url' => …] oder null. Nur Menschen mit eingeschalteter Art und
+     * mindestens einem Push-Gerät; mit „nur wenn ich nicht spiele“ nicht, solange sie aktiv sind.
+     */
+    public static function queuePush(Database $db, string $slug, array $pids, string $kind, callable $msg): void
+    {
+        try {
+            $col  = self::PUSH_KINDS[$kind]['col'] ?? null;
+            $pids = array_values(array_unique(array_filter(array_map('intval', $pids))));
+            if (!$col || !$pids) return;
+            $players = $db->fetchAll(
+                "SELECT id, account_id, is_npc, last_active FROM players WHERE id IN ("
+                . implode(',', array_fill(0, count($pids), '?')) . ")", $pids);
+            $players = array_filter($players, fn($p) => (int)$p['is_npc'] === 0 && (int)$p['account_id'] > 0);
+            if (!$players) return;
+
+            $portal = Database::portal();
+            $accIds = array_values(array_unique(array_map(fn($p) => (int)$p['account_id'], $players)));
+            $ph     = implode(',', array_fill(0, count($accIds), '?'));
+            $accs = [];
+            foreach ($portal->fetchAll("SELECT id, `{$col}` AS want, notify_attack_offline FROM accounts WHERE id IN ($ph)", $accIds) as $a) {
+                if ((int)$a['want'] === 1) $accs[(int)$a['id']] = $a;
+            }
+            if (!$accs) return;
+            $withDevice = array_flip(array_map('intval', array_column($portal->fetchAll(
+                "SELECT DISTINCT account_id FROM push_subscriptions WHERE account_id IN ($ph)", $accIds), 'account_id')));
+
+            $srv = self::serverRow($portal, $slug);
+            $now = date('Y-m-d H:i:s');
+            foreach ($players as $p) {
+                $aid = (int)$p['account_id'];
+                if (!isset($accs[$aid], $withDevice[$aid])) continue;
+                if ((int)$accs[$aid]['notify_attack_offline'] === 1 && $p['last_active']
+                    && strtotime((string)$p['last_active']) > time() - self::ONLINE_MIN * 60) {
+                    continue;   // spielt gerade – sieht es im Spiel
+                }
+                $m = $msg((int)$p['id']);
+                if (!$m) continue;
+                $portal->insert('notify_queue', [
+                    'account_id' => $aid,
+                    'server_id'  => (int)($srv['id'] ?? 0),
+                    'kind'       => $kind,
+                    'title'      => mb_substr((string)$m['title'] . ($srv ? ' – ' . $srv['name'] : ''), 0, 200),
+                    'body'       => mb_substr((string)$m['body'], 0, 2000),
+                    'url'        => mb_substr((string)($m['url'] ?? "/game/{$slug}/overview"), 0, 255),
+                    'created_at' => $now,
+                ]);
+            }
+        } catch (\Throwable $e) {
+            error_log('[AttackNotify] ' . $e->getMessage());
+        }
+    }
+
+    private static array $servers = [];
+    private static function serverRow(Database $portal, string $slug): ?array
+    {
+        if (!array_key_exists($slug, self::$servers)) {
+            self::$servers[$slug] = $portal->fetchOne("SELECT id, name FROM servers WHERE slug = ?", [$slug]) ?: null;
+        }
+        return self::$servers[$slug];
+    }
+
+    /** Kurzer Textauszug für Push-Meldungen. */
+    public static function excerpt(string $text, int $len = 140): string
+    {
+        $t = trim(preg_replace('/\s+/u', ' ', $text) ?? '');
+        return mb_strlen($t) > $len ? mb_substr($t, 0, $len - 1) . '…' : $t;
+    }
 
     /** Ein Angriff auf $targetPid wurde entdeckt. */
     public static function queueAttack(Database $db, string $slug, array $cfg, int $targetPid,
@@ -94,14 +176,24 @@ final class AttackNotify
                 [$accId, date('Y-m-d H:i:s', time() - self::THROTTLE_MIN * 60)]);
             if ($recent) { $waiting += count($items); continue; }
 
-            $acc = $portal->fetchOne(
-                "SELECT id, email, email_verified_at, notify_attack_mail, notify_attack_push, notify_discord_webhook
-                   FROM accounts WHERE id = ?", [$accId]);
-            $result = $acc ? self::deliver($portal, $acc, self::bundle($items)) : 'aus';
-
-            $ids = array_map(fn($r) => (int)$r['id'], $items);
-            $portal->execute("UPDATE notify_queue SET sent_at = ?, result = ? WHERE id IN (" . implode(',', $ids) . ")",
-                [$now, mb_substr($result, 0, 255)]);
+            $acc = $portal->fetchOne("SELECT * FROM accounts WHERE id = ?", [$accId]);
+            $byKind = [];
+            foreach ($items as $r) $byKind[(string)$r['kind']][] = $r;
+            foreach ($byKind as $kind => $list) {
+                if ($kind === 'attack') {
+                    $result = $acc ? self::deliver($portal, $acc, self::bundle($list)) : 'aus';
+                } else {
+                    // Weitere Arten nur als Push – und nur, wenn die Art noch eingeschaltet ist
+                    $col = self::PUSH_KINDS[$kind]['col'] ?? '';
+                    $result = $acc && $col !== '' && (int)($acc[$col] ?? 0) === 1
+                        ? self::deliver($portal, ['notify_attack_mail' => 0, 'notify_attack_push' => 1, 'notify_discord_webhook' => ''] + $acc,
+                                        self::bundle($list, $kind))
+                        : 'aus';
+                }
+                $ids = array_map(fn($r) => (int)$r['id'], $list);
+                $portal->execute("UPDATE notify_queue SET sent_at = ?, result = ? WHERE id IN (" . implode(',', $ids) . ")",
+                    [$now, mb_substr($result, 0, 255)]);
+            }
             $sent++;
         }
 
@@ -113,15 +205,16 @@ final class AttackNotify
     }
 
     /** Mehrere offene Meldungen eines Accounts zu einer zusammenfassen. */
-    private static function bundle(array $items): array
+    private static function bundle(array $items, string $kind = 'attack'): array
     {
+        $tag = $kind . '-' . $items[0]['server_id'];
         if (count($items) === 1) {
-            return ['title' => $items[0]['title'], 'body' => $items[0]['body'], 'url' => $items[0]['url'],
-                    'tag' => 'attack-' . $items[0]['server_id']];
+            return ['title' => $items[0]['title'], 'body' => $items[0]['body'], 'url' => $items[0]['url'], 'tag' => $tag];
         }
-        $body = implode("\n\n", array_map(fn($r) => $r['title'] . "\n" . $r['body'], $items));
-        return ['title' => '⚔ ' . count($items) . ' feindliche Flotten entdeckt', 'body' => $body,
-                'url' => $items[count($items) - 1]['url'], 'tag' => 'attack-' . $items[0]['server_id']];
+        $body  = implode("\n\n", array_map(fn($r) => $r['title'] . "\n" . $r['body'], $items));
+        $title = $kind === 'attack' ? '⚔ ' . count($items) . ' feindliche Flotten entdeckt'
+                                    : sprintf(self::PUSH_KINDS[$kind]['many'] ?? '%d Meldungen', count($items));
+        return ['title' => $title, 'body' => mb_substr($body, 0, 3000), 'url' => $items[count($items) - 1]['url'], 'tag' => $tag];
     }
 
     /**

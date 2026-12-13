@@ -177,6 +177,7 @@ class HyperfunkController extends GameController
                     'sent_at'       => date('Y-m-d H:i:s'),
                 ]);
             }
+            $this->pushNotify($db, $allReceivers, (int)$pid, 'Sektor-Funkspruch', $subject, $body);
             ActionLog::player($this->slug, $pid, 'hyperfunk_send', [
                 'folder'    => 'sector',
                 'sector_id' => $sectorId,
@@ -215,6 +216,7 @@ class HyperfunkController extends GameController
                     'sent_at'       => date('Y-m-d H:i:s'),
                 ]);
             }
+            $this->pushNotify($db, $allReceivers, (int)$pid, 'Allianz-Funkspruch', $subject, $body);
             ActionLog::player($this->slug, $pid, 'hyperfunk_send', [
                 'folder'      => 'alliance',
                 'alliance_id' => (int)$alliance['id'],
@@ -264,6 +266,7 @@ class HyperfunkController extends GameController
             'sent_at'         => date('Y-m-d H:i:s'),
         ]);
 
+        $this->pushNotify($db, [(int)$receiver['id']], (int)$pid, 'Hyperfunk', $subject, $body);
         ActionLog::player($this->slug, $pid, 'hyperfunk_send', [
             'folder'      => 'inbox',
             'receiver_id' => (int)$receiver['id'],
@@ -272,6 +275,18 @@ class HyperfunkController extends GameController
         ]);
         $_SESSION['game_success'] = 'Hyperfunk gesendet.';
         header('Location: ' . url('/game/'.$this->slug.'/hyperfunk')); exit;
+    }
+
+    /** Push „Neue Hyperfunk-Nachricht“ an die Empfänger (ohne Absender). */
+    private function pushNotify(Database $db, array $receivers, int $pid, string $kind, string $subject, string $body): void
+    {
+        $name = (string)($this->player['player_name'] ?? '');
+        $receivers = array_values(array_filter(array_map('intval', $receivers), fn($r) => $r !== $pid));
+        \DieEwigen\Core\AttackNotify::queuePush($db, $this->slug, $receivers, 'hyperfunk', fn(int $r) => [
+            'title' => '📡 ' . $kind . ' von ' . $name,
+            'body'  => ($subject !== '' ? $subject . "\n" : '') . \DieEwigen\Core\AttackNotify::excerpt($body),
+            'url'   => '/game/' . $this->slug . '/hyperfunk',
+        ]);
     }
 
     private function getMessages(Database $db, string $folder, int $pid): array

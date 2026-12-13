@@ -244,8 +244,100 @@ final class Chat
                 'player_name' => $name, 'message' => $text, 'created_at' => $now,
             ]);
         }
+        if (str_contains($text, '@')) {
+            try {
+                self::notifyMentions($db, $portal, $server, $player, $accountId, $channel, $cid ?? 0, $text);
+            } catch (\Throwable $e) {
+                error_log('[Chat] Erwähnungen: ' . $e->getMessage());   // nie das Senden stören
+            }
+        }
         if (mt_rand(1, 200) === 1) self::cleanup($db, $portal);
         return ['ok' => true];
+    }
+
+    /**
+     * Push „Erwähnung im Chat“ (AttackNotify, Art mention): @Name wie in chat.js – längster
+     * passender Spielername direkt nach dem @, Groß/klein egal. Nur Spieler, die den Kanal
+     * lesen können; nicht an sich selbst; nicht, wenn der Erwähnte den Schreiber ignoriert
+     * (Sektor/Server/Global – wie die Anzeige).
+     */
+    private static function notifyMentions(Database $db, Database $portal, array $server, array $player, int $accountId,
+                                           string $channel, int $cid, string $text): void
+    {
+        $writer = (string)$player['player_name'];
+        $label  = self::CHANNELS[$channel] ?? $channel;
+        $targets = [];   // slug => [Database, [rows]]
+        if ($channel === 'global') {
+            foreach ($portal->fetchAll("SELECT slug FROM servers WHERE status <> 'closed'") as $srv) {
+                try {
+                    $sdb = Database::server((string)$srv['slug']);
+                    $targets[(string)$srv['slug']] = [$sdb, $sdb->fetchAll(
+                        "SELECT id, account_id, player_name FROM players WHERE is_npc = 0 AND account_id > 0")];
+                } catch (\Throwable) {
+                }
+            }
+        } else {
+            $sql = "SELECT DISTINCT p.id, p.account_id, p.player_name FROM players p ";
+            $args = [];
+            if ($channel === 'sector') {
+                $sql .= "JOIN systems s ON s.player_id = p.id WHERE s.sector_id = ?"; $args = [$cid];
+            } elseif ($channel === 'alliance' || $channel === 'meta') {
+                $allies = [$cid];
+                if ($channel === 'meta') {
+                    // Meta: Allianz des Schreibers + Bündnispartner
+                    $allies = array_merge([$cid], array_keys(self::context($db, (int)$player['id'])['partners']));
+                }
+                $sql .= "JOIN alliance_members am ON am.player_id = p.id WHERE am.alliance_id IN ("
+                      . implode(',', array_fill(0, count($allies), '?')) . ")";
+                $args = $allies;
+            } else {
+                $sql .= "WHERE 1 = 1";
+            }
+            $targets[(string)$server['slug']] = [$db, $db->fetchAll($sql . " AND p.is_npc = 0 AND p.account_id > 0", $args)];
+        }
+
+        $ignoring = [];   // Accounts, die den Schreiber ignorieren (gilt nicht für Allianz/Meta)
+        if (!in_array($channel, ['alliance', 'meta'], true)) {
+            try {
+                $ignoring = array_flip(array_map('intval', array_column($portal->fetchAll(
+                    "SELECT account_id FROM chat_ignore WHERE ignored_account_id = ?", [$accountId]), 'account_id')));
+            } catch (\Throwable) {
+            }
+        }
+        $excerpt = AttackNotify::excerpt($text, 180);
+        $where   = $channel === 'global' ? 'Global · ' . (string)$server['name'] : $label;
+        foreach ($targets as $slug => [$sdb, $rows]) {
+            $rows = array_filter($rows, fn($r) => (int)$r['account_id'] !== $accountId && !isset($ignoring[(int)$r['account_id']]));
+            $hit  = self::mentioned($text, $rows);
+            if (!$hit) continue;
+            AttackNotify::queuePush($sdb, $slug, $hit, 'mention', fn(int $p) => [
+                'title' => '💬 ' . $writer . ' hat dich erwähnt (' . $where . ')',
+                'body'  => $writer . ': ' . $excerpt,
+                'url'   => '/game/' . $slug . '/overview',
+            ]);
+        }
+    }
+
+    /** IDs der in $text per @Name erwähnten Spieler (Zeilen mit id, player_name). */
+    public static function mentioned(string $text, array $rows): array
+    {
+        usort($rows, fn($a, $b) => mb_strlen((string)$b['player_name']) <=> mb_strlen((string)$a['player_name']));
+        $lower = mb_strtolower($text);
+        $hits  = [];
+        $off   = 0;
+        while (($pos = mb_strpos($lower, '@', $off)) !== false) {
+            $rest = mb_substr($lower, $pos + 1, 80);
+            foreach ($rows as $r) {
+                $n = mb_strtolower((string)$r['player_name']);
+                if ($n === '' || !str_starts_with($rest, $n)) continue;
+                $next = mb_substr($rest, mb_strlen($n), 1);
+                if ($next !== '' && preg_match('/[\p{L}\p{N}_]/u', $next)) continue;   // nur ganzes Wort
+                $hits[(int)$r['id']] = true;
+                break;
+            }
+            $off = $pos + 1;
+        }
+        return array_keys($hits);
     }
 
     /**

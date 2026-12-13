@@ -818,6 +818,38 @@ function resolveCombat(\DieEwigen\Core\Database $db, array $fleets, int $targetI
         sendSystemMessage($db, $allyData['player_id'], 'Kampf – Verbündeter', $msgBody, 'combat');
     }
 
+    // Push „Kampf stattgefunden“ (Mein Konto → Benachrichtigungen, nur Menschen mit Gerät)
+    $ownLostOf = [];   // player_id → verlorene Einheiten
+    foreach ($result['per_attacker'] as $i => $perAtt) {
+        $p = (int)$fleetByIdx[$i]['player_id'];
+        $ownLostOf[$p] = ($ownLostOf[$p] ?? 0) + array_sum(array_map('intval', $perAtt['losses'] ?? []));
+    }
+    foreach ($defGroups as $gi => $g) {
+        $p = (int)($g['player_id'] ?? $targetId);
+        $ownLostOf[$p] = ($ownLostOf[$p] ?? 0) + array_sum(array_map('intval', $perDef[$gi]['losses'] ?? []));
+    }
+    $ownLostOf[$targetId] = ($ownLostOf[$targetId] ?? 0) + array_sum(array_map('intval', $towerLosses));
+    $attPids  = array_map(fn($a) => (int)$a['player']['id'], $attackers);
+    $coordTxt = $defCoord ? $defCoord['s'] . ':' . $defCoord['n'] : '';
+    \DieEwigen\Core\AttackNotify::queuePush($db, (string)$server['slug'], array_keys($ownLostOf), 'battle',
+        function (int $p) use ($attPids, $result, $defPlayer, $coordTxt, $ownLostOf, $stolenByIdx, $fleetByIdx, $reportId, $server) {
+            $isAtt = in_array($p, $attPids, true);
+            $won   = $result['outcome'] === 'attacker_wins' ? $isAtt : ($result['outcome'] === 'mutual_destruction' ? null : !$isAtt);
+            $res   = $won === null ? 'Gegenseitige Vernichtung' : ($won ? 'Sieg' : 'Niederlage');
+            $stolen = 0;
+            foreach ($stolenByIdx as $i => $n) if ((int)$fleetByIdx[$i]['player_id'] === $p) $stolen += (int)$n;
+            $role = $isAtt ? 'Dein Angriff auf ' . $defPlayer['player_name']
+                  : ($p === (int)$defPlayer['id'] ? 'Angriff auf dein System' : 'Deine Verteidigung bei ' . $defPlayer['player_name']);
+            return [
+                'title' => '⚔ Kampf bei ' . $coordTxt . ': ' . $res,
+                'body'  => $role . ($coordTxt ? " ({$coordTxt})" : '') . ".\nVerloren: " . number_format($ownLostOf[$p] ?? 0, 0, ',', '.') . ' Einheiten'
+                         . ($stolen > 0 ? ' · Kollektoren +' . number_format($stolen, 0, ',', '.') : '')
+                         . (!$isAtt && $p === (int)$defPlayer['id'] && array_sum($stolenByIdx) > 0
+                            ? ' · Kollektoren −' . number_format(array_sum($stolenByIdx), 0, ',', '.') : ''),
+                'url'   => '/game/' . $server['slug'] . '/battle-report/' . $reportId,
+            ];
+        });
+
     $attNames = implode(', ', array_map(fn($a) => $a['player']['player_name'], $attackers));
     echo "[KT]  Kampf [{$attNames}] vs {$defPlayer['player_name']}: {$outcomeText} (Att: {$attRate}%, Def: {$defRate}%) Report ID: {$reportId}\n";
 }

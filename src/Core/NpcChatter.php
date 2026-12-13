@@ -192,6 +192,17 @@ final class NpcChatter
                 'sent_at'       => date('Y-m-d H:i:s'),
             ]);
         }
+        $this->push(array_diff($receivers, [(int)$npc['id']]), $npc, 'Sektor-Funkspruch', $subject, $body);
+    }
+
+    /** Push „Neue Hyperfunk-Nachricht“ an menschliche Empfänger (AttackNotify filtert NPCs/Einstellungen). */
+    private function push(array $receivers, array $npc, string $kind, string $subject, string $body): void
+    {
+        \DieEwigen\Core\AttackNotify::queuePush($this->db, $this->slug, $receivers, 'hyperfunk', fn(int $r) => [
+            'title' => '📡 ' . $kind . ' von ' . (string)($npc['player_name'] ?? 'Unbekannt'),
+            'body'  => $subject . "\n" . \DieEwigen\Core\AttackNotify::excerpt($body),
+            'url'   => '/game/' . $this->slug . '/hyperfunk',
+        ]);
     }
 
     private function toPlayer(array $npc, array $to, string $body): void
@@ -209,6 +220,7 @@ final class NpcChatter
             'is_read'         => 0,
             'sent_at'         => date('Y-m-d H:i:s'),
         ]);
+        $this->push([(int)$to['id']], $npc, 'Hyperfunk', 'Funkspruch', $body);
     }
 
     // ─── Hilfen ──────────────────────────────────────────────────────────────

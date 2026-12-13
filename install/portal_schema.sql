@@ -36,6 +36,9 @@ CREATE TABLE IF NOT EXISTS `accounts` (
     `notify_attack_push`    TINYINT(1)   NOT NULL DEFAULT 0,
     `notify_attack_offline` TINYINT(1)   NOT NULL DEFAULT 1,
     `notify_discord_webhook` VARCHAR(255) DEFAULT NULL,
+    `notify_push_battle`    TINYINT(1)   NOT NULL DEFAULT 0,
+    `notify_push_hyperfunk` TINYINT(1)   NOT NULL DEFAULT 0,
+    `notify_push_mention`   TINYINT(1)   NOT NULL DEFAULT 0,
     PRIMARY KEY (`id`),
     UNIQUE KEY `uq_username` (`username`),
     UNIQUE KEY `uq_email`    (`email`)

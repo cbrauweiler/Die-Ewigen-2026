@@ -58,10 +58,18 @@ class AccountController
         try {
             $attack   = $db->fetchOne("SELECT notify_attack_mail, notify_attack_push, notify_attack_offline, notify_discord_webhook
                                          FROM accounts WHERE id = ?", [$account['id']]);
+            // Weitere Push-Arten (Migration 2026-12-29_push_kinds; fehlt sie, entfallen die Haken)
+            try {
+                $cols = implode(', ', array_map(fn($k) => '`' . $k['col'] . '`', AttackNotify::PUSH_KINDS));
+                $attack += $db->fetchOne("SELECT {$cols} FROM accounts WHERE id = ?", [$account['id']]) ?: [];
+                $pushKinds = AttackNotify::PUSH_KINDS;
+            } catch (\Throwable) {
+                $pushKinds = [];
+            }
             $pushSubs = $db->fetchAll("SELECT id, user_agent, created_at, last_used_at, last_error FROM push_subscriptions
                                         WHERE account_id = ? ORDER BY id", [$account['id']]);
         } catch (\Throwable) {
-            $attack = null; $pushSubs = [];
+            $attack = null; $pushSubs = []; $pushKinds = [];
         }
         $pushKey = null;
         if ($attack && WebPush::available()) {
@@ -89,9 +97,17 @@ class AccountController
             'notify_discord_webhook' => $hook !== '' ? $hook : null,
         ];
         Database::portal()->update('accounts', $vals, 'id = ?', [$this->auth->accountId()]);
+        // Weitere Push-Arten einzeln (eigenes Update – fehlt die Migration, bleibt der Rest gespeichert)
+        $kinds = [];
+        foreach (AttackNotify::PUSH_KINDS as $kind => $k) $kinds[$k['col']] = !empty($_POST['push_' . $kind]) ? 1 : 0;
+        try {
+            Database::portal()->update('accounts', $kinds, 'id = ?', [$this->auth->accountId()]);
+            $vals += $kinds;
+        } catch (\Throwable) {
+        }
         ActionLog::account('notify_attack', (int)$this->auth->accountId(),
             ['discord_webhook' => $hook !== ''] + array_diff_key($vals, ['notify_discord_webhook' => 1]));
-        $this->back(null, 'Angriffswarnungen gespeichert.', '#attack');
+        $this->back(null, 'Benachrichtigungen gespeichert.', '#attack');
     }
 
     /** JSON: Push-Abo dieses Browsers speichern (payload = PushSubscription.toJSON()). */

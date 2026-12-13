@@ -89,9 +89,9 @@ $pw = '<div class="form-group"><label>Aktuelles Passwort</label><input type="pas
 
     <?php if ($attack !== null): ?>
     <div class="card" id="attack">
-        <div class="card-title">⚔ Angriffswarnungen</div>
+        <div class="card-title">🔔 Benachrichtigungen</div>
         <p class="text-muted" style="font-size:.85rem; line-height:1.5; margin:0 0 1rem;">
-            Sobald deine Scanner einen Angriff auf dein System entdecken, sagen wir dir auch außerhalb des Spiels Bescheid –
+            <strong>⚔ Angriffswarnung:</strong> Sobald deine Scanner einen Angriff auf dein System entdecken, sagen wir dir auch außerhalb des Spiels Bescheid –
             mit Herkunft, Schiffszahl und ungefährer Einschlagszeit. Mehrere Flotten kurz hintereinander kommen als eine Meldung.
         </p>
         <form method="POST" action="<?= url('/portal/account/attack') ?>">
@@ -105,8 +105,19 @@ $pw = '<div class="form-group"><label>Aktuelles Passwort</label><input type="pas
                        value="<?= htmlspecialchars((string)($attack['notify_discord_webhook'] ?? '')) ?>" autocomplete="off">
                 <p class="form-hint">Discord → Servereinstellungen → Integrationen → Webhooks → „Webhook-URL kopieren“. Ideal für einen privaten Kanal oder euren Allianzserver.</p>
             </div>
-            <label class="check-line"><input type="checkbox" name="attack_offline" value="1" <?= !empty($attack['notify_attack_offline']) ? 'checked' : '' ?>>
-                <span>Nur, wenn ich gerade nicht spiele (letzte Aktivität vor mehr als <?= \DieEwigen\Core\AttackNotify::ONLINE_MIN ?> Minuten)</span></label>
+            <?php if (!empty($pushKinds)): ?>
+            <div class="card-title" style="font-size:.95rem; margin-top:1rem;">Weitere Meldungen per Browser-Push</div>
+            <p class="form-hint" style="margin:0 0 .4rem;">Nur auf Geräten, die du unten für Push eingeschaltet hast. Mehrere Meldungen kurz hintereinander kommen gebündelt.</p>
+            <?php $hints = ['battle' => 'Ergebnis jedes Kampfs, an dem du beteiligt warst – Angriff, Verteidigung oder als Verbündeter',
+                            'hyperfunk' => 'Direktnachrichten, Sektor- und Allianz-Funksprüche',
+                            'mention' => '@DeinName in einem Chatkanal, den du lesen kannst']; ?>
+            <?php foreach ($pushKinds as $kind => $k): ?>
+            <label class="check-line"><input type="checkbox" name="push_<?= $kind ?>" value="1" <?= !empty($attack[$k['col']]) ? 'checked' : '' ?>>
+                <span><strong><?= htmlspecialchars($k['label']) ?></strong> – <?= htmlspecialchars($hints[$kind] ?? '') ?></span></label>
+            <?php endforeach; ?>
+            <?php endif; ?>
+            <label class="check-line" style="margin-top:.6rem;"><input type="checkbox" name="attack_offline" value="1" <?= !empty($attack['notify_attack_offline']) ? 'checked' : '' ?>>
+                <span>Alle Meldungen nur, wenn ich gerade nicht spiele (letzte Aktivität vor mehr als <?= \DieEwigen\Core\AttackNotify::ONLINE_MIN ?> Minuten)</span></label>
             <div class="btn-row" style="margin-top:.6rem;">
                 <button type="submit" class="btn btn-primary">Speichern</button>
                 <button type="submit" class="btn btn-outline" formaction="<?= url('/portal/account/attack/test') ?>">Testwarnung senden</button>
