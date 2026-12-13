@@ -13,6 +13,7 @@ use DieEwigen\Core\Database;
  *   POST /game/{slug}/chat/delete              Moderation (kind, id)
  *   POST /game/{slug}/chat/ignore              Verfasser ignorieren (kind, id) bzw. aufheben (acc, undo=1)
  *   POST /game/{slug}/chat/share               Sektorstatus aus dem Allianzchat in Meta teilen (id)
+ *   GET  /game/{slug}/chat/names?q=<text>      Namensvorschläge für @Erwähnungen (max. 8)
  */
 class ChatController extends GameController
 {
@@ -46,6 +47,25 @@ class ChatController extends GameController
             ];
         }
         $this->json($out);
+    }
+
+    /** Spielernamen dieses Servers für die @-Vervollständigung (Präfix zuerst, dann enthält). */
+    public function names(array $params): void
+    {
+        if (!$this->start($params)) return;
+        $pid = (int)$this->player['id'];
+        session_write_close();
+        $q = trim(mb_substr((string)($_GET['q'] ?? ''), 0, 32));
+        if ($q === '') $this->json(['ok' => true, 'names' => []]);
+        $like = addcslashes($q, '\\%_');
+        $rows = Database::server($this->slug)->fetchAll(
+            "SELECT player_name FROM players
+             WHERE id <> ? AND player_name <> '' AND player_name LIKE ?
+             ORDER BY (player_name LIKE ?) DESC, is_npc, player_name
+             LIMIT 8",
+            [$pid, '%' . $like . '%', $like . '%']
+        );
+        $this->json(['ok' => true, 'names' => array_column($rows, 'player_name')]);
     }
 
     public function send(array $params): void

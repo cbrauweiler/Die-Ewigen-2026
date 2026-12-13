@@ -27,6 +27,7 @@ unset($_SESSION['game_toast']);
        data-delete="<?= htmlspecialchars($chatUrl('delete')) ?>"
        data-ignore="<?= htmlspecialchars($chatUrl('ignore')) ?>"
        data-share="<?= htmlspecialchars($chatUrl('share')) ?>"
+       data-names="<?= htmlspecialchars($chatUrl('names')) ?>"
        data-csrf="<?= htmlspecialchars(\DieEwigen\Core\Csrf::token()) ?>">
     <header class="chat-head">
         <strong class="chat-title">Chat</strong>
@@ -53,8 +54,10 @@ unset($_SESSION['game_toast']);
             <button type="button" class="chat-chip ch-<?= $k ?>" data-to="<?= $k ?>" role="radio" aria-checked="false"><?= $l ?></button>
             <?php endforeach; ?>
         </div>
+        <ul class="chat-suggest" role="listbox" id="chat-suggest" hidden></ul>
         <div class="chat-input-row">
-            <input type="text" name="message" maxlength="<?= \DieEwigen\Core\Chat::MAX_LENGTH ?>" placeholder="Nachricht …" enterkeyhint="send">
+            <input type="text" name="message" maxlength="<?= \DieEwigen\Core\Chat::MAX_LENGTH ?>" placeholder="Nachricht …" enterkeyhint="send"
+                   role="combobox" aria-autocomplete="list" aria-controls="chat-suggest" aria-expanded="false">
             <button type="submit" class="chat-send" aria-label="Senden">➤</button>
         </div>
     </form>

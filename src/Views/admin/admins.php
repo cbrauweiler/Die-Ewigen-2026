@@ -24,7 +24,10 @@ require ROOT . '/src/Views/partials/header.php';
             <div class="form-grid">
                 <div class="form-group">
                     <label for="username">Benutzername</label>
-                    <input type="text" id="username" name="username" required placeholder="Spielername">
+                    <input type="text" id="username" name="username" required placeholder="Benutzername (Portal-Konto)"
+                           list="username-suggest" autocomplete="off"
+                           data-suggest="<?= htmlspecialchars(url('/admin/admins/suggest')) ?>">
+                    <datalist id="username-suggest"></datalist>
                 </div>
                 <div class="form-group">
                     <label for="role">Rolle</label>
@@ -103,6 +106,27 @@ function toggleServer(role) {
     document.getElementById('server-select').style.display =
         (role === 'server_admin' || role === 'supporter') ? 'block' : 'none';
 }
+// Benutzernamen beim Tippen vorschlagen (Datalist, Abfrage verzögert, alte Antworten verworfen)
+(function () {
+    const inp = document.getElementById('username'), list = document.getElementById('username-suggest');
+    if (!inp || !list) return;
+    let timer = null, seq = 0;
+    inp.addEventListener('input', () => {
+        clearTimeout(timer);
+        const q = inp.value.trim();
+        if (q === '') { list.textContent = ''; return; }
+        const my = ++seq;
+        timer = setTimeout(async () => {
+            try {
+                const r = await fetch(inp.dataset.suggest + '?q=' + encodeURIComponent(q), { credentials: 'same-origin', headers: { 'Accept': 'application/json' } });
+                const d = await r.json();
+                if (my !== seq) return;
+                list.textContent = '';
+                (d.names || []).forEach((n) => { const o = document.createElement('option'); o.value = n; list.appendChild(o); });
+            } catch (e) { /* Vorschläge sind optional */ }
+        }, 150);
+    });
+})();
 </script>
 
 <?php require ROOT . '/src/Views/partials/footer.php'; ?>

@@ -273,13 +273,110 @@
         input.disabled = true;
         try {
             const d = await post(panel.dataset.send, { channel: writeTo, message: text });
-            if (d.ok) { input.value = ''; const empty = $('.chat-empty'); if (empty) empty.remove(); schedule(0); }
+            if (d.ok) { input.value = ''; hideSuggest(); const empty = $('.chat-empty'); if (empty) empty.remove(); schedule(0); }
             else showHint(d.error || 'Nicht gesendet.');
         } catch (err) {
             showHint(err.message);
         } finally {
             input.disabled = false;
             input.focus();
+        }
+    });
+
+    // ─── @-Vervollständigung ─────────────────────────────────────────────────
+    // Tippt man „@Na…“, schlägt die Liste über dem Eingabefeld Namen vor: zuerst aus dem
+    // Verlauf (auch andere Server im Global-Chat), dann Spieler dieses Servers (chat/names).
+    // ↑/↓ wählen, Enter/Tab übernehmen, Esc schließt.
+    const sugg = $('.chat-suggest');
+    let sugItems = [], sugActive = -1, sugSeq = 0, sugTimer = null, sugCtx = null;
+    function mentionCtx() {
+        const pos = input.selectionStart === null ? input.value.length : input.selectionStart;
+        const before = input.value.slice(0, pos);
+        const at = before.lastIndexOf('@');
+        if (at < 0 || (at > 0 && !/[\s([]/.test(before[at - 1]))) return null;
+        const q = before.slice(at + 1);
+        if (q.length > 32 || /[@\n]/.test(q) || /\s\s/.test(q)) return null;
+        return { at, pos, q };
+    }
+    function hideSuggest() {
+        sugg.hidden = true; sugg.textContent = ''; sugItems = []; sugActive = -1; sugCtx = null;
+        input.setAttribute('aria-expanded', 'false');
+        input.removeAttribute('aria-activedescendant');
+    }
+    function localNames(q) {
+        const lq = q.toLowerCase(), my = (me.name || '').toLowerCase();
+        const all = Array.from(knownNames).filter((n) => n && n.toLowerCase() !== my);
+        const pre = all.filter((n) => n.toLowerCase().startsWith(lq));
+        const mid = lq ? all.filter((n) => !n.toLowerCase().startsWith(lq) && n.toLowerCase().includes(lq)) : [];
+        return pre.sort((a, b) => a.localeCompare(b)).concat(mid);
+    }
+    function showSuggest(names) {
+        const seenN = new Set();
+        sugItems = names.filter((n) => { const l = n.toLowerCase(); if (seenN.has(l)) return false; seenN.add(l); return true; }).slice(0, 8);
+        sugg.textContent = '';
+        if (!sugItems.length) { hideSuggest(); return; }
+        sugItems.forEach((n, i) => {
+            const li = el('li', 'chat-suggest-item', '@' + n);
+            li.id = 'chat-sug-' + i;
+            li.setAttribute('role', 'option');
+            li.addEventListener('pointerdown', (e) => { e.preventDefault(); pickSuggest(i); });
+            sugg.appendChild(li);
+        });
+        sugActive = Math.min(Math.max(sugActive, 0), sugItems.length - 1);
+        markSuggest();
+        sugg.hidden = false;
+        input.setAttribute('aria-expanded', 'true');
+    }
+    function markSuggest() {
+        Array.from(sugg.children).forEach((li, i) => li.setAttribute('aria-selected', i === sugActive ? 'true' : 'false'));
+        if (sugActive >= 0) input.setAttribute('aria-activedescendant', 'chat-sug-' + sugActive);
+    }
+    function pickSuggest(i) {
+        const ctx = mentionCtx() || sugCtx;
+        const name = sugItems[i];
+        if (!ctx || !name) return hideSuggest();
+        const after = input.value.slice(ctx.pos).replace(/^\S*/, '').replace(/^\s+/, '');
+        const head = input.value.slice(0, ctx.at) + '@' + name + ' ';
+        input.value = head + after;
+        input.setSelectionRange(head.length, head.length);
+        hideSuggest();
+        input.focus();
+    }
+    function updateSuggest() {
+        const ctx = mentionCtx();
+        clearTimeout(sugTimer);
+        if (!ctx) { hideSuggest(); return; }
+        sugCtx = ctx;
+        const local = localNames(ctx.q);
+        showSuggest(local);
+        if (ctx.q === '' || !panel.dataset.names) return;
+        const seq = ++sugSeq;
+        sugTimer = setTimeout(async () => {
+            try {
+                const d = await call(panel.dataset.names + '?q=' + encodeURIComponent(ctx.q));
+                if (seq !== sugSeq || !d.ok || !mentionCtx()) return;
+                const my = (me.name || '').toLowerCase();
+                showSuggest(localNames(mentionCtx().q).concat((d.names || []).filter((n) => n.toLowerCase() !== my)));
+            } catch (e) { /* Vorschläge sind optional */ }
+        }, 150);
+    }
+    input.addEventListener('input', updateSuggest);
+    input.addEventListener('click', updateSuggest);
+    input.addEventListener('blur', () => setTimeout(hideSuggest, 100));
+    input.addEventListener('keydown', (e) => {
+        if (sugg.hidden || !sugItems.length) return;
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            e.preventDefault();
+            const d = e.key === 'ArrowDown' ? 1 : -1;
+            sugActive = (sugActive + d + sugItems.length) % sugItems.length;
+            markSuggest();
+        } else if (e.key === 'Enter' || e.key === 'Tab') {
+            e.preventDefault();
+            pickSuggest(Math.max(0, sugActive));
+        } else if (e.key === 'Escape') {
+            e.preventDefault();
+            e.stopPropagation();
+            hideSuggest();
         }
     });
 

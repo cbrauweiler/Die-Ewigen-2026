@@ -231,6 +231,7 @@ $router->get ('/admin/server/{id}/sectors',                      [AdminControlle
 $router->get ('/admin/server/{id}/sector/{sid}',                 [AdminController::class, 'serverSectorEdit']);
 $router->post('/admin/server/{id}/sector/{sid}/save',            [AdminController::class, 'serverSectorSave']);
 $router->get ('/admin/admins',                 [AdminController::class, 'admins']);
+$router->get ('/admin/admins/suggest',         [AdminController::class, 'adminSuggest']);
 $router->post('/admin/admins/grant',           [AdminController::class, 'adminGrantPost']);
 $router->post('/admin/admins/revoke/{id}',     [AdminController::class, 'adminRevokePost']);
 $router->get ('/admin/announcements',          [AdminController::class, 'announcements']);
@@ -305,6 +306,7 @@ $router->get ('/game/{slug}/sectorstatus',  [GameController::class, 'sectorStatu
 $router->get ('/game/{slug}/missions',       [MissionController::class, 'index']);
 $router->post('/game/{slug}/missions/start', [MissionController::class, 'start']);
 $router->get ('/game/{slug}/chat/poll',      [ChatController::class, 'poll']);
+$router->get ('/game/{slug}/chat/names',     [ChatController::class, 'names']);
 $router->post('/game/{slug}/chat/send',      [ChatController::class, 'send']);
 $router->post('/game/{slug}/chat/sector-alert', [ChatController::class, 'sectorAlert']);
 $router->post('/game/{slug}/chat/delete',    [ChatController::class, 'delete']);

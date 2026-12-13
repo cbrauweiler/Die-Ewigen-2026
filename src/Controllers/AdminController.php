@@ -960,6 +960,26 @@ class AdminController
         require ROOT . '/src/Views/admin/admins.php';
     }
 
+    /** Benutzernamen-Vorschläge für „Rolle vergeben“ (JSON, max. 10; Präfix zuerst). */
+    public function adminSuggest(array $params): void
+    {
+        $this->auth->requireSuperAdmin();
+        session_write_close();
+        $q = trim(mb_substr((string)($_GET['q'] ?? ''), 0, 32));
+        $names = [];
+        if ($q !== '') {
+            $like = addcslashes($q, '\\%_');
+            $names = array_column(\DieEwigen\Core\Database::portal()->fetchAll(
+                "SELECT username FROM accounts WHERE username LIKE ?
+                 ORDER BY (username LIKE ?) DESC, username LIMIT 10",
+                ['%' . $like . '%', $like . '%']
+            ), 'username');
+        }
+        header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store');
+        echo json_encode(['names' => $names], JSON_UNESCAPED_UNICODE);
+    }
+
     public function adminGrantPost(array $params): void
     {
         $this->auth->requireSuperAdmin();

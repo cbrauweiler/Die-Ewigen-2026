@@ -476,6 +476,14 @@ a.hf-name-link:hover, a.hf-name-link:focus-visible { color: var(--accent); borde
 .chat-to { display: flex; align-items: center; gap: 0.25rem; margin-bottom: 0.45rem; flex-wrap: wrap; }
 .chat-to-lbl { font-size: 0.66rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.08em; margin-right: 0.15rem; }
 .chat-input-row { display: flex; gap: 0.4rem; }
+.chat-form { position: relative; }
+.chat-suggest { position: absolute; left: 0.75rem; right: 0.75rem; bottom: calc(100% - 0.25rem); z-index: 6; margin: 0; padding: 0.25rem; list-style: none;
+    max-height: 14rem; overflow-y: auto; border-radius: 8px; background: rgba(var(--glass-rgb), 0.97);
+    border: 1px solid color-mix(in srgb, var(--c) 45%, transparent); box-shadow: 0 -6px 20px rgba(0, 0, 0, 0.45); }
+.chat-suggest[hidden] { display: none; }
+.chat-suggest-item { padding: 0.45rem 0.6rem; border-radius: 6px; font-size: 0.85rem; color: var(--text-primary); cursor: pointer;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chat-suggest-item[aria-selected="true"], .chat-suggest-item:hover { background: color-mix(in srgb, var(--c) 20%, transparent); }
 .chat-input-row input {
     flex: 1; min-width: 0; font: inherit; font-size: 0.9rem; padding: 0.55rem 0.75rem; border-radius: 10px;
     color: var(--text-primary); background: rgba(var(--deep-rgb), 0.55);
