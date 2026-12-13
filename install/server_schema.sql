@@ -722,8 +722,18 @@ CREATE TABLE IF NOT EXISTS `player_stats` (
     `taken_at`   DATETIME        NOT NULL,
     `points`     BIGINT          NOT NULL DEFAULT 0,
     `collectors` INT UNSIGNED    NOT NULL DEFAULT 0,
+    `rank_pos`   SMALLINT UNSIGNED DEFAULT NULL,
     PRIMARY KEY (`player_id`, `taken_at`),
     KEY `idx_ps_taken` (`taken_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Ranglistenplätze von Sektoren (s) und Allianzen (a) je Messpunkt (Core/Ranking)
+CREATE TABLE IF NOT EXISTS `rank_history` (
+    `kind`     CHAR(1)           NOT NULL,
+    `ref_id`   INT UNSIGNED      NOT NULL,
+    `taken_at` DATETIME          NOT NULL,
+    `pos`      SMALLINT UNSIGNED NOT NULL,
+    PRIMARY KEY (`kind`, `taken_at`, `ref_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `player_activity` (

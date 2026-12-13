@@ -36,6 +36,7 @@ final class PlayerStats
                 `taken_at`   DATETIME        NOT NULL,
                 `points`     BIGINT          NOT NULL DEFAULT 0,
                 `collectors` INT UNSIGNED    NOT NULL DEFAULT 0,
+                `rank_pos`   SMALLINT UNSIGNED DEFAULT NULL,
                 PRIMARY KEY (`player_id`, `taken_at`),
                 KEY `idx_ps_taken` (`taken_at`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
@@ -73,6 +74,8 @@ final class PlayerStats
                    FROM players p LEFT JOIN collectors c ON c.player_id = p.id",
                 [$slot]
             );
+            // Ranglistenplätze zum selben Messpunkt (Positionsänderungen in der Rangliste)
+            Ranking::snapshot($db, $slot);
             return true;
         } catch (\Throwable) {
             return false;

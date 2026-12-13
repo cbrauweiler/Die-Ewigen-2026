@@ -207,7 +207,7 @@ class RoundManager
             'npc_profiles',   // NPCs bekommen in jeder Runde eine neue Persönlichkeit
             'player_missions', // laufende Missionen + Abklingzeiten
             'player_progress', // erreichte Stufen der Fortschrittsbelohnungen
-            'player_stats', 'player_activity', // Statistik: Verlauf + Onlinezeiten gelten je Runde
+            'player_stats', 'player_activity', 'rank_history', // Statistik: Verlauf + Onlinezeiten gelten je Runde
             'bot_checks', 'bot_metrics', // Botschutz-Prüfungen + Messwerte
             'fleet_xp',        // Kommandanten-Erfahrung je Flotte
             'chat_messages',   // Sektor-/Allianz-/Serverchat (Allianzen und Sektoren gibt es danach neu)

@@ -1229,3 +1229,12 @@ details.sp-sec > summary:hover .card-title, details.sp-sec > summary:focus-visib
 .kb-rp-l-emp { background: #f0b429; } .kb-rp-l-hit { background: #ff5a5a; }
 @media (max-width: 640px) { .kb-rp-sides { grid-template-columns: 1fr; } .kb-rp-range { flex-basis: 100%; } }
 @media (prefers-reduced-motion: reduce) { .kb-rp-bar i, .kb-rp-row { transition: none; } }
+
+/* Rangliste: Positionsänderung seit dem letzten Messpunkt (Core\Ranking) */
+.rk-note { margin: -0.6rem 0 0.9rem; font-size: 0.74rem; color: var(--text-muted); }
+.rk-col { width: 52px; text-align: center; white-space: nowrap; }
+.rk-delta { display: inline-block; min-width: 2.4em; padding: 0.05rem 0.35rem; border-radius: 6px; font-size: 0.72rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.rk-up   { color: #4ade80; background: rgba(74, 222, 128, 0.12); }
+.rk-down { color: #f87171; background: rgba(248, 113, 113, 0.12); }
+.rk-same { color: var(--text-muted); font-weight: 400; }
+.rk-new  { color: var(--accent); background: rgba(var(--accent-rgb), 0.12); font-weight: 500; }

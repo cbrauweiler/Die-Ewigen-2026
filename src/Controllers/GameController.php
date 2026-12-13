@@ -957,54 +957,11 @@ class GameController
         $tab = $params['tab'] ?? 'players';
         if (!in_array($tab, ['players','sectors','alliances'])) $tab = 'players';
 
-        // Spieler-Rangliste
-        $rankOrder = implode("','", \DieEwigen\Models\Player::RANKS);
-        $playerRanking = $db->fetchAll(
-            "SELECT p.id, p.player_name, p.points, p.race, p.rank_label,
-                    COALESCE(c.quantity, 0) AS collectors,
-                    COALESCE(sec.number, '?') AS sector_num,
-                    COALESCE(sys.system_number, '?') AS system_num
-             FROM players p
-             LEFT JOIN collectors c ON c.player_id = p.id
-             LEFT JOIN systems sys ON sys.player_id = p.id
-             LEFT JOIN sectors sec ON sec.id = sys.sector_id
-             ORDER BY FIELD(p.rank_label, '{$rankOrder}') ASC, p.points DESC, p.player_name ASC
-             LIMIT 100"
-        );
-
-        // Sektor-Rangliste (Sektor 1 = Startsektor ausschließen)
-        $sectorRanking = $db->fetchAll(
-            "SELECT sec.id, sec.number, sec.sector_name AS sector_name,
-                    SUM(p.points) AS total_points,
-                    ROUND(AVG(p.points)) AS avg_points,
-                    COUNT(p.id) AS member_count,
-                    SUM(COALESCE(c.quantity,0)) AS total_collectors,
-                    ROUND(AVG(COALESCE(c.quantity,0))) AS avg_collectors
-             FROM sectors sec
-             JOIN players p ON p.sector_id = sec.id
-             LEFT JOIN collectors c ON c.player_id = p.id
-             WHERE sec.number > 1
-             GROUP BY sec.id
-             ORDER BY total_points DESC
-             LIMIT 100"
-        );
-
-        // Allianz-Rangliste
-        $allianceRanking = $db->fetchAll(
-            "SELECT a.id, a.tag, a.name AS alliance_name,
-                    COUNT(am.player_id) AS member_count,
-                    SUM(p.points) AS total_points,
-                    ROUND(AVG(p.points)) AS avg_points,
-                    SUM(COALESCE(c.quantity,0)) AS total_collectors,
-                    ROUND(AVG(COALESCE(c.quantity,0))) AS avg_collectors
-             FROM alliances a
-             JOIN alliance_members am ON am.alliance_id = a.id
-             JOIN players p ON p.id = am.player_id
-             LEFT JOIN collectors c ON c.player_id = p.id
-             GROUP BY a.id
-             ORDER BY total_points DESC
-             LIMIT 100"
-        );
+        // Reihenfolge + Positionsänderung seit dem letzten Messpunkt (0/6/12/18 Uhr): Core\Ranking
+        $playerRanking   = \DieEwigen\Core\Ranking::players($db);
+        $sectorRanking   = \DieEwigen\Core\Ranking::sectors($db);
+        $allianceRanking = \DieEwigen\Core\Ranking::alliances($db);
+        $rankPrev = \DieEwigen\Core\Ranking::previous($db, ['players' => 'p', 'sectors' => 's', 'alliances' => 'a'][$tab]);
 
         $page = 'ranking';
         $this->render('ranking', get_defined_vars());
