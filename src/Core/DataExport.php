@@ -27,6 +27,7 @@ final class DataExport
         'ships'             => ['player_id'],
         'defenses'          => ['player_id'],
         'fleets'            => ['player_id'],
+        'player_notes'      => ['owner_id'],   // nur eigene Notizen (Notizen anderer über dich sind deren private Daten)
         'messages'          => ['player_id'],
         'hyperfunk'         => ['sender_id', 'receiver_id'],
         'chat_messages'     => ['player_id'],

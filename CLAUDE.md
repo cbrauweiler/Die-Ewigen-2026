@@ -533,3 +533,9 @@ Backups zur Referenz: `install/Backup-PortalDB_*.sql`, `install/Backup-ServerDB_
 - `manifest.webmanifest` im Wurzelverzeichnis (relative Pfade → funktioniert mit base_path; `start_url` = Portal, `display: standalone`), MIME per `.htaccess` (`AddType application/manifest+json`). Icons `assets/img/icons/icon-{32,180,192,512}.png` (Ausschnitt Sektorraumbasis aus `battle/bg.webp`).
 - `src/Views/partials/pwa_head.php` (Manifest, theme-color, Favicon, apple-touch-icon, Apple-Meta) wird in JEDEM `<head>` nach dem viewport-Tag eingebunden: partials/header.php, auth/partials/head.php, game/partials/layout_start.php, game/join.php, 404.php. **Neue eigenständige Seiten bitte auch.**
 - Kein Offline-Cache: `sw.js` behandelt nur Push (zeigt jetzt das App-Icon). iPhone/iPad: Push-Warnungen gehen nur als installierte Home-Bildschirm-App. Edge meldet keine Installationsfehler (CDP `Page.getInstallabilityErrors`).
+
+## Zielnotizen (Stand: 13.12.2026)
+- **`src/Core/PlayerNotes.php`**: private Notiz eines Spielers zu einem anderen (Server-DB `player_notes`, PK owner+target, max. 500 Zeichen, leer speichern = löschen). Bearbeiten in den Geheimdienstinformationen (`intel?dossier=<id>`, Formular `#notiz` unter dem Spielerstatus, `POST /game/{slug}/intel/note` → `IntelController::saveNote`, mit CSRF).
+- `PlayerNotes::badge()` = 📝 mit der Notiz als Tooltip neben dem Namen in Sektoransicht und Sektorstatus (`forOwner` lädt alle Notizen einmal pro Request).
+- Bleiben über den Rundenreset erhalten (gleiche Spieler-IDs). PlayerPurge löscht beide Richtungen, DataExport gibt nur die EIGENEN Notizen aus.
+- Migration `2026-12-26_player_notes.sql` (server).

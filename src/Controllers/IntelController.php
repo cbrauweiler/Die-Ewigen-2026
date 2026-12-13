@@ -291,6 +291,21 @@ class IntelController extends GameController
         header('Location: ' . url('/game/' . $this->slug . '/intel?dossier=' . $tid)); exit;
     }
 
+    /** Zielnotiz speichern (leer = löschen). */
+    public function saveNote(array $params): void
+    {
+        if (!$this->init($params['slug'])) return;
+        \DieEwigen\Core\Csrf::verifyOrFail();
+        $db  = Database::server($this->slug);
+        $tid = (int)($_POST['target_id'] ?? 0);
+        if ($tid > 0 && $tid !== (int)$this->player['id']
+            && $db->fetchValue("SELECT 1 FROM players WHERE id = ?", [$tid])) {
+            \DieEwigen\Core\PlayerNotes::save($db, (int)$this->player['id'], $tid, (string)($_POST['note'] ?? ''));
+            $_SESSION['game_toast'] = 'Notiz gespeichert.';
+        }
+        header('Location: ' . url('/game/' . $this->slug . '/intel?dossier=' . $tid . '#notiz')); exit;
+    }
+
     // ─── Bauen ────────────────────────────────────────────────────────────────
     public function build(array $params): void
     {

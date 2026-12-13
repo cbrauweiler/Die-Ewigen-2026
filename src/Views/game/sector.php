@@ -259,7 +259,7 @@ foreach ($sectorPlayers as $sp) {
             elseif ($onVacation)  $displayName = '(' . $displayName . ')';
             ?>
             <div style="font-weight:<?= $isMe?'600':'400' ?>; color:<?= $isMe?'var(--accent)':'var(--text-primary)' ?>;">
-                <?php if ($isMe): ?><?= $displayName ?><?php else: ?><a href="<?= url('/game/'.$slug.'/intel?dossier='.(int)$sp['id']) ?>" class="hf-name-link" title="Geheimdienstinformationen über <?= htmlspecialchars($username) ?>"><?= $displayName ?></a><?php endif; ?><?php if ($isOnline): ?><span style="color:var(--neon-green); font-weight:700; margin-left:0.15rem;" title="Online (aktiv in den letzten 5 Min)">*</span><?php endif; ?>
+                <?php if ($isMe): ?><?= $displayName ?><?php else: ?><a href="<?= url('/game/'.$slug.'/intel?dossier='.(int)$sp['id']) ?>" class="hf-name-link" title="Geheimdienstinformationen über <?= htmlspecialchars($username) ?>"><?= $displayName ?></a><?= \DieEwigen\Core\PlayerNotes::badge(\DieEwigen\Core\Database::server($slug), (int)$player['id'], (int)$sp['id']) ?><?php endif; ?><?php if ($isOnline): ?><span style="color:var(--neon-green); font-weight:700; margin-left:0.15rem;" title="Online (aktiv in den letzten 5 Min)">*</span><?php endif; ?>
                 <?php if ($isMe): ?>
                     <span style="font-size:0.65rem; color:var(--accent); margin-left:0.3rem;">◀</span>
                 <?php endif; ?>

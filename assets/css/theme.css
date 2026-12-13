@@ -1143,3 +1143,9 @@ details.sp-sec > summary:hover .card-title, details.sp-sec > summary:focus-visib
 .hof-cols { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 1rem; align-items: start; }
 .hof-side { display: grid; gap: 1rem; }
 @media (max-width: 860px) { .hof-cols { grid-template-columns: 1fr; } .hof-battle { grid-column: auto; } .hof-kpis { grid-template-columns: repeat(2, 1fr); } }
+
+/* ── Zielnotizen (Core\PlayerNotes) ─────────────────────────────────────── */
+.note-badge { cursor: help; font-size: .8em; margin-left: .2rem; opacity: .85; }
+.geh-notiz { display: grid; gap: .4rem; margin-top: .75rem; }
+.geh-notiz textarea { width: 100%; min-height: 4.2rem; resize: vertical; font-size: .85rem; }
+.geh-notiz-fuss { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }

@@ -25,6 +25,7 @@ final class PlayerPurge
     private const PAIR_TABLES = [
         'intel_probe_history' => ['owner_id', 'target_id'],
         'intel_target_status' => ['owner_id', 'target_id'],
+        'player_notes'        => ['owner_id', 'target_id'],
         'intel_sabotage'      => ['attacker_id', 'target_id'],
         'intel_missions'      => ['attacker_id', 'target_id'],
         'hyperfunk'           => ['sender_id', 'receiver_id'],

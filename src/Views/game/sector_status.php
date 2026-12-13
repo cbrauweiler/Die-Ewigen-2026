@@ -76,6 +76,7 @@ $who = static function (string $coord, ?string $name, ?int $pid = null) use ($sl
     if ($name !== null && $name !== '') {
         $html .= $pid && $pid !== $myPid
             ? ' <a href="' . url('/game/' . $slug . '/intel?dossier=' . $pid) . '" class="hf-name-link" title="Geheimdienstinformationen über ' . $e($name) . '">' . $e($name) . '</a>'
+              . \DieEwigen\Core\PlayerNotes::badge(\DieEwigen\Core\Database::server($slug), $myPid, $pid)
             : ' <span>' . $e($name) . '</span>';
     }
     return $html;
@@ -114,7 +115,7 @@ $links = static function (string $coord) use ($slug, $e): string {
     <section class="sst-system">
         <div class="sst-head">
             <a href="<?= url('/game/' . $slug . '/military?target=' . rawurlencode($sys['coord'])) ?>" class="sst-coord" title="Flotte nach <?= $e($sys['coord']) ?>"><?= $e($sys['coord']) ?></a>
-            <span class="sst-name"><?php if ((int)$sys['target_id'] !== $myPid): ?><a href="<?= url('/game/' . $slug . '/intel?dossier=' . (int)$sys['target_id']) ?>" class="hf-name-link" title="Geheimdienstinformationen über <?= $e($sys['name']) ?>"><?= $e($sys['name']) ?></a><?php else: ?><?= $e($sys['name']) ?><?php endif; ?></span>
+            <span class="sst-name"><?php if ((int)$sys['target_id'] !== $myPid): ?><a href="<?= url('/game/' . $slug . '/intel?dossier=' . (int)$sys['target_id']) ?>" class="hf-name-link" title="Geheimdienstinformationen über <?= $e($sys['name']) ?>"><?= $e($sys['name']) ?></a><?= \DieEwigen\Core\PlayerNotes::badge(\DieEwigen\Core\Database::server($slug), $myPid, (int)$sys['target_id']) ?><?php else: ?><?= $e($sys['name']) ?><?php endif; ?></span>
             <?php if (!empty($sys['alliance_tag']) && $ssChatOn): ?>
                 <button type="button" class="btn btn-outline btn-sm ss-alert-btn" data-target="<?= (int)$sys['target_id'] ?>"
                         title="Sektorstatus von <?= $e($sys['name']) ?> in den Allianzchat von [<?= $e($sys['alliance_tag']) ?>] posten">📣 Allianz [<?= $e($sys['alliance_tag']) ?>] informieren</button>

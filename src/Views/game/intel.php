@@ -135,6 +135,18 @@ $fleetSlots = function (array $data): array {
         </select>
         <button type="submit" class="btn btn-ghost btn-sm">Spielerstatus ändern</button>
     </form>
+    <?php $note = \DieEwigen\Core\PlayerNotes::get($db, (int)$player['id'], (int)$shownTarget['id']); ?>
+    <form method="POST" action="<?= url($base . '/note') ?>" class="geh-notiz" id="notiz">
+        <?= \DieEwigen\Core\Csrf::field() ?>
+        <input type="hidden" name="target_id" value="<?= (int)$shownTarget['id'] ?>">
+        <label class="geh-typ" for="note-text">📝 Deine Notiz <span class="text-muted">(nur für dich sichtbar)</span></label>
+        <textarea id="note-text" name="note" rows="3" maxlength="<?= \DieEwigen\Core\PlayerNotes::MAX_LEN ?>"
+                  placeholder="z. B. Spielt nachts, Flotte meist auf Verteidigung, Transmitter-Raider …"><?= htmlspecialchars($note['note'] ?? '') ?></textarea>
+        <div class="geh-notiz-fuss">
+            <button type="submit" class="btn btn-ghost btn-sm">Notiz speichern</button>
+            <?php if ($note): ?><span class="geh-zeit">Stand <?= date('d.m.Y H:i', strtotime($note['updated_at'])) ?> · leeren und speichern löscht sie</span><?php endif; ?>
+        </div>
+    </form>
     <?php if ($weitere): ?>
     <div class="geh-weitere"><span class="geh-typ">Weitere Berichte</span>
         <?php foreach ($weitere as $k): ?>
