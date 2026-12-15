@@ -214,9 +214,27 @@ function toggleAnn(id) {
         <div class="ov-row"><span class="ov-lbl">Galaxie</span><span><?= htmlspecialchars($server['galaxy_name']) ?></span></div>
         <div class="ov-row"><span class="ov-lbl">WT</span><span>alle <?= $wt ?> Min.</span></div>
         <div class="ov-row"><span class="ov-lbl">KT</span><span>alle <?= $kt ?> Min.</span></div>
-        <div class="ov-row"><span class="ov-lbl">Spieler</span><span><?= $total ?></span></div>
+        <div class="ov-row"><span class="ov-lbl">Spieler</span><span><?= $total - $npcCount ?></span></div>
         <div class="ov-row"><span class="ov-lbl">Gespielte WT</span><span><?= number_format($playedWt) ?></span></div>
         <div class="ov-row"><span class="ov-lbl">Gespielte KT</span><span><?= number_format($playedKt) ?></span></div>
+    </div>
+
+    <!-- NPCs + Kampfsystem (Texte: Core\ServerInfo) -->
+    <div class="ov-section-title" style="margin-top:0.75rem; margin-bottom:0.4rem;">NPCs</div>
+    <div class="ov-info" style="margin-bottom:1rem;">
+        <?php if ($npcInfo['active']): ?>
+        <div class="ov-row"><span class="ov-lbl">Anzahl</span><span><?= $npcInfo['count'] ?></span></div>
+        <div class="ov-row"><span class="ov-lbl">Schwierigkeit</span><span><?= htmlspecialchars($npcInfo['difficulty']) ?></span></div>
+        <div class="ov-row"><span class="ov-lbl">Angriffe</span><span><?= $npcInfo['attacks'] ?></span></div>
+        <?php else: ?>
+        <div class="ov-row"><span class="ov-lbl">Anzahl</span><span>Keine</span></div>
+        <?php endif; ?>
+    </div>
+    <div class="ov-section-title" style="margin-top:0.75rem; margin-bottom:0.4rem;">Kampfsystem</div>
+    <div class="ov-info" style="margin-bottom:1rem;">
+        <div class="ov-row"><span class="ov-lbl">Feuerverteilung</span><span title="<?= htmlspecialchars($combatInfo['hint']) ?>"><?= $combatInfo['mode'] ?></span></div>
+        <div class="ov-row"><span class="ov-lbl">Einheitenwerte</span><span title="<?= htmlspecialchars($combatInfo['values_hint']) ?>"><?= htmlspecialchars($combatInfo['values']) ?></span></div>
+        <div style="font-size:0.75rem; color:var(--text-dim); line-height:1.4; margin-top:0.3rem;"><?= htmlspecialchars($combatInfo['hint']) ?></div>
     </div>
 
     <!-- Siegbedingungen -->

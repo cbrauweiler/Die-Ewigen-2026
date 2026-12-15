@@ -46,6 +46,9 @@ class PortalController
                     'playerCount' => (int) $sdb->fetchValue(
                         "SELECT COUNT(*) FROM players WHERE COALESCE(is_npc, 0) = 0"
                     ),
+                    'npcCount'    => (int) $sdb->fetchValue(
+                        "SELECT COUNT(*) FROM players WHERE is_npc = 1"
+                    ),
                     'playedWt'    => (int) $sdb->fetchValue(
                         "SELECT COUNT(*) FROM tick_log WHERE type='wt'"
                     ),

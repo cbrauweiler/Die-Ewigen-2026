@@ -388,6 +388,11 @@ class GameController
         $playedWt = (int)($serverDb->fetchValue("SELECT COUNT(*) FROM tick_log WHERE type='wt'") ?? 0);
         $playedKt = (int)($serverDb->fetchValue("SELECT COUNT(*) FROM tick_log WHERE type='kt'") ?? 0);
 
+        // NPCs + Kampfsystem für die Karte „Server“
+        $npcCount   = (int)($serverDb->fetchValue("SELECT COUNT(*) FROM players WHERE is_npc = 1") ?? 0);
+        $npcInfo    = \DieEwigen\Core\ServerInfo::npcs($this->serverCfg, $npcCount);
+        $combatInfo = \DieEwigen\Core\ServerInfo::combat($this->serverCfg, (int)$this->server['id']);
+
         // Fortschrittsbelohnungen auswerten + gutschreiben (wie im Original beim Aufruf der Übersicht)
         $progressGoals = \DieEwigen\Core\ProgressRewards::evaluate($serverDb, \DieEwigen\Core\Database::portal(), (int)$this->player['id']);
         if (array_filter($progressGoals, fn($g) => !empty($g['credited']))) {

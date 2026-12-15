@@ -341,6 +341,7 @@ body::before {
 }
 .stat-label { font-size: 0.7rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.06em; }
 .stat-value { font-size: 0.9rem; color: var(--text-primary); font-weight: 600; }
+.stat-sub { font-size: 0.75rem; color: var(--text-dim); }
 
 .server-actions {
     display: flex;

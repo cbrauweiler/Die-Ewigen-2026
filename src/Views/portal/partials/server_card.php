@@ -80,6 +80,24 @@ usort($planned, fn($a, $b) => strtotime($a[1]) <=> strtotime($b[1]));
                 <?= $brActive ? '⚔ Battleround' : 'Normal' ?>
             </span>
         </div>
+        <?php
+        $npcInfo    = \DieEwigen\Core\ServerInfo::npcs($cfg, (int)($serverStats[$srv['id']]['npcCount'] ?? 0));
+        $combatInfo = \DieEwigen\Core\ServerInfo::combat($cfg, (int)$srv['id']);
+        ?>
+        <div class="stat-item">
+            <span class="stat-label">NPCs</span>
+            <?php if ($npcInfo['active']): ?>
+            <span class="stat-value"><?= $npcInfo['count'] ?> · <?= htmlspecialchars($npcInfo['difficulty']) ?></span>
+            <span class="stat-sub">Angriffe: <?= $npcInfo['attacks'] ?></span>
+            <?php else: ?>
+            <span class="stat-value">Keine</span>
+            <?php endif; ?>
+        </div>
+        <div class="stat-item">
+            <span class="stat-label">Kampfsystem</span>
+            <span class="stat-value" title="<?= htmlspecialchars($combatInfo['hint']) ?>"><?= $combatInfo['mode'] ?></span>
+            <span class="stat-sub" title="<?= htmlspecialchars($combatInfo['values_hint']) ?>">Werte: <?= htmlspecialchars($combatInfo['values']) ?></span>
+        </div>
     </div>
     <?php if ($planned): ?>
     <div style="margin-top:0.75rem; padding:0.6rem 0.75rem; background:rgba(var(--accent-rgb),0.08);
