@@ -8,7 +8,7 @@ namespace DieEwigen\Core;
  *
  * Quelle: battle_reports der laufenden Runde (der Reset leert sie), in 500er-Blöcken und nur mit
  * den nötigen JSON-Teilen (der techtree_snapshot je Bericht wird nie geladen), dazu der aktuelle
- * Schiffsbestand. Ergebnis wird je Server + Zeitraum CACHE_SEC Sekunden zwischengespeichert.
+ * Schiffsbestand. Ergebnis wird je Server + Zeitraum + Beteiligten (WHO) CACHE_SEC Sekunden zwischengespeichert.
  *
  * Kennzahlen:
  *  - je Rasse: Angriffe/Siegquote, Verteidigungen/Haltequote, verlorene vs. vernichtete Punkte (Effizienz),
@@ -21,22 +21,24 @@ namespace DieEwigen\Core;
 final class BalanceStats
 {
     public const CACHE_SEC = 300;
+    /** Filter nach Beteiligten: Mensch = ein Angreifer, das Ziel oder ein Verteidiger ist ein Mensch. */
+    public const WHO = ['all' => 'Alle', 'human' => 'Mit Menschen', 'npc' => 'Nur NPCs'];
     public const RACES = ['eternal', 'ishtar', 'ktharr', 'ztahara'];
 
-    public static function get(Database $db, int $serverId, int $days, bool $fresh = false): array
+    public static function get(Database $db, int $serverId, int $days, bool $fresh = false, string $who = 'all'): array
     {
-        $file = ROOT . "/storage/cache/balance_{$serverId}_{$days}.json";
+        $file = ROOT . "/storage/cache/balance_{$serverId}_{$days}_{$who}.json";
         if (!$fresh && is_file($file) && filemtime($file) > time() - self::CACHE_SEC) {
             $data = json_decode((string)@file_get_contents($file), true);
             if (is_array($data)) return $data;
         }
-        $data = self::compute($db, $serverId, $days);
+        $data = self::compute($db, $serverId, $days, $who);
         $dir = dirname($file);
         if (is_dir($dir) || @mkdir($dir, 0775, true)) @file_put_contents($file, json_encode($data), LOCK_EX);
         return $data;
     }
 
-    public static function compute(Database $db, int $serverId, int $days): array
+    public static function compute(Database $db, int $serverId, int $days, string $who = 'all'): array
     {
         $since = $days > 0 ? date('Y-m-d H:i:s', time() - $days * 86400) : '1970-01-01 00:00:00';
         $npc = [];
@@ -80,6 +82,13 @@ final class BalanceStats
                 $groups = json_decode((string)$r['dgroups'], true) ?: [];
                 $dLost  = array_sum(array_map('intval', (array)(json_decode((string)$r['dlost'], true) ?: [])));
                 if (!$att || !isset($race[$dRace])) continue;
+                if ($who !== 'all') {
+                    $human = false;
+                    foreach ([(int)$r['defender_id'], ...array_column($att, 'player_id'), ...array_column($groups, 'player_id')] as $id) {
+                        if (($npc[(int)$id] ?? null) === false) { $human = true; break; }
+                    }
+                    if ($human !== ($who === 'human')) continue;
+                }
                 $battles++;
                 if ($first === null || $r['happened_at'] < $first) $first = $r['happened_at'];
                 if ($last === null || $r['happened_at'] > $last)   $last  = $r['happened_at'];

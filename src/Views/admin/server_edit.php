@@ -260,6 +260,16 @@ $fmt        = fn(?string $dt) => $dt ? date('d.m.Y H:i', strtotime($dt)) : '—'
                     <input type="number" name="cfg_<?= $key ?>" value="<?= $val($key) ?>" min="0">
                 </div>
                 <?php endforeach; ?>
+                <div class="form-group">
+                    <label>Späteinsteigerbonus (%)</label>
+                    <input type="number" name="cfg_late_join_pct" value="<?= $val('late_join_pct') ?>" min="0" max="500">
+                    <span class="form-hint">Einmalig beim Beitritt: Grundertrag × gelaufene WT × dieser Anteil (Original 20, 0 = aus)</span>
+                </div>
+                <div class="form-group">
+                    <label>Späteinsteigerbonus: höchstens WT</label>
+                    <input type="number" name="cfg_late_join_max_wt" value="<?= $val('late_join_max_wt') ?>" min="0">
+                    <span class="form-hint">Original 40.000 (0 = ohne Grenze)</span>
+                </div>
             </div>
         </div>
 
@@ -819,6 +829,15 @@ $fmt        = fn(?string $dt) => $dt ? date('d.m.Y H:i', strtotime($dt)) : '—'
                     <label>Online-Dauer (%)</label>
                     <input type="number" name="cfg_npc_activity" value="<?= $val('npc_activity') ?>" min="10" max="500" step="10">
                     <span class="form-hint">100 = normal, 200 = doppelt so lange online</span>
+                </div>
+                <div class="form-group">
+                    <label>Schwierigkeit</label>
+                    <select name="cfg_npc_difficulty">
+                        <?php foreach (\DieEwigen\Core\NpcProfile::DIFFICULTY as $dk => $dd): ?>
+                        <option value="<?= $dk ?>" <?= (string)$val('npc_difficulty', 'normal') === $dk ? 'selected' : '' ?>><?= htmlspecialchars($dd['label']) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                    <span class="form-hint">Schwer: NPCs verbauen ihre Vorräte in Schiffe und Türme, helfen einander eher und schlagen nach Überfällen schneller zurück. Angriffsgrenzen und Neulingsschutz gelten immer.</span>
                 </div>
                 <div class="form-group" style="grid-column:span 2;">
                     <label>NPC-Angriffe</label>

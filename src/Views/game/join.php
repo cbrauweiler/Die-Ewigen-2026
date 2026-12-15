@@ -23,6 +23,11 @@
             <div class="alert alert-error"><?= htmlspecialchars($error) ?></div>
         <?php endif; ?>
 
+        <?php if (!empty($lateBonus)): ?>
+            <div class="alert alert-info">🎁 Die Runde läuft bereits seit <?= number_format($lateWt, 0, ',', '.') ?> Wirtschaftsticks.
+                Als Späteinsteigerbonus erhältst du beim Beitritt <?= htmlspecialchars(\DieEwigen\Core\LateJoin::text($lateBonus)) ?>.</div>
+        <?php endif; ?>
+
         <form method="POST" action="<?= url('/game/' . $server['slug'] . '/join') ?>">
 
             <div class="form-group" style="margin-bottom:1.25rem;">

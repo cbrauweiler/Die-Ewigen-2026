@@ -173,7 +173,8 @@ function npcQueueItem(
 // Jäger fliegen mit Geschwindigkeit 9 und machen die ganze Flotte unbrauchbar langsam.
 function npcBuildShip(
     Database $db, int $pid, string $race, array $res, array $buildings, array $researched,
-    array $shipItems, array $profile, float $speedFactor, int $transmitterCap = PHP_INT_MAX
+    array $shipItems, array $profile, float $speedFactor, int $transmitterCap = PHP_INT_MAX,
+    float $spendFactor = 1.0
 ): bool {
     if (!isset($buildings['raumwerft'])) return false;
 
@@ -239,7 +240,7 @@ function npcBuildShip(
     arsort($deficit);
 
     // Anteil der Ressourcen, den der NPC pro Auftrag einsetzt (Effizienz)
-    $spend = 0.15 + 0.3 * $eff;
+    $spend = min(0.9, (0.15 + 0.3 * $eff) * $spendFactor);   // × Schwierigkeit
 
     foreach (array_keys($deficit) as $key) {
         $a = $avail[$key];
@@ -421,6 +422,30 @@ function npcBuildDefense(
         if ($tryBuildDef($defKey, $qty)) {
             echo "[NPC] #{$pid}: {$qty}x {$defKey} aufbauen ({$current}/{$target})\n";
             return true;
+        }
+    }
+
+    // Phase 2a (Schwierigkeit „Schwer“): einen festen Anteil der Vorräte verbauen, zuerst den Turm
+    // mit dem größten Rückstand zum Mischungsverhältnis der Mindestbestände
+    $towerPct = \DieEwigen\Core\NpcProfile::difficulty($cfg)['tower_pct'];
+    if ($towerPct > 0) {
+        $fill = [];
+        foreach ($defTargets as $defKey => $target) {
+            if ($target > 0) $fill[$defKey] = ($currentDef[$defKey] ?? 0) / $target;
+        }
+        asort($fill);
+        foreach (array_keys($fill) as $defKey) {
+            $afford = null;
+            foreach (isset($defByKey[$defKey]) ? npcUnitCost($defByKey[$defKey], $race) : [] as $resKey => $c) {
+                if ($c <= 0) continue;
+                $n = (int)floor((float)($res[$resKey] ?? 0) / $c);
+                $afford = $afford === null ? $n : min($afford, $n);
+            }
+            $qty = (int)floor(($afford ?? 0) * $towerPct);
+            if ($qty > $batch && $tryBuildDef($defKey, $qty)) {
+                echo "[NPC] #{$pid}: {$qty}x {$defKey} (Ausbau Verteidigung)\n";
+                return true;
+            }
         }
     }
 
@@ -687,7 +712,8 @@ function tickNpc(
                 if ($colCount < (int)($colTarget * $arch['military_gate'])) break;
                 while ($shipOpen > 0
                     && npcBuildShip($db, $pid, $race, $res, $buildings, $researched, $shipItems, $profile, $speedFactor,
-                                    (int)($cfg['__transmitter_cap'] ?? PHP_INT_MAX))) {
+                                    (int)($cfg['__transmitter_cap'] ?? PHP_INT_MAX),
+                                    \DieEwigen\Core\NpcProfile::difficulty($cfg)['spend'])) {
                     $shipOpen--;
                     $reload();
                 }

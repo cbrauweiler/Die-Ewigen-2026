@@ -21,6 +21,8 @@ final class NpcCommander
     private array $profiles = [];
     private bool $schedule;
     private int $activity;
+    /** Verhalten nach Schwierigkeit (NpcProfile::DIFFICULTY). */
+    private array $diff;
 
     private ?Database $portal;
 
@@ -37,6 +39,7 @@ final class NpcCommander
         $this->dispatcher = new FleetDispatcher($db, $slug, $cfg, $portal);
         $this->schedule   = (int)($cfg['npc_schedule'] ?? 1) === 1;
         $this->activity   = (int)($cfg['npc_activity'] ?? 100);
+        $this->diff       = NpcProfile::difficulty($cfg);
     }
 
     /** Ein online NPC denkt im Schnitt alle N Minuten über einen Angriff nach. */
@@ -104,7 +107,10 @@ final class NpcCommander
             if (random_int(1, max(1, $this->thinkEvery)) !== 1) continue;
 
             // Abklingzeit: 2 h (Aggression 100) bis 24 h (Aggression 0)
-            $cooldown = (int)((2 + (100 - (int)$profile['aggression']) / 100 * 22) * 3600);
+            // × Schwierigkeit; auf „Schwer“ kürzer, wenn ihn zuletzt ein Mensch angegriffen hat
+            $cooldown = (2 + (100 - (int)$profile['aggression']) / 100 * 22) * 3600 * $this->diff['cooldown'];
+            if ($this->diff['cooldown_grudge'] < 1.0 && $this->raidedByHuman((int)$pid)) $cooldown *= $this->diff['cooldown_grudge'];
+            $cooldown = (int)$cooldown;
             if (!empty($profile['last_attack_at']) && strtotime($profile['last_attack_at']) > $now - $cooldown) continue;
 
             // Höchstes Gut: droht dem eigenen Sektor etwas, bleibt die Flotte daheim
@@ -164,7 +170,7 @@ final class NpcCommander
 
                 $travel = $this->dispatcher->travelTime($npc, $ships, $tid, (int)$t['sector_num'], true);
                 $score  = sqrt((int)$t['collectors'] + 5)
-                        * (1 + 2 * ($grudges[$tid] ?? 0))
+                        * (1 + $this->diff['grudge'] * ($grudges[$tid] ?? 0))
                         * min($myPower / max(1.0, $est), 3.0)
                         / max(1, $travel);
                 $cands[] = ['t' => $t, 'score' => $score, 'noise' => $noise, 'travel' => $travel];
@@ -367,6 +373,16 @@ final class NpcCommander
         return $out;
     }
 
+    /** Hat ein Mensch diesen NPC in den letzten 72 h angegriffen? */
+    private function raidedByHuman(int $pid): bool
+    {
+        return (bool)$this->db->fetchValue(
+            "SELECT 1 FROM battle_reports b JOIN players a ON a.id = b.attacker_id
+              WHERE b.defender_id = ? AND a.is_npc = 0 AND b.happened_at > ? LIMIT 1",
+            [$pid, date('Y-m-d H:i:s', time() - 72 * 3600)]
+        );
+    }
+
     /** Fliegt ein entdeckter Angriff von außen auf ein Mitglied dieses Sektors (≤ 6 KT)? */
     private function sectorThreatened(int $sectorId): bool
     {
@@ -519,12 +535,12 @@ final class NpcCommander
                 if ($this->schedule && !NpcProfile::isOnline($profile, $now, $this->activity)) continue;
 
                 // Genug Verteidigung beisammen → niemanden mehr hinschicken
-                if ($defPower >= $w['att_power'] * 1.5) break;
+                if ($defPower >= $w['att_power'] * $this->diff['help_goal']) break;
 
                 // Selbst bald angegriffen → Flotte bleibt daheim
                 if ($this->underThreat($pid)) continue;
 
-                $slots   = (int)$profile['helpfulness'] >= 60 ? [2, 1] : [2];
+                $slots   = (int)$profile['helpfulness'] >= $this->diff['help_slot1'] ? [2, 1] : [2];
                 $radioed = false;
                 foreach ($slots as $slot) {
                     $fleet = $this->db->fetchOne(

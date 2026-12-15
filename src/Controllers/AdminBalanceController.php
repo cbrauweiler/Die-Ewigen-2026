@@ -10,7 +10,7 @@ use DieEwigen\Core\Database;
 /**
  * Tools → Balance: Auswertung echter Kämpfe je Server (Core\BalanceStats).
  * Super-Admin: alle Server, Server-Admin: seine Server.
- *   GET /admin/balance?server=<id>&days=<0|7|30>&refresh=1
+ *   GET /admin/balance?server=<id>&days=<0|7|30>&who=<all|human|npc>&refresh=1
  */
 class AdminBalanceController
 {
@@ -41,9 +41,11 @@ class AdminBalanceController
         $this->auth->requireServerAdmin((int)$server['id']);
         $days   = in_array((int)($_GET['days'] ?? 0), [0, 7, 30], true) ? (int)($_GET['days'] ?? 0) : 0;
 
+        $who    = is_string($_GET['who'] ?? null) && isset(BalanceStats::WHO[$_GET['who']]) ? $_GET['who'] : 'all';
+
         $error = null; $stats = null;
         try {
-            $stats = BalanceStats::get(Database::named($server['db_name']), (int)$server['id'], $days, !empty($_GET['refresh']));
+            $stats = BalanceStats::get(Database::named($server['db_name']), (int)$server['id'], $days, !empty($_GET['refresh']), $who);
         } catch (\Throwable $e) {
             $error = 'Auswertung fehlgeschlagen: ' . $e->getMessage();
         }

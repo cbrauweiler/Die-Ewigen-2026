@@ -1238,3 +1238,23 @@ details.sp-sec > summary:hover .card-title, details.sp-sec > summary:focus-visib
 .rk-down { color: #f87171; background: rgba(248, 113, 113, 0.12); }
 .rk-same { color: var(--text-muted); font-weight: 400; }
 .rk-new  { color: var(--accent); background: rgba(var(--accent-rgb), 0.12); font-weight: 500; }
+
+/* Kampfarchiv (Statistik → Kämpfe, partials/st_battles.php) + Filter-Chips (auch Balance) */
+.sb-tabs { overflow-x: auto; }
+.sb-tabs .st-tab { white-space: nowrap; }
+.sb-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem 1rem; padding: .75rem 1rem; }
+.sb-filter, .bal-who { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.bal-who { margin: 0 0 1rem; font-size: .82rem; }
+.sb-chip { padding: .25rem .75rem; border-radius: 999px; font-size: .78rem; text-decoration: none; color: var(--text-dim); border: 1px solid rgba(var(--accent-rgb), .22); }
+.sb-chip:hover { color: var(--text-primary); border-color: rgba(var(--accent-rgb), .5); }
+.sb-chip.active { color: var(--accent); background: rgba(var(--accent-rgb), .16); border-color: rgba(var(--accent-rgb), .5); font-weight: 600; }
+.sb-sum { font-size: .8rem; color: var(--text-dim); }
+.sb-plus, .sb-win { color: #4ade80; }
+.sb-minus, .sb-loss { color: #f87171; }
+.sb-empty { padding: 1rem; margin: 0; font-size: .85rem; }
+.sb-sub { display: block; color: var(--text-dim); }
+.sb-res { display: inline-block; padding: .1rem .55rem; border-radius: 6px; font-size: .74rem; font-weight: 600; white-space: nowrap; }
+.sb-win { background: rgba(74, 222, 128, .12); }
+.sb-loss { background: rgba(248, 113, 113, .12); }
+.sb-draw { color: var(--text-dim); background: rgba(var(--accent-rgb), .1); }
+.sb-pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .8rem; padding: .8rem 1rem 0; font-size: .8rem; }

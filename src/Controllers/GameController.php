@@ -153,7 +153,7 @@ class GameController
     }
 
     // =========================================================================
-    // Statistik (Original statistics.php: Punkte-/Kollektorenverlauf, Aktivität, Kollektorenraub)
+    // Statistik (Original statistics.php: Punkte-/Kollektorenverlauf, Aktivität, Kämpfe)
     // =========================================================================
     public function statistics(array $params): void
     {
@@ -175,9 +175,27 @@ class GameController
             'pageTitle' => 'Statistik',
             'series'    => $series,
             'activity'  => \DieEwigen\Core\PlayerStats::activity($db, $pid),
-            'thefts'    => \DieEwigen\Core\PlayerStats::collectorThefts($db, $pid),
-            'tab'       => ($_GET['tab'] ?? '') === 'lost' ? 'lost' : 'stolen',
+            'battles'   => $this->battleList($db, $pid),
         ]);
+    }
+
+    /** Gefilterte Seite des Kampfarchivs (GET kampf, ergebnis, raub, seite) für die Statistikseite. */
+    private function battleList(\DieEwigen\Core\Database $db, int $pid): array
+    {
+        $bh     = \DieEwigen\Core\BattleHistory::class;
+        $get    = fn(string $k): string => is_string($_GET[$k] ?? null) ? $_GET[$k] : '';
+        $role   = isset($bh::ROLES[$get('kampf')])      ? $get('kampf')    : 'all';
+        $result = isset($bh::RESULTS[$get('ergebnis')]) ? $get('ergebnis') : 'all';
+        $cols   = $get('raub') === '1';
+        $all    = $bh::all($db, $pid);
+        $list   = $bh::filter($all, $role, $result, $cols);
+        $pages  = max(1, (int)ceil(count($list) / $bh::PER_PAGE));
+        $page   = max(1, min($pages, (int)$get('seite')));
+        return [
+            'sum'  => $bh::summary($all), 'total' => count($list), 'page' => $page, 'pages' => $pages,
+            'rows' => array_slice($list, ($page - 1) * $bh::PER_PAGE, $bh::PER_PAGE),
+            'role' => $role, 'result' => $result, 'cols' => $cols,
+        ];
     }
 
     /** Öffentliche Serverstatistik (anonyme Summen, Regeln in Core\ServerStats). */
@@ -262,6 +280,9 @@ class GameController
         $error = $_SESSION['game_error'] ?? null;
         unset($_SESSION['game_error']);
 
+        $lateWt    = \DieEwigen\Core\LateJoin::currentWt(\DieEwigen\Core\Database::server($slug));
+        $lateBonus = \DieEwigen\Core\LateJoin::bonus($cfg, $lateWt);
+
         $this->render('join', get_defined_vars());
     }
 
@@ -326,7 +347,7 @@ class GameController
 
         try {
             $playerModel = new Player($slug);
-            $playerModel->create(
+            $newPid = $playerModel->create(
                 $this->auth->accountId(),
                 $race,
                 $systemName,
@@ -335,6 +356,8 @@ class GameController
             );
             // Portal: server_members
             $this->serverModel->addMember($server['id'], $this->auth->accountId());
+            // Späteinsteigerbonus nach gelaufenen WT (Original), mit Nachricht
+            \DieEwigen\Core\LateJoin::grant($db, $newPid, $cfg);
         } catch (\Throwable $e) {
             $_SESSION['game_error'] = 'Fehler: ' . $e->getMessage();
             header('Location: ' . url('/game/' . $slug . '/join'));
@@ -1067,8 +1090,8 @@ class GameController
         $db  = \DieEwigen\Core\Database::server($this->slug);
         $report = $db->fetchOne("SELECT * FROM battle_reports WHERE id=?", [$id]);
         if (!$report) { http_response_code(404); echo "Nicht gefunden."; return; }
-        $myPid = $this->player['id'];
-        if ($report['attacker_id'] != $myPid && $report['defender_id'] != $myPid) {
+        // Auch Mitangreifer und verbündete Verteidiger dürfen den Bericht lesen
+        if (!\DieEwigen\Core\BattleHistory::canRead($report, (int)$this->player['id'])) {
             http_response_code(403); echo "Kein Zugriff."; return;
         }
         $result    = json_decode($report['result_json'], true);

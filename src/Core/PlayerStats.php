@@ -14,8 +14,7 @@ namespace DieEwigen\Core;
  *    GameController::init() meldet jede Seite (Stufe 2), ChatController Chat-Nutzung (1);
  *    Chat-Abfragen im Hintergrund zählen nicht. Pro Stunde höchstens ein Schreibzugriff
  *    (Session-Cache).
- *  - Kollektorenraub: aus `battle_reports.result_json` (attackers[].collectors_stolen),
- *    also ohne eigene Tabelle und automatisch auf die laufende Runde beschränkt.
+ *  - Kämpfe inkl. Kollektorenraub: siehe Core\BattleHistory.
  */
 final class PlayerStats
 {
@@ -148,60 +147,6 @@ final class PlayerStats
                 $hours[$h] = ($d === $today && $h > $nowH) ? null : ($have[$d][$h] ?? 0);
             }
             $out[] = ['day' => $d, 'hours' => $hours];
-        }
-        return $out;
-    }
-
-    // ── Kollektorenraub ─────────────────────────────────────────────────────
-
-    /**
-     * ['stolen' => eigene Beute, 'lost' => an andere verloren], je Eintrag:
-     * time, report_id, player_id, name, coord (zum Kampfzeitpunkt), quantity. Neueste zuerst.
-     */
-    public static function collectorThefts(Database $db, int $pid): array
-    {
-        $out = ['stolen' => [], 'lost' => []];
-        try {
-            // Mehrere Angreifer je Kampf möglich → eigene Beteiligung über die Angreiferliste im Bericht
-            $rows = $db->fetchAll(
-                "SELECT id, attacker_id, defender_id, happened_at, result_json FROM battle_reports
-                  WHERE collectors_stolen > 0
-                    AND (defender_id = ? OR attacker_id = ?
-                         OR JSON_CONTAINS(JSON_EXTRACT(result_json, '$.attackers[*].player_id'), ?))
-                  ORDER BY happened_at DESC, id DESC",
-                [$pid, $pid, (string)$pid]
-            );
-        } catch (\Throwable) {
-            // Fallback ohne JSON_SEARCH (z. B. sehr alte MySQL): alle Berichte mit Raub, Filter in PHP
-            try {
-                $rows = $db->fetchAll(
-                    "SELECT id, attacker_id, defender_id, happened_at, result_json FROM battle_reports
-                      WHERE collectors_stolen > 0 ORDER BY happened_at DESC, id DESC");
-            } catch (\Throwable) {
-                return $out;
-            }
-        }
-
-        foreach ($rows as $r) {
-            $data = json_decode((string)$r['result_json'], true) ?: [];
-            $def  = $data['defender'] ?? [];
-            $defId = (int)($def['player_id'] ?? $r['defender_id'] ?? 0);
-            foreach ($data['attackers'] ?? [] as $a) {
-                $qty = (int)($a['collectors_stolen'] ?? 0);
-                if ($qty <= 0) continue;
-                $attId = (int)($a['player_id'] ?? 0);
-                if ($attId === $pid) {
-                    $out['stolen'][] = [
-                        'time' => (string)$r['happened_at'], 'report_id' => (int)$r['id'], 'quantity' => $qty,
-                        'player_id' => $defId, 'name' => (string)($def['player_name'] ?? ''), 'coord' => (string)($def['coord'] ?? ''),
-                    ];
-                } elseif ($defId === $pid) {
-                    $out['lost'][] = [
-                        'time' => (string)$r['happened_at'], 'report_id' => (int)$r['id'], 'quantity' => $qty,
-                        'player_id' => $attId, 'name' => (string)($a['player_name'] ?? ''), 'coord' => (string)($a['coord'] ?? ''),
-                    ];
-                }
-            }
         }
         return $out;
     }

@@ -21,6 +21,28 @@ namespace DieEwigen\Core;
 final class NpcProfile
 {
     /**
+     * Schwierigkeit je Server (npc_difficulty). „normal“ = bisheriges Verhalten.
+     * Keine Boni auf Werte oder Ertrag – NPCs spielen nur besser oder schlechter:
+     *   spend      Faktor auf den Anteil der Vorräte je Schiffsauftrag
+     *   tower_pct  Anteil der Vorräte je Turmauftrag nach dem Mindestbestand (0 = kleine feste Stückzahl)
+     *   help_slot1 ab dieser Hilfsbereitschaft verteidigt auch Flotte 1 die Sektornachbarn
+     *   help_goal  Verteidiger kommen, bis die Verteidigung dieses Vielfache der Angriffskraft erreicht
+     *   grudge     Gewicht früherer Angriffe bei der Zielwahl (Vergeltung)
+     *   cooldown   Faktor auf die Abklingzeit zwischen Angriffen
+     *   cooldown_grudge  zusätzlicher Faktor, wenn ein Mensch den NPC in den letzten 72 h angegriffen hat
+     */
+    public const DIFFICULTY = [
+        'easy'   => ['label' => 'Leicht', 'spend' => 0.6, 'tower_pct' => 0.0,  'help_slot1' => 80, 'help_goal' => 1.2, 'grudge' => 1, 'cooldown' => 1.5, 'cooldown_grudge' => 1.0],
+        'normal' => ['label' => 'Normal', 'spend' => 1.0, 'tower_pct' => 0.0,  'help_slot1' => 60, 'help_goal' => 1.5, 'grudge' => 2, 'cooldown' => 1.0, 'cooldown_grudge' => 1.0],
+        'hard'   => ['label' => 'Schwer', 'spend' => 1.8, 'tower_pct' => 0.10, 'help_slot1' => 30, 'help_goal' => 2.2, 'grudge' => 5, 'cooldown' => 1.0, 'cooldown_grudge' => 0.4],
+    ];
+
+    public static function difficulty(array $cfg): array
+    {
+        return self::DIFFICULTY[(string)($cfg['npc_difficulty'] ?? 'normal')] ?? self::DIFFICULTY['normal'];
+    }
+
+    /**
      * order: Reihenfolge der optionalen Bauschritte pro aktivem Tick
      *        (Kerninfrastruktur und Notkollektoren laufen immer zuerst).
      * collector_factor: Faktor aufs Kollektor-Normziel.

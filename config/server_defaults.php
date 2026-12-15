@@ -48,6 +48,9 @@ return [
     'start_iradium'             => 0,
     'start_eternium'            => 0,
     'start_tronic'              => 0,
+    // Späteinsteigerbonus (Original): Grundertrag × gelaufene WT × %, Core/LateJoin
+    'late_join_pct'             => 20,    // 0 = aus
+    'late_join_max_wt'          => 40000, // mehr WT zählen nicht (0 = ohne Grenze)
 
     // -------------------------------------------------------------------------
     // Kollektoren
@@ -135,6 +138,7 @@ return [
     'npc_count'          => 25,    // Anzahl NPCs
     'npc_schedule'       => 1,     // 1 = Tagesrhythmus (NPCs nur in ihren Online-Fenstern aktiv), 0 = immer aktiv
     'npc_activity'       => 100,   // Länge der Online-Fenster in % (50 = halb so lang, 200 = doppelt)
+    'npc_difficulty'     => 'normal', // easy | normal | hard (NpcProfile::DIFFICULTY)
     'npc_attack_players' => 0,     // 1 = NPCs dürfen menschliche Spieler angreifen
     'npc_attack_npcs'    => 0,     // 1 = NPCs dürfen andere NPCs angreifen
     'npc_attack_max_per_target_day' => 2,  // Max. NPC-Angriffe pro menschlichem Spieler in 24 h (0 = unbegrenzt)

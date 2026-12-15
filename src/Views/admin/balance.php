@@ -1,7 +1,7 @@
 <?php
 /**
  * Tools → Balance (AdminBalanceController::index, Daten aus Core\BalanceStats).
- * Erwartet: $servers, $server, $days, $stats, $error, $names, $races
+ * Erwartet: $servers, $server, $days, $who, $stats, $error, $names, $races
  */
 $pageTitle = 'Balance – ' . $server['name'];
 require ROOT . '/src/Views/partials/header.php';
@@ -18,7 +18,7 @@ $tone = function (?float $v, int $n) use ($MIN): string {
     if ($v === null || $n < $MIN) return 'bal-few';
     return $v >= 65 ? 'bal-hi' : ($v <= 35 ? 'bal-lo' : '');
 };
-$link = fn(array $q) => url('/admin/balance?' . http_build_query(array_merge(['server' => $server['id'], 'days' => $days], $q)));
+$link = fn(array $q) => url('/admin/balance?' . http_build_query(array_merge(['server' => $server['id'], 'days' => $days, 'who' => $who], $q)));
 $R    = BalanceStats::RACES;
 $shipKeys = \DieEwigen\Core\ServerStats::shipNames();   // Schiffsklassen (einmal laden)
 ?>
@@ -37,6 +37,7 @@ $shipKeys = \DieEwigen\Core\ServerStats::shipNames();   // Schiffsklassen (einma
             <?php if (count($servers) > 1): ?>
             <form method="GET" action="<?= url('/admin/balance') ?>">
                 <input type="hidden" name="days" value="<?= (int)$days ?>">
+                <input type="hidden" name="who" value="<?= $h($who) ?>">
                 <select name="server" onchange="this.form.submit()" style="width:auto;">
                     <?php foreach ($servers as $s): ?><option value="<?= (int)$s['id'] ?>" <?= (int)$s['id'] === (int)$server['id'] ? 'selected' : '' ?>><?= $h($s['name']) ?></option><?php endforeach; ?>
                 </select>
@@ -49,12 +50,20 @@ $shipKeys = \DieEwigen\Core\ServerStats::shipNames();   // Schiffsklassen (einma
         </div>
     </div>
 
+    <nav class="bal-who" aria-label="Beteiligte">
+        <span class="text-muted">Kämpfe:</span>
+        <?php foreach (BalanceStats::WHO as $k => $l): ?>
+            <a href="<?= $link(['who' => $k]) ?>" class="sb-chip<?= $k === $who ? ' active" aria-current="true' : '' ?>"><?= $l ?></a>
+        <?php endforeach; ?>
+        <small class="text-muted">„Mit Menschen“: mindestens ein Beteiligter ist ein Spieler.</small>
+    </nav>
+
     <?php if ($error): ?><div class="alert alert-error"><?= $h($error) ?></div><?php endif; ?>
 
     <?php if ($stats): $rs = $stats['races']; $pl = array_column($stats['players'], null, 'race'); ?>
 
     <?php if ($stats['battles'] === 0): ?>
-        <div class="alert alert-info">Im gewählten Zeitraum gab es noch keine Kämpfe.</div>
+        <div class="alert alert-info">Für diese Auswahl gab es noch keine Kämpfe.</div>
     <?php endif; ?>
 
     <div class="card">
