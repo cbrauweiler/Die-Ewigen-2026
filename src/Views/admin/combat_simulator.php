@@ -13,10 +13,10 @@ $simTpl   = $tplSel ? \DieEwigen\Core\UnitTemplates::get($portalDb, $tplSel)
                     : \DieEwigen\Core\UnitTemplates::get($portalDb, $simSrvId ? \DieEwigen\Core\UnitTemplates::idForServer($portalDb, $simSrvId) : 0);
 
 $RACES = [
-    'eternal' => ['label' => 'Ewiger',    'color' => '#4a9eff'],
-    'ishtar'  => ['label' => 'Ishtar',    'color' => '#8899aa'],
-    'ktharr'  => ['label' => "K'Tharr",  'color' => '#e05252'],
-    'ztahara' => ['label' => "Z'tah-ara", 'color' => '#4caf50'],
+    'eternal' => ['label' => 'Ewiger',    'color' => '#5aa8ff'],
+    'ishtar'  => ['label' => 'Ishtar',    'color' => '#a9b9cc'],
+    'ktharr'  => ['label' => "K'Tharr",  'color' => '#e2584a'],
+    'ztahara' => ['label' => "Z'tah-ara", 'color' => '#4cc274'],
 ];
 $RACE_ORDER = ['eternal','ishtar','ktharr','ztahara'];
 

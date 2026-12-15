@@ -7,7 +7,7 @@ namespace DieEwigen\Core;
  * Öffentliche Serverstatistik (Menü Statistik → Server): anonyme Summen über alle
  * Spieler eines Servers – keine Namen, keine Koordinaten, keine Einzelwerte.
  *
- *   overview  – Spieler, NPCs, aktiv in 24 h, Allianzen, belegte Sektoren, Punkte, Kollektoren
+ *   overview  – Spieler, NPCs, aktiv in 24 h, Allianzen, belegte Sektoren, Punkte, Kollektoren, Geheimagenten
  *   races     – Rassenverteilung (Spieler und NPCs getrennt)
  *   classes   – Schiffsklassen gesamt (Bestand aus `ships`)
  *
@@ -64,6 +64,8 @@ final class ServerStats
             'alliances'  => (int)(self::safe(fn() => $db->fetchValue("SELECT COUNT(*) FROM alliances")) ?? 0),
             'sectors'    => (int)($db->fetchValue("SELECT COUNT(DISTINCT sector_id) FROM systems") ?? 0),
             'collectors' => (int)($db->fetchValue("SELECT COALESCE(SUM(quantity), 0) FROM collectors") ?? 0),
+            // Bestand ohne Agenten auf Mission (die sind aus intel_agents abgezogen)
+            'agents'     => (int)($db->fetchValue("SELECT COALESCE(SUM(quantity), 0) FROM intel_agents") ?? 0),
         ];
 
         // ── Rassen ───────────────────────────────────────────────────────────

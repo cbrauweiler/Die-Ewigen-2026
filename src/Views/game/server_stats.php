@@ -22,8 +22,6 @@ $shipName = fn($k) => $shipNames[$k] ?? \DieEwigen\Core\ServerStats::CLASS_NAMES
 $classTotal = array_sum($stats['classes']);
 $classMax   = $stats['classes'] ? max($stats['classes']) : 0;
 
-// Rassenfarben wie die Spiel-Themes (--accent in theme.css), nicht config/races.php
-$raceColor = ['eternal' => '#5aa8ff', 'ishtar' => '#a9b9cc', 'ktharr' => '#e2584a', 'ztahara' => '#4cc274'];
 $raceTotal = 0;
 foreach ($stats['races'] as $r) $raceTotal += $r['humans'] + $r['npcs'];
 ?>
@@ -41,6 +39,9 @@ foreach ($stats['races'] as $r) $raceTotal += $r['humans'] + $r['npcs'];
     <div class="card ss-kpi"><span class="ss-kpi-v"><?= $num($ov['alliances']) ?></span><span class="ss-kpi-l">Allianzen</span></div>
     <div class="card ss-kpi"><span class="ss-kpi-v"><?= $num($ov['sectors']) ?></span><span class="ss-kpi-l">Belegte Sektoren</span></div>
     <div class="card ss-kpi"><span class="ss-kpi-v"><?= $num($ov['collectors']) ?></span><span class="ss-kpi-l">Kollektoren</span><small>Ø <?= number_format($cols['avg'], 1, ',', '.') ?> je System</small></div>
+    <?php if (isset($ov['agents'])): /* fehlt im Cache älterer Versionen */ ?>
+    <div class="card ss-kpi" title="Bestand aller Spieler und NPCs, ohne Agenten, die gerade auf Mission sind"><span class="ss-kpi-v"><?= $num($ov['agents']) ?></span><span class="ss-kpi-l">Vorhandene Geheimagenten</span><small>Ø <?= number_format($raceTotal > 0 ? $ov['agents'] / $raceTotal : 0, 1, ',', '.') ?> je System</small></div>
+    <?php endif; ?>
     <div class="card ss-kpi"><span class="ss-kpi-v"><?= $num($battles['total']) ?></span><span class="ss-kpi-l">Kämpfe in dieser Runde</span><small><?= $num($battles['day']) ?> in 24 h</small></div>
 </div>
 
@@ -57,7 +58,7 @@ foreach ($stats['races'] as $r) $raceTotal += $r['humans'] + $r['npcs'];
         <?php foreach ($raceDefs as $rk => $rd):
             $r = $stats['races'][$rk] ?? ['humans' => 0, 'npcs' => 0];
             $all = $r['humans'] + $r['npcs'];
-            $rc  = $raceColor[$rk] ?? ($rd['color'] ?? '#888'); ?>
+            $rc  = $rd['color'] ?? '#888'; ?>
         <div class="ss-bar-row">
             <span class="ss-bar-l"><i class="ss-dot" style="--c:<?= $h($rc) ?>"></i><?= $h($rd['name'] ?? $rk) ?></span>
             <span class="ss-bar"><i style="--c:<?= $h($rc) ?>; width:<?= $pct($all, $raceTotal) ?>%"></i></span>

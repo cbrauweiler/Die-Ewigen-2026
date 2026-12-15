@@ -965,7 +965,7 @@ input[type="date"], input[type="datetime-local"] { color-scheme: dark; }
 .st-switch-btn:hover { color: var(--text-primary); }
 .st-switch-btn.active { background: rgba(var(--accent-rgb), .2); color: var(--accent); font-weight: 700; }
 .ss-note { margin: -.4rem 0 1rem; }
-.ss-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: .75rem; margin-bottom: 1.25rem; }
+.ss-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: .75rem; margin-bottom: 1.25rem; }
 .ss-kpi { display: flex; flex-direction: column; gap: .1rem; padding: .8rem 1rem; margin: 0; }
 .ss-kpi-v { font-family: 'Orbitron', sans-serif; font-size: 1.35rem; color: var(--accent); font-variant-numeric: tabular-nums; }
 .ss-kpi-l { font-size: .72rem; text-transform: uppercase; letter-spacing: .07em; color: var(--text-dim); }

@@ -16,6 +16,8 @@
  *   build_speed    → Baugeschwindigkeit
  *   trade_bonus    → Handelsbonus
  *   intel_bonus    → Geheimdienst-Effektivität
+ *
+ * color = --accent des Rassen-Themes in assets/css/theme.css (bei Änderung beide anpassen).
  */
 
 return [
@@ -25,7 +27,7 @@ return [
         'id'          => 'eternal',
         'name'        => 'Ewiger',
         'description' => 'Die Allround-Rasse. Ausgewogen in allen Bereichen. Ideal für Einsteiger.',
-        'color'       => '#4A90D9',
+        'color'       => '#5aa8ff',
 
         'modifiers' => [
             'production_multiplex'  => 1.0,
@@ -84,7 +86,7 @@ return [
         'id'          => 'ishtar',
         'name'        => 'Ishtar',
         'description' => 'Die Händler-Rasse. Exzellente Produktion und Handel, starke Verteidigung, aber schwächerer Angriff.',
-        'color'       => '#E8A838',
+        'color'       => '#a9b9cc',
 
         'modifiers' => [
             'production_multiplex'  => 1.3,   // +30% Produktion
@@ -143,7 +145,7 @@ return [
         'id'          => 'ktharr',
         'name'        => "K'Tharr",
         'description' => "Die Krieger-Rasse. Überlegene Kampfkraft und Schiffe, aber schwache Verteidigung und teure Forschung.",
-        'color'       => '#C0392B',
+        'color'       => '#e2584a',
 
         'modifiers' => [
             'production_multiplex'  => 0.9,
@@ -202,7 +204,7 @@ return [
         'id'          => 'ztahara',
         'name'        => "Z'tah-ara",
         'description' => "Meister des Geheimdienstes und der Forschung. Schnelle Wissenschaft, aber militärisch unterdurchschnittlich.",
-        'color'       => '#8E44AD',
+        'color'       => '#4cc274',
 
         'modifiers' => [
             'production_multiplex'  => 1.0,
